@@ -7,7 +7,7 @@ namespace SnapIt.Generator;
 
 internal static class InterceptorEmitter
 {
-    public static string Emit(ImmutableArray<SnapCall> calls)
+    public static string Emit(ImmutableArray<SnapCall> calls, ProjectSettings settings)
     {
         var sb = new StringBuilder();
         sb.Append("""
@@ -53,7 +53,7 @@ internal static class InterceptorEmitter
             sb.Append($$"""
                         [global::System.Runtime.CompilerServices.InterceptsLocation({{call.LocationVersion}}, {{Literal(call.LocationData)}})] // {{call.DisplayLocation}}
                         public static {{call.ReturnType}} Snap{{index}}({{call.ParameterList}})
-                            => global::SnapIt.Internal.SnapFactory.Create({{call.ArgumentList}}, {{Target(call)}});
+                            => global::SnapIt.Internal.SnapFactory.Create({{call.ArgumentList}}, {{Target(call, settings)}});
 
                 """);
 
@@ -74,19 +74,43 @@ internal static class InterceptorEmitter
         return sb.ToString();
     }
 
-    private static string Target(SnapCall call)
+    private static string Target(SnapCall call, ProjectSettings settings)
     {
-        var directory = Literal(call.Directory);
-        var baseName = Literal(call.ClassName + "." + call.MethodName);
+        string baseName = Literal(call.ClassName + "." + call.MethodName);
+        (string directory, string? root) = DirectoryExpression(call, settings);
+        string rootArgument = root is null ? "" : ", " + root;
 
         if (call.ParameterNames.Length == 0)
         {
-            return $"new global::SnapIt.Internal.SnapshotTarget({directory}, {baseName})";
+            return $"new global::SnapIt.Internal.SnapshotTarget({directory}, {baseName}{rootArgument})";
         }
 
-        var names = string.Join(", ", call.ParameterNames.Split(',').Select(n => n.Length == 0 ? "null" : Literal(n)));
+        string names = string.Join(", ", call.ParameterNames.Split(',').Select(n => n.Length == 0 ? "null" : Literal(n)));
         return $"global::SnapIt.Internal.SnapshotTarget.ForTest({directory}, {baseName}, " +
-               $"new string?[] {{ {names} }}, {call.ArgumentsExpression})";
+               $"new string?[] {{ {names} }}, {call.ArgumentsExpression}{rootArgument})";
+    }
+
+    /// <summary>
+    /// Returns the directory expression and, when a directory option applies, the root that must exist
+    /// (design.md §7.2). Without options the snapshot directory is the source directory itself.
+    /// </summary>
+    private static (string Directory, string? Root) DirectoryExpression(SnapCall call, ProjectSettings settings)
+    {
+        string source = Literal(call.Directory);
+        string project = Literal(settings.ProjectDirectory);
+
+        if (call.ClassDirectory is not null)
+        {
+            return ($"global::SnapIt.Internal.SnapshotDirectory.Resolve({source}, {project}, null, {Literal(call.ClassDirectory)})", source);
+        }
+
+        // The global option needs the project directory; without it the option cannot be applied
+        if (settings.GlobalDirectory is not null && settings.ProjectDirectory.Length > 0)
+        {
+            return ($"global::SnapIt.Internal.SnapshotDirectory.Resolve({source}, {project}, {Literal(settings.GlobalDirectory)}, null)", project);
+        }
+
+        return (source, null);
     }
 
     private static string Literal(string value) => SymbolDisplay.FormatLiteral(value, quote: true);

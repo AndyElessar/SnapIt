@@ -1,26 +1,32 @@
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace SnapIt.Generator.Tests;
 
 /// <summary>Runs <see cref="SnapGenerator"/> against an in-memory compilation.</summary>
 internal static class GeneratorHarness
 {
+    public const string ProjectDirectory = @"C:\repo\";
+
     public sealed record Result(
         string? GeneratedSource,
         ImmutableArray<Diagnostic> GeneratorDiagnostics,
         ImmutableArray<Diagnostic> CompilationErrors);
 
-    public static Result Run(string source)
+    /// <param name="source">Test source, compiled as <c>C:\repo\tests\MyTests.cs</c>.</param>
+    /// <param name="projectDirectory">Value of <c>build_property.ProjectDir</c>; null leaves it unset.</param>
+    public static Result Run(string source, string? projectDirectory = ProjectDirectory)
     {
-        var parseOptions = CSharpParseOptions.Default
+        CSharpParseOptions parseOptions = CSharpParseOptions.Default
             .WithLanguageVersion(LanguageVersion.Preview)
             .WithFeatures([new("InterceptorsNamespaces", "SnapIt.Generated")]);
 
-        var usings = "global using static SnapIt.Snapshot;\nglobal using System;\nglobal using System.Threading;\nglobal using System.Threading.Tasks;\n";
+        string usings = "global using static SnapIt.Snapshot;\nglobal using System;\nglobal using System.Threading;\nglobal using System.Threading.Tasks;\n";
 
-        var compilation = CSharpCompilation.Create(
+        CSharpCompilation compilation = CSharpCompilation.Create(
             "TestAssembly",
             [
                 CSharpSyntaxTree.ParseText(usings, parseOptions, @"C:\repo\tests\Usings.cs"),
@@ -29,14 +35,21 @@ internal static class GeneratorHarness
             References(),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
+        Dictionary<string, string> globalOptions = [];
+        if (projectDirectory is not null)
+        {
+            globalOptions["build_property.ProjectDir"] = projectDirectory;
+        }
+
         GeneratorDriver driver = CSharpGeneratorDriver.Create(
             [new SnapGenerator().AsSourceGenerator()],
-            parseOptions: parseOptions);
+            parseOptions: parseOptions,
+            optionsProvider: new OptionsProvider(globalOptions));
 
-        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var generatorDiagnostics);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out ImmutableArray<Diagnostic> generatorDiagnostics);
 
-        var generated = driver.GetRunResult().GeneratedTrees.SingleOrDefault()?.ToString();
-        var errors = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+        string? generated = driver.GetRunResult().GeneratedTrees.SingleOrDefault()?.ToString();
+        ImmutableArray<Diagnostic> errors = [.. output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)];
 
         return new Result(generated, generatorDiagnostics, errors);
     }
@@ -50,5 +63,22 @@ internal static class GeneratorHarness
             .Append(typeof(TUnit.Core.TestAttribute).Assembly.Location)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Select(path => MetadataReference.CreateFromFile(path));
+    }
+
+    private sealed class OptionsProvider(Dictionary<string, string> globalOptions) : AnalyzerConfigOptionsProvider
+    {
+        public override AnalyzerConfigOptions GlobalOptions { get; } = new Options(globalOptions);
+
+        public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => Options.Empty;
+
+        public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => Options.Empty;
+    }
+
+    private sealed class Options(Dictionary<string, string> values) : AnalyzerConfigOptions
+    {
+        public static readonly Options Empty = new([]);
+
+        public override bool TryGetValue(string key, [NotNullWhen(true)] out string? value) =>
+            values.TryGetValue(key, out value);
     }
 }

@@ -35,13 +35,14 @@ internal sealed class SnapshotSession : IDisposable
 
     public static SnapshotSession Open(SnapshotTarget target)
     {
-        if (!Directory.Exists(target.Directory))
+        if (!Directory.Exists(target.RootDirectory))
         {
             throw new SnapshotConfigurationException(
-                $"Snapshot directory not found: {target.Directory}{Environment.NewLine}" +
+                $"Snapshot directory not found: {target.RootDirectory}{Environment.NewLine}" +
                 "Snapshot tests must run where the test source code exists.");
         }
 
+        Directory.CreateDirectory(target.Directory);
         return new SnapshotSession(target);
     }
 

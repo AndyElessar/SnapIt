@@ -6,6 +6,7 @@ namespace SnapIt.Generator;
 /// An intercepted <c>Snap(...)</c> call site. Holds only strings, numbers and value types so it has
 /// value equality and can be cached by the incremental pipeline.
 /// </summary>
+/// <param name="ClassDirectory"><c>[SnapItOptions(Directory = ...)]</c> of the test class; null when not set.</param>
 /// <param name="ParameterNames">
 /// Comma-separated test method parameter names. An empty entry marks an excluded parameter
 /// (for example a CancellationToken). Empty when no argument values are needed.
@@ -26,6 +27,7 @@ internal sealed record SnapCall(
     string Directory,
     string ClassName,
     string MethodName,
+    string? ClassDirectory,
     string ParameterNames,
     string ArgumentsExpression,
     string SuppressedIds,

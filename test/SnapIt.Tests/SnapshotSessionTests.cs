@@ -90,6 +90,27 @@ public class SnapshotSessionTests
     }
 
     [Test]
+    public async Task MissingSnapshotDirectory_IsCreated_WhenRootExists()
+    {
+        string snapshots = Path.Combine(_dir, "Snapshots", "Sub");
+        SnapshotTarget target = new(snapshots, "X", Root: _dir);
+
+        await Assert.ThrowsAsync<SnapshotMismatchException>(() => SnapFactory.Create("x", target));
+
+        await Assert.That(File.Exists(target.ReceivedPath)).IsTrue();
+    }
+
+    [Test]
+    public async Task MissingRoot_ThrowsConfigurationException()
+    {
+        string root = Path.Combine(_dir, "missing");
+        SnapshotTarget target = new(Path.Combine(root, "Snapshots"), "X", Root: root);
+
+        await Assert.ThrowsAsync<SnapshotConfigurationException>(() => SnapFactory.Create("x", target));
+        await Assert.That(Directory.Exists(root)).IsFalse();
+    }
+
+    [Test]
     public async Task Snap_WithoutGenerator_Throws()
     {
         await Assert.ThrowsAsync<InvalidOperationException>(() => Snapshot.Snap("x"));

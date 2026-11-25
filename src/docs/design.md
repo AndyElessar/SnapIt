@@ -184,8 +184,19 @@ Snap(x)         → whole mode  WholeSnap : .Split() / .Buffer(n) / index-based 
 
 - Default: the directory of the test class source file.
 - `[assembly: SnapItGlobalOptions(Directory = "...")]`: a relative path is based on the **project directory**, followed by the test class file's path relative to the project.
-- `[SnapItOptions(Directory = "...")]`: a relative path is based on the **directory of the test class file**. Takes precedence over the global option.
-- If the directory does not exist (for example, when only build output is run on another machine), `SnapshotConfigurationException` is thrown. No fallback location is tried.
+- `[SnapItOptions(Directory = "...")]`: a relative path is based on the **directory of the test class file**. Takes precedence over the global option. On a nested class, the nearest enclosing class with the attribute applies.
+- Absolute paths are used as they are.
+- If the global option is set but the project directory is unknown (`build_property.ProjectDir` missing, i.e. not an MSBuild build), the global option is ignored.
+- The generator bakes the source directory, project directory, and option values into generated code; `SnapshotDirectory.Resolve` combines them at run time with `System.IO.Path`.
+- Missing directories:
+  - The **root** must exist: the test class file's directory (no option, or `SnapItOptions`) or the project directory (`SnapItGlobalOptions`). If it does not exist (for example, when only build output is run on another machine), `SnapshotConfigurationException` is thrown. No fallback location is tried.
+  - The snapshot directory below the root is **created** when it does not exist, so a new option works on the first run.
+
+| Option | Test class file | Snapshot directory |
+| --- | --- | --- |
+| none | `<proj>/Features/OrderTests.cs` | `<proj>/Features/` |
+| `[SnapItOptions(Directory = "Snapshots")]` | `<proj>/Features/OrderTests.cs` | `<proj>/Features/Snapshots/` |
+| `[assembly: SnapItGlobalOptions(Directory = "Snapshots")]` | `<proj>/Features/OrderTests.cs` | `<proj>/Snapshots/Features/` |
 
 ### 7.3 Format
 

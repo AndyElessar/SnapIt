@@ -78,6 +78,7 @@ internal static class SnapCallParser
             GetDirectory(invocation.SyntaxTree.FilePath),
             GetClassName(method.ContainingType),
             method.Name,
+            ProjectSettings.ReadClassDirectory(method.ContainingType),
             needsArguments ? string.Join(",", names) : "",
             argumentsExpression ?? "",
             string.Join(",", experimentalIds),

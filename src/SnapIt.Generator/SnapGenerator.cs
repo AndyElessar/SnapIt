@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 
 namespace SnapIt.Generator;
@@ -11,13 +12,26 @@ public sealed class SnapGenerator : IIncrementalGenerator
 {
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var calls = context.SyntaxProvider
+        IncrementalValuesProvider<SnapCall> calls = context.SyntaxProvider
             .CreateSyntaxProvider(
                 static (node, _) => SnapCallParser.IsCandidate(node),
                 static (ctx, ct) => SnapCallParser.TryParse(ctx, ct))
             .Where(static call => call is not null)
             .Select(static (call, _) => call!)
             .WithTrackingName("SnapCalls");
+
+        // Small, equatable values are selected first so unrelated edits do not rerun the output
+        IncrementalValueProvider<string> projectDirectory = context.AnalyzerConfigOptionsProvider
+            .Select(static (options, _) =>
+                options.GlobalOptions.TryGetValue("build_property.ProjectDir", out string? value) ? value : "");
+
+        IncrementalValueProvider<string?> globalDirectory = context.CompilationProvider
+            .Select(static (compilation, _) =>
+                ProjectSettings.ReadDirectory(compilation.Assembly.GetAttributes(), ProjectSettings.GlobalOptionsAttribute));
+
+        IncrementalValueProvider<ProjectSettings> settings = projectDirectory
+            .Combine(globalDirectory)
+            .Select(static (pair, _) => new ProjectSettings(pair.Left, pair.Right));
 
         context.RegisterSourceOutput(calls.Where(static c => c.UnsupportedFramework.Length > 0), static (spc, call) =>
         {
@@ -26,11 +40,16 @@ public sealed class SnapGenerator : IIncrementalGenerator
                 Diagnostics.UnsupportedFramework, location, call.UnsupportedFramework, call.UnsupportedRequirement));
         });
 
-        context.RegisterSourceOutput(calls.Where(static c => c.UnsupportedFramework.Length == 0).Collect(), static (spc, calls) =>
+        IncrementalValueProvider<(ImmutableArray<SnapCall> Left, ProjectSettings Right)> supported = calls
+            .Where(static c => c.UnsupportedFramework.Length == 0)
+            .Collect()
+            .Combine(settings);
+
+        context.RegisterSourceOutput(supported, static (spc, input) =>
         {
-            if (!calls.IsEmpty)
+            if (!input.Left.IsEmpty)
             {
-                spc.AddSource("SnapIt.Interceptors.g.cs", InterceptorEmitter.Emit(calls));
+                spc.AddSource("SnapIt.Interceptors.g.cs", InterceptorEmitter.Emit(input.Left, input.Right));
             }
         });
     }

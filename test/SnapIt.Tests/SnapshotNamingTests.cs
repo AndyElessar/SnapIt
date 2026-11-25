@@ -48,16 +48,28 @@ public class SnapshotNamingTests
     [Test]
     public async Task FormatValue_UsesInvariantCulture()
     {
-        var previous = CultureInfo.CurrentCulture;
-        CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+        // A customized clone instead of a named culture such as "de-DE": named cultures are not
+        // available when .NET runs in globalization-invariant mode (e.g. Linux without ICU)
+        CultureInfo commaDecimal = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+        commaDecimal.NumberFormat.NumberDecimalSeparator = ",";
+
+        CultureInfo previous = CultureInfo.CurrentCulture;
+        string currentCultureText;
+        string formatted;
+        CultureInfo.CurrentCulture = commaDecimal;
         try
         {
-            await Assert.That(SnapshotNaming.FormatValue(1.5)).IsEqualTo("1.5");
+            currentCultureText = 1.5.ToString();
+            formatted = SnapshotNaming.FormatValue(1.5);
         }
         finally
         {
             CultureInfo.CurrentCulture = previous;
         }
+
+        // The first assertion proves the comma culture was in effect
+        await Assert.That(currentCultureText).IsEqualTo("1,5");
+        await Assert.That(formatted).IsEqualTo("1.5");
     }
 
     [Test]
