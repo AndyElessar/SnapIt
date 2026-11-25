@@ -31,7 +31,7 @@ test/SnapIt.AotSmoke/         PublishAot=true smoke test
 - The core does not depend on any test framework. Only generated code touches framework APIs.
 - Parameterized tests need the argument values of the current test at run time. Generated code reads them **directly from the test framework's API** (see §4):
   - TUnit: `TestContext.Current.Metadata.TestDetails.TestMethodArguments`. TUnit does not include an injected `CancellationToken` in this array.
-  - MSTest: `TestContext.Current.TestData`. `TestContext.Current` is marked `[Experimental]`; generated code suppresses that diagnostic.
+  - MSTest: `TestContext.Current.TestData`. `TestContext.Current` is marked `[Experimental]` (diagnostic `MSTESTEXP`, verified with MSTest 4.5.3); generated code reads the ID from the attribute and suppresses it. `[DataTestMethod]`, obsolete in MSTest 4, is recognized because it derives from `[TestMethod]`.
 - Failing a test: the core throws an exception. Both frameworks treat it as a test failure.
 - `SnapIt.IntegrationTests` references the generator as an analyzer and imports `build/SnapIt.targets`, so it exercises the same path as a package consumer.
 

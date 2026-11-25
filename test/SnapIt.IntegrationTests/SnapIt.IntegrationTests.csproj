@@ -2,13 +2,15 @@
 
   <PropertyGroup>
     <TargetFramework>$(SnapItTestTargetFramework)</TargetFramework>
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <!-- Simulates a NuGet consumer: runtime library reference, generator as analyzer, and build/SnapIt.targets imported -->
   <ItemGroup>
-    <ProjectReference Include="..\..\src\SnapIt\SnapIt.csproj" />    <ProjectReference Include="..\..\src\SnapIt.Generator\SnapIt.Generator.csproj"
+    <ProjectReference Include="..\..\src\SnapIt\SnapIt.csproj" />
+    <ProjectReference Include="..\..\src\SnapIt.Generator\SnapIt.Generator.csproj"
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false" />
     <PackageReference Include="TUnit" />

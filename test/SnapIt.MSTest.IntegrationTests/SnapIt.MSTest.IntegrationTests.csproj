@@ -1,0 +1,18 @@
+<Project Sdk="MSTest.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>$(SnapItTestTargetFramework)</TargetFramework>
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+  </PropertyGroup>
+
+  <!-- Simulates a NuGet consumer that uses MSTest (see SnapIt.IntegrationTests for TUnit) -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SnapIt\SnapIt.csproj" />
+    <ProjectReference Include="..\..\src\SnapIt.Generator\SnapIt.Generator.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <Import Project="..\..\src\SnapIt\build\SnapIt.targets" />
+
+</Project>

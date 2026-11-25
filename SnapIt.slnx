@@ -1,10 +1,12 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/SnapIt/SnapIt.csproj" />
-    <Project Path="src/SnapIt.Generator/SnapIt.Generator.csproj" />  </Folder>
+    <Project Path="src/SnapIt.Generator/SnapIt.Generator.csproj" />
+  </Folder>
   <Folder Name="/test/">
     <Project Path="test/SnapIt.Tests/SnapIt.Tests.csproj" />
     <Project Path="test/SnapIt.Generator.Tests/SnapIt.Generator.Tests.csproj" />
     <Project Path="test/SnapIt.IntegrationTests/SnapIt.IntegrationTests.csproj" />
+    <Project Path="test/SnapIt.MSTest.IntegrationTests/SnapIt.MSTest.IntegrationTests.csproj" />
   </Folder>
 </Solution>

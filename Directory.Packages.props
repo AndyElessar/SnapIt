@@ -7,5 +7,7 @@
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="4.14.0" />
     <PackageVersion Include="PolySharp" Version="1.17.1" />
-    <PackageVersion Include="TUnit" Version="1.87.12" />  </ItemGroup>
+    <PackageVersion Include="TUnit" Version="1.87.12" />
+    <!-- MSTest: version of MSTest.Sdk is in global.json (msbuild-sdks) -->
+  </ItemGroup>
 </Project>
