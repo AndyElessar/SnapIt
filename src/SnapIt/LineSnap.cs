@@ -1,0 +1,112 @@
+using System.Runtime.CompilerServices;
+using SnapIt.Internal;
+
+namespace SnapIt;
+
+/// <summary>
+/// A snapshot in line mode, created by <see cref="WholeSnap.Split()"/>. Filters are recorded in call
+/// order and run line by line when the snapshot is converted to <see cref="Task"/> (design.md §6.2).
+/// Kept lines are joined with <c>\n</c>.
+/// </summary>
+public readonly ref struct LineSnap
+{
+    private readonly ReadOnlySpan<char> _content;
+    private readonly SnapshotTarget _target;
+    private readonly string[] _separators;
+    private readonly LineFilter[] _filters;
+    private readonly string? _filterError;   // From whole-mode filters before Split
+
+    internal LineSnap(ReadOnlySpan<char> content, SnapshotTarget target, string[] separators, LineFilter[] filters, string? filterError)
+    {
+        _content = content;
+        _target = target;
+        _separators = separators;
+        _filters = filters;
+        _filterError = filterError;
+    }
+
+    /// <summary>Removes every line that matches.</summary>
+    public LineSnap Exclude(LinePredicate predicate) => Add(LineFilterKind.Exclude, predicate);
+
+    /// <summary>
+    /// Drops lines until the first match. The matching line is kept. Fails the snapshot when no line
+    /// matches.
+    /// </summary>
+    public LineSnap From(LinePredicate predicate) => Add(LineFilterKind.From, predicate);
+
+    /// <summary>
+    /// Keeps lines up to and including the first match, and drops the rest. Fails the snapshot when no
+    /// line matches.
+    /// </summary>
+    public LineSnap To(LinePredicate predicate) => Add(LineFilterKind.To, predicate);
+
+    /// <inheritdoc cref="WholeSnap.WithFileName"/>
+    public LineSnap WithFileName(string fileName) =>
+        new(_content, _target.WithFileName(fileName), _separators, _filters, _filterError);
+
+    /// <inheritdoc cref="WholeSnap.WithParameterName"/>
+    public LineSnap WithParameterName(string name) =>
+        new(_content, _target.WithParameterName(name), _separators, _filters, _filterError);
+
+    /// <summary>Allows <c>await Snap(...)</c> in async test methods.</summary>
+    public TaskAwaiter GetAwaiter() => ((Task)this).GetAwaiter();
+
+    public static implicit operator Task(LineSnap snap)
+    {
+        try
+        {
+            snap.Run();
+            return Task.CompletedTask;
+        }
+        catch (Exception ex)
+        {
+            return Task.FromException(ex);
+        }
+    }
+
+    private LineSnap Add(LineFilterKind kind, LinePredicate predicate)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+
+        // A new array per call, so a builder that is reused for two chains is not changed by either
+        return new(_content, _target, _separators, [.. _filters, new LineFilter(kind, predicate)], _filterError);
+    }
+
+    private void Run()
+    {
+        if (_filterError is not null)
+        {
+            throw new SnapshotFilterException($"{_filterError} (snapshot '{_target.Name}')");
+        }
+
+        LinePipeline pipeline = new(_filters);
+        LineSplitter splitter = new(_content, _separators);
+        using SnapshotSession session = SnapshotSession.Open(_target);
+
+        bool first = true;
+        while (!pipeline.IsFinished && splitter.TryNext(out ReadOnlySpan<char> line))
+        {
+            if (!pipeline.Pass(line))
+            {
+                continue;
+            }
+
+            if (!first)
+            {
+                session.Write("\n");
+            }
+
+            session.Write(line);
+            first = false;
+        }
+
+        if (pipeline.GetError() is { } error)
+        {
+            // The received file would only hold part of the content, so it is not kept
+            session.Abort();
+            throw new SnapshotFilterException($"{error} (snapshot '{_target.Name}')");
+        }
+
+        session.Complete();
+    }
+}

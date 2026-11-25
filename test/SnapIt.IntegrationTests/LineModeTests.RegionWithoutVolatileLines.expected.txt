@@ -1,0 +1,6 @@
+#region R1
+public class Generated
+{
+    public int Value = 42;
+}
+#endregion

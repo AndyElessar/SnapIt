@@ -60,20 +60,31 @@ public readonly ref struct WholeSnap
     /// Replaces the <c>{ClassName}.{MethodName}</c> part of the file name. The parameter part is kept
     /// (design.md §7.1). Characters that are not shell-safe become <c>_</c>.
     /// </summary>
-    public WholeSnap WithFileName(string fileName)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
-        return new(_content, _target with { BaseName = SnapshotNaming.SanitizeName(fileName) }, _filterError);
-    }
+    public WholeSnap WithFileName(string fileName) => new(_content, _target.WithFileName(fileName), _filterError);
 
     /// <summary>
     /// Replaces the parameter part of the file name with <c>@{name}</c>. An empty string removes the
     /// parameter part.
     /// </summary>
-    public WholeSnap WithParameterName(string name)
+    public WholeSnap WithParameterName(string name) => new(_content, _target.WithParameterName(name), _filterError);
+
+    /// <summary>Switches to line mode, splitting on <c>\r\n</c>, <c>\n</c> and <c>\r</c> (design.md §6.2).</summary>
+    public LineSnap Split() => new(_content, _target, LineSplitter.DefaultSeparators, [], _filterError);
+
+    /// <summary>Switches to line mode, splitting on the given separators. The longest match wins.</summary>
+    public LineSnap Split(params ReadOnlySpan<string> separators)
     {
-        ArgumentNullException.ThrowIfNull(name);
-        return new(_content, _target with { Suffix = SnapshotNaming.ParameterNameSuffix(name) }, _filterError);
+        if (separators.IsEmpty)
+        {
+            throw new ArgumentException("At least one separator is required.", nameof(separators));
+        }
+
+        foreach (string separator in separators)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(separator, nameof(separators));
+        }
+
+        return new(_content, _target, [.. separators], [], _filterError);
     }
 
     /// <summary>Allows <c>await Snap(...)</c> in async test methods.</summary>

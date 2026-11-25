@@ -138,15 +138,21 @@ Snap(x)         → whole mode  WholeSnap : .Split() / .Buffer(n) / index-based 
 ### 6.2 Line Mode (`Split`)
 
 - `Split()`: splits on `\r\n`, `\n`, and `\r`.
-- `Split(params ReadOnlySpan<string> separators)`: custom separators, for example `.Split("\r", "\r\n")`.
+- `Split(params ReadOnlySpan<string> separators)`: custom separators, for example `.Split("\r", "\r\n")`. At each position the earliest separator wins; when several start at the same position, the longest wins. At least one non-empty separator is required.
+- A separator at the very end does not start an empty last line.
+- Kept lines are joined with `\n`.
 - `Exclude(l => ...)`: removes matching lines.
 - Line-based `From(l => ...)` / `To(l => ...)`:
   - The marker lines are included (both ends inclusive).
   - `From` only: takes everything to the end. `To` only: takes everything from the start.
   - Only the first matching block is taken.
-  - If a marker is not found, `SnapshotFilterException` is thrown.
-- Line predicates use a custom delegate (for example `LinePredicate(ReadOnlySpan<char> line)`).
-- Processing is streamed and holds one line at a time.
+  - If a marker is not found, the snapshot fails with `SnapshotFilterException` when it runs, and the partly written received file is deleted.
+- Filters run **in call order**; each filter only sees the lines that earlier filters kept. For example, `Exclude` before `From` can hide a marker line, and `Exclude` after `From`/`To` filters inside the block.
+- Whole-mode `From`/`To` before `Split()` are applied first.
+- Line predicates use the `LinePredicate` delegate: `bool (ReadOnlySpan<char> line)`.
+  - `ReadOnlySpan<char>` has no `Contains(string)` overload in .NET, and SnapIt does not add one. Use the existing APIs: `l.Contains("x", StringComparison.Ordinal)`, `l.StartsWith("x")`, `l.EndsWith("x")`, `l.IndexOf("x") >= 0`, or `l.SequenceEqual("x")`.
+- Processing is streamed and holds one line at a time. Reading stops as soon as a `To` marker is found.
+- Each filter call returns a new builder, so a builder that is reused for two chains is not changed by either.
 
 ### 6.3 Chunk Mode (`Buffer`)
 
@@ -260,8 +266,8 @@ public class MyTest
         Snap(code)
             .Split()
             .Exclude(l => l.StartsWith("using "))
-            .From(l => l.Contains("#region R1"))
-            .To(l => l.Contains("#endregion"));
+            .From(l => l.Contains("#region R1", StringComparison.Ordinal))
+            .To(l => l.Contains("#endregion", StringComparison.Ordinal));
 
     [Test]
     public Task Chunks() =>

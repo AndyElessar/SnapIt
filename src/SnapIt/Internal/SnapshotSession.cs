@@ -101,6 +101,13 @@ internal sealed class SnapshotSession : IDisposable
         throw new SnapshotMismatchException(BuildMessage(hasExpected), _target.ExpectedPath, _target.ReceivedPath);
     }
 
+    /// <summary>Stops without a result and deletes the received file written so far.</summary>
+    public void Abort()
+    {
+        Dispose();
+        File.Delete(_target.ReceivedPath);
+    }
+
     private void Emit(char c)
     {
         _received.Write(c);

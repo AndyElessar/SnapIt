@@ -24,6 +24,20 @@ public readonly record struct SnapshotTarget(string Directory, string BaseName, 
         string directory, string baseName, string?[] parameterNames, object?[]? values, string? root = null) =>
         new(directory, baseName, SnapshotNaming.BuildSuffix(baseName, parameterNames, values), root);
 
+    /// <summary>Implements <c>WithFileName</c> for every builder.</summary>
+    internal SnapshotTarget WithFileName(string fileName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
+        return this with { BaseName = SnapshotNaming.SanitizeName(fileName) };
+    }
+
+    /// <summary>Implements <c>WithParameterName</c> for every builder.</summary>
+    internal SnapshotTarget WithParameterName(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return this with { Suffix = SnapshotNaming.ParameterNameSuffix(name) };
+    }
+
     public string Name => BaseName + Suffix;
 
     public string RootDirectory => Root ?? Directory;
