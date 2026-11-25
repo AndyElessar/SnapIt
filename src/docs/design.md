@@ -130,7 +130,10 @@ Snap(x)         → whole mode  WholeSnap : .Split() / .Buffer(n) / index-based 
 
 - Index-based `From(s => s.IndexOf("start"))`: the returned index is the start, **inclusive**.
 - Index-based `To(s => s.IndexOf("end"))`: the lambda receives the content **after `From`**; the returned index is the end, **exclusive**.
-- If either returns -1, `SnapshotFilterException` is thrown.
+- More generally, each `From`/`To` narrows the current content in call order, and its callback sees the content as narrowed so far. `To` then `From` therefore searches only the content before `To`.
+- The callback type is `IndexSelector` (`int (ReadOnlySpan<char> content)`), because `Func<ReadOnlySpan<char>, int>` is not usable before C# 13 and a named delegate documents the -1 convention.
+- Since the whole content is already in memory, `From`/`To` run their callbacks immediately.
+- If a callback returns -1, or an index outside `0..length`, the snapshot fails with `SnapshotFilterException` when it runs (as a faulted `Task`, like every other failure). Later `From`/`To` callbacks are skipped and no received file is written.
 
 ### 6.2 Line Mode (`Split`)
 
