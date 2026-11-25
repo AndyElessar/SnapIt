@@ -6,7 +6,7 @@ public class LineSplitterTests
 {
     private static string[] Split(string content, params string[] separators)
     {
-        LineSplitter splitter = new(content, separators.Length == 0 ? LineSplitter.DefaultSeparators : separators);
+        LineSplitter splitter = new(content, separators.Length == 0 ? LineSplitter.DefaultSeparators : [.. separators]);
         List<string> lines = [];
         while (splitter.TryNext(out ReadOnlySpan<char> line))
         {

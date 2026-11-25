@@ -43,6 +43,33 @@ public class InputTypesTests
     }
 
     [Test]
+    public async Task AsyncOverloads_AreIntercepted()
+    {
+        GeneratorHarness.Result result = GeneratorHarness.Run("""
+            using System.Collections.Generic;
+            using System.IO;
+
+            public class MyTest
+            {
+                static async IAsyncEnumerable<string> Strings() { await Task.Yield(); yield return "a"; }
+                static async IAsyncEnumerable<ReadOnlyMemory<char>> Chars() { await Task.Yield(); yield return "a".AsMemory(); }
+                static async IAsyncEnumerable<ReadOnlyMemory<byte>> Bytes() { await Task.Yield(); yield return new byte[] { 1 }; }
+
+                [TUnit.Core.Test] public Task AsyncStrings() => Snap(Strings());
+                [TUnit.Core.Test] public Task AsyncChars() => Snap(Chars());
+                [TUnit.Core.Test] public Task AsyncBytes() => Snap(Bytes()).Split();
+                [TUnit.Core.Test] public Task Stream() => Snap(new MemoryStream());
+                [TUnit.Core.Test] public async Task Reader() => await Snap(new StringReader("x")).WithCancellation(default);
+            }
+            """);
+
+        await Assert.That(result.CompilationErrors).IsEmpty();
+        await Assert.That(result.GeneratedCodeWarnings).IsEmpty();
+        await Assert.That(result.GeneratedSource!).Contains("Snap3(global::System.IO.Stream arg0)");
+        await Assert.That(result.GeneratedSource!).Contains("Snap4(global::System.IO.TextReader arg0)");
+    }
+
+    [Test]
     public async Task JsonOverload_IsIntercepted_WhenTypeInfoComesFromAnotherGenerator()
     {
         // PersonContext.Default does not exist yet: the System.Text.Json generator adds it later

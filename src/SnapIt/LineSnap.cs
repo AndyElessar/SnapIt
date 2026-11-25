@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using SnapIt.Internal;
 
@@ -12,11 +13,16 @@ public readonly ref struct LineSnap
 {
     private readonly ReadOnlySpan<char> _content;
     private readonly SnapshotTarget _target;
-    private readonly string[] _separators;
-    private readonly LineFilter[] _filters;
+    private readonly ImmutableArray<string> _separators;
+    private readonly ImmutableArray<LineFilter> _filters;
     private readonly string? _filterError;   // From whole-mode filters before Split
 
-    internal LineSnap(ReadOnlySpan<char> content, SnapshotTarget target, string[] separators, LineFilter[] filters, string? filterError)
+    internal LineSnap(
+        ReadOnlySpan<char> content,
+        SnapshotTarget target,
+        ImmutableArray<string> separators,
+        ImmutableArray<LineFilter> filters,
+        string? filterError)
     {
         _content = content;
         _target = target;
@@ -69,7 +75,7 @@ public readonly ref struct LineSnap
         ArgumentNullException.ThrowIfNull(predicate);
 
         // A new array per call, so a builder that is reused for two chains is not changed by either
-        return new(_content, _target, _separators, [.. _filters, new LineFilter(kind, predicate)], _filterError);
+        return new(_content, _target, _separators, _filters.Add(new LineFilter(kind, predicate)), _filterError);
     }
 
     private void Run()

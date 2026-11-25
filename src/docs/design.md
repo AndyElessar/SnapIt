@@ -45,7 +45,7 @@ return Snap(result);
 - `build/SnapIt.targets` adds `<Using Include="SnapIt.Snapshot" Static="true" />` automatically. Set `SnapItImplicitUsings=false` to turn it off. This lives in a `.targets` file (not `.props`) because only then are properties set in the user's project file visible.
 - `Snap()` returns a **lazy builder**. Methods on the chain only record settings. The comparison runs when the builder is **implicitly converted to `Task`**, so test methods do not need `async`. Builders also expose `GetAwaiter()`, so `await Snap(...)` works in async test methods.
   - Synchronous sources (`string`, spans): the builder is a ref struct, uses synchronous IO, and returns a completed `Task`.
-  - Asynchronous sources (`IAsyncEnumerable`, `Stream`, `TextReader`): the builder is not a ref struct and runs a real async flow. `.WithCancellation(ct)` passes a cancellation token.
+  - Asynchronous sources (`IAsyncEnumerable`, `Stream`, `TextReader`): the builder (`AsyncWholeSnap`, and `AsyncLineSnap` after `Split`) is a `readonly struct`, not a ref struct, and runs a real async flow. It wraps one reference to the recorded settings, so a builder step allocates only the new settings record. `default(AsyncWholeSnap)` has no settings and throws `InvalidOperationException` when used. It records `From`/`To`/`Split`/line filters/`With*`; the source is only read when the snapshot runs. `.WithCancellation(ct)` cancels reading. After reading, the same whole/line mode logic as for synchronous sources runs, so the results are identical.
 - If a `Snap()` call is not intercepted, its body throws `InvalidOperationException` explaining that the generator is not enabled.
 
 ## 4. Source Generator
@@ -114,7 +114,8 @@ Diagnostic rules are tracked in `AnalyzerReleases.Shipped.md` / `AnalyzerRelease
 
 - `IEnumerable<ReadOnlySpan<...>>` is not supported. Iterators cannot yield ref structs (CS9267), so such sources are rarely practical. Use the `ReadOnlyMemory` versions instead.
 - The `ToString()` overload takes `object?`, not a generic `T`. A generic `Snap<T>(T)` would win overload resolution for every argument (identity conversion), so a `List<string>` would print its type name instead of using the `IEnumerable<string>` overload.
-- Synchronous sources are read into memory first: whole mode needs the full content for index-based `From`/`To`. Streaming large sources is the job of chunk mode and asynchronous sources.
+- Sources are read into memory before comparing: whole mode needs the full content for index-based `From`/`To`. Asynchronous sources are also read to the end first (asynchronously), then compared. Processing large sources with bounded memory is the job of chunk mode (§6.3).
+- `Stream` and `TextReader` sources are owned by the snapshot: they are disposed after reading, so `Snap(File.OpenRead(path))` needs no `using`. A `Stream` is read as UTF-8 unless it starts with a byte order mark of another encoding.
 - Generators do not see each other's output: `MyContext.Default.Type` from the System.Text.Json source generator does not exist while SnapIt's generator runs, so `Snap(value, MyContext.Default.Type)` does not bind yet. The generator then picks the JSON overload by its shape and takes `T` from the first argument; in the final compilation the call binds to the same method.
 
 ## 6. Modes and Operations

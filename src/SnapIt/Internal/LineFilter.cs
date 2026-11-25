@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace SnapIt.Internal;
 
 /// <summary>One step of the line-mode pipeline (design.md §6.2).</summary>
@@ -16,7 +18,7 @@ internal enum LineFilterKind
 }
 
 /// <summary>Runs the filters over a stream of lines, keeping the per-filter state.</summary>
-internal sealed class LinePipeline(LineFilter[] filters)
+internal sealed class LinePipeline(ImmutableArray<LineFilter> filters)
 {
     // From: the marker was found. To: the marker was found, so every later line is dropped.
     private readonly bool[] _matched = new bool[filters.Length];

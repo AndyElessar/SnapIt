@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using SnapIt.Internal;
 
@@ -69,23 +70,15 @@ public readonly ref struct WholeSnap
     public WholeSnap WithParameterName(string name) => new(_content, _target.WithParameterName(name), _filterError);
 
     /// <summary>Switches to line mode, splitting on <c>\r\n</c>, <c>\n</c> and <c>\r</c> (design.md §6.2).</summary>
-    public LineSnap Split() => new(_content, _target, LineSplitter.DefaultSeparators, [], _filterError);
+    public LineSnap Split() => ToLines(LineSplitter.DefaultSeparators, []);
 
     /// <summary>Switches to line mode, splitting on the given separators. The longest match wins.</summary>
-    public LineSnap Split(params ReadOnlySpan<string> separators)
-    {
-        if (separators.IsEmpty)
-        {
-            throw new ArgumentException("At least one separator is required.", nameof(separators));
-        }
+    public LineSnap Split(params ReadOnlySpan<string> separators) =>
+        ToLines(LineSplitter.ValidateSeparators(separators), []);
 
-        foreach (string separator in separators)
-        {
-            ArgumentException.ThrowIfNullOrEmpty(separator, nameof(separators));
-        }
-
-        return new(_content, _target, [.. separators], [], _filterError);
-    }
+    /// <summary>Switches to line mode with already validated separators and recorded line filters.</summary>
+    internal LineSnap ToLines(ImmutableArray<string> separators, ImmutableArray<LineFilter> filters) =>
+        new(_content, _target, separators, filters, _filterError);
 
     /// <summary>Allows <c>await Snap(...)</c> in async test methods.</summary>
     public TaskAwaiter GetAwaiter() => ((Task)this).GetAwaiter();

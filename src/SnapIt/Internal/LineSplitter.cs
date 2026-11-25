@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace SnapIt.Internal;
 
 /// <summary>
@@ -7,14 +9,30 @@ namespace SnapIt.Internal;
 /// </summary>
 internal ref struct LineSplitter
 {
-    public static readonly string[] DefaultSeparators = ["\r\n", "\n", "\r"];
+    public static readonly ImmutableArray<string> DefaultSeparators = ["\r\n", "\n", "\r"];
 
     private readonly ReadOnlySpan<char> _content;
-    private readonly string[] _separators;
+    private readonly ImmutableArray<string> _separators;
     private readonly int[] _next;   // Cached next position of each separator; -1 when there is none
     private int _position;
 
-    public LineSplitter(ReadOnlySpan<char> content, string[] separators)
+    /// <summary>Checks user-given separators for <c>Split(...)</c> and copies them.</summary>
+    public static ImmutableArray<string> ValidateSeparators(ReadOnlySpan<string> separators)
+    {
+        if (separators.IsEmpty)
+        {
+            throw new ArgumentException("At least one separator is required.", nameof(separators));
+        }
+
+        foreach (string separator in separators)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(separator, nameof(separators));
+        }
+
+        return [.. separators];
+    }
+
+    public LineSplitter(ReadOnlySpan<char> content, ImmutableArray<string> separators)
     {
         _content = content;
         _separators = separators;

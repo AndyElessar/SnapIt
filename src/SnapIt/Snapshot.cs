@@ -39,6 +39,27 @@ public static class Snapshot
     /// </summary>
     public static WholeSnap Snap<T>(T value, JsonTypeInfo<T> typeInfo) => throw NotIntercepted();
 
+    /// <summary>Creates a snapshot of asynchronously produced text fragments, which are concatenated.</summary>
+    public static AsyncWholeSnap Snap(IAsyncEnumerable<string> fragments) => throw NotIntercepted();
+
+    /// <inheritdoc cref="Snap(IAsyncEnumerable{string})"/>
+    public static AsyncWholeSnap Snap(IAsyncEnumerable<ReadOnlyMemory<char>> fragments) => throw NotIntercepted();
+
+    /// <summary>Creates a snapshot of asynchronously produced UTF-8 fragments, which are concatenated.</summary>
+    public static AsyncWholeSnap Snap(IAsyncEnumerable<ReadOnlyMemory<byte>> utf8Fragments) => throw NotIntercepted();
+
+    /// <summary>
+    /// Creates a snapshot of a UTF-8 stream, read asynchronously when the snapshot runs. The stream is
+    /// disposed after reading.
+    /// </summary>
+    public static AsyncWholeSnap Snap(Stream utf8) => throw NotIntercepted();
+
+    /// <summary>
+    /// Creates a snapshot of a text reader, read asynchronously when the snapshot runs. The reader is
+    /// disposed after reading.
+    /// </summary>
+    public static AsyncWholeSnap Snap(TextReader reader) => throw NotIntercepted();
+
     /// <summary>Creates a snapshot in line mode, where each element is one line.</summary>
     public static LineSnap SnapLines(IEnumerable<string> lines) => throw NotIntercepted();
 

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.ComponentModel;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -14,8 +15,10 @@ namespace SnapIt.Internal;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class SnapFactory
 {
-    /// <summary>U+FEFF, the byte order mark as a decoded character.</summary>
-    private const char ByteOrderMark = (char)0xFEFF;
+    /// <summary>The only separator of <see cref="CreateLines"/>, shared by every call.</summary>
+    private static readonly ImmutableArray<string> LineSeparator = ["\n"];
+
+    // Synchronous sources (design.md §5)
 
     public static WholeSnap Create(string value, SnapshotTarget target) => new(value.AsSpan(), target);
 
@@ -23,13 +26,9 @@ public static class SnapFactory
 
     public static WholeSnap Create(ReadOnlySpan<byte> utf8, SnapshotTarget target)
     {
-        ReadOnlySpan<byte> bom = Encoding.UTF8.Preamble;
-        if (utf8.StartsWith(bom))
-        {
-            utf8 = utf8[bom.Length..];
-        }
-
-        return new(Encoding.UTF8.GetString(utf8), target);
+        Utf8FragmentDecoder decoder = new();
+        decoder.Append(utf8);
+        return new(decoder.Finish(), target);
     }
 
     public static WholeSnap Create(IEnumerable<string> fragments, SnapshotTarget target)
@@ -53,20 +52,13 @@ public static class SnapFactory
     public static WholeSnap Create(IEnumerable<ReadOnlyMemory<byte>> utf8Fragments, SnapshotTarget target)
     {
         ArgumentNullException.ThrowIfNull(utf8Fragments);
-
-        // A stateful decoder, because a multi-byte character can be split across two fragments
-        Decoder decoder = Encoding.UTF8.GetDecoder();
-        StringBuilder sb = new();
-        char[] buffer = [];
+        Utf8FragmentDecoder decoder = new();
         foreach (ReadOnlyMemory<byte> fragment in utf8Fragments)
         {
-            Decode(decoder, fragment.Span, flush: false, sb, ref buffer);
+            decoder.Append(fragment.Span);
         }
 
-        Decode(decoder, [], flush: true, sb, ref buffer);
-
-        string text = sb.ToString();
-        return new(text.StartsWith(ByteOrderMark) ? text[1..] : text, target);
+        return new(decoder.Finish(), target);
     }
 
     public static WholeSnap Create(object? value, SnapshotTarget target) => new(value?.ToString() ?? "null", target);
@@ -96,18 +88,77 @@ public static class SnapFactory
         ArgumentNullException.ThrowIfNull(lines);
 
         // Each element is one line: joined with \n and split on \n again
-        return new(string.Join('\n', lines), target, ["\n"], [], null);
+        return new(string.Join('\n', lines), target, LineSeparator, [], null);
     }
 
-    private static void Decode(Decoder decoder, ReadOnlySpan<byte> bytes, bool flush, StringBuilder sb, ref char[] buffer)
-    {
-        int count = decoder.GetCharCount(bytes, flush);
-        if (buffer.Length < count)
-        {
-            buffer = new char[count];
-        }
+    // Asynchronous sources (design.md §5): read when the snapshot runs
 
-        int written = decoder.GetChars(bytes, buffer, flush);
-        sb.Append(buffer, 0, written);
+    public static AsyncWholeSnap Create(IAsyncEnumerable<string> fragments, SnapshotTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(fragments);
+        return new(new AsyncSnapState(async ct =>
+        {
+            StringBuilder sb = new();
+            await foreach (string fragment in fragments.WithCancellation(ct))
+            {
+                sb.Append(fragment);
+            }
+
+            return sb.ToString();
+        }, target));
+    }
+
+    public static AsyncWholeSnap Create(IAsyncEnumerable<ReadOnlyMemory<char>> fragments, SnapshotTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(fragments);
+        return new(new AsyncSnapState(async ct =>
+        {
+            StringBuilder sb = new();
+            await foreach (ReadOnlyMemory<char> fragment in fragments.WithCancellation(ct))
+            {
+                sb.Append(fragment.Span);
+            }
+
+            return sb.ToString();
+        }, target));
+    }
+
+    public static AsyncWholeSnap Create(IAsyncEnumerable<ReadOnlyMemory<byte>> utf8Fragments, SnapshotTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Fragments);
+        return new(new AsyncSnapState(async ct =>
+        {
+            Utf8FragmentDecoder decoder = new();
+            await foreach (ReadOnlyMemory<byte> fragment in utf8Fragments.WithCancellation(ct))
+            {
+                decoder.Append(fragment.Span);
+            }
+
+            return decoder.Finish();
+        }, target));
+    }
+
+    /// <summary>Reads the stream as UTF-8 (a byte order mark selects its encoding) and disposes it.</summary>
+    public static AsyncWholeSnap Create(Stream utf8, SnapshotTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(utf8);
+        return new(new AsyncSnapState(async ct =>
+        {
+            using StreamReader reader = new(utf8, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            return await reader.ReadToEndAsync(ct).ConfigureAwait(false);
+        }, target));
+    }
+
+    /// <summary>Reads the reader to the end and disposes it.</summary>
+    public static AsyncWholeSnap Create(TextReader reader, SnapshotTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        return new(new AsyncSnapState(async ct =>
+        {
+            using (reader)
+            {
+                return await reader.ReadToEndAsync(ct).ConfigureAwait(false);
+            }
+        }, target));
     }
 }

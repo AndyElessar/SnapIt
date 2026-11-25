@@ -1,0 +1,193 @@
+using System.Runtime.CompilerServices;
+using System.Text;
+using SnapIt.Internal;
+
+namespace SnapIt.Tests;
+
+/// <summary>Asynchronous sources (design.md §5, Step 9).</summary>
+public class AsyncSourcesTests
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("snapit-").FullName;
+
+    [After(Test)]
+    public void Cleanup() => Directory.Delete(_dir, recursive: true);
+
+    private SnapshotTarget Target => new(_dir, "MyTest.Method");
+
+    /// <summary>Runs the snapshot (it fails because there is no expected file) and returns the received content.</summary>
+    private async Task<string> Received(Func<Task> snap)
+    {
+        await Assert.ThrowsAsync<SnapshotMismatchException>(snap);
+        return File.ReadAllText(Target.ReceivedPath);
+    }
+
+    private static async IAsyncEnumerable<T> Produce<T>(IEnumerable<T> items, [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        foreach (T item in items)
+        {
+            await Task.Yield();
+            ct.ThrowIfCancellationRequested();
+            yield return item;
+        }
+    }
+
+    [Test]
+    public async Task StringFragments_AreConcatenated()
+    {
+        string received = await Received(() => SnapFactory.Create(Produce(["Hel", "lo"]), Target));
+
+        await Assert.That(received).IsEqualTo("Hello");
+    }
+
+    [Test]
+    public async Task CharMemoryFragments_AreConcatenated()
+    {
+        string received = await Received(() => SnapFactory.Create(Produce(["ab".AsMemory(), "c".AsMemory()]), Target));
+
+        await Assert.That(received).IsEqualTo("abc");
+    }
+
+    [Test]
+    public async Task Utf8Fragments_DecodeCharactersSplitAcrossFragments()
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes("中文");
+        IAsyncEnumerable<ReadOnlyMemory<byte>> fragments = Produce<ReadOnlyMemory<byte>>([bytes.AsMemory(0, 4), bytes.AsMemory(4)]);
+
+        string received = await Received(() => SnapFactory.Create(fragments, Target));
+
+        await Assert.That(received).IsEqualTo("中文");
+    }
+
+    [Test]
+    public async Task Stream_IsReadAsUtf8_WithoutBom_AndDisposed()
+    {
+        TrackingStream stream = new([.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes("中文 stream")]);
+
+        string received = await Received(() => SnapFactory.Create(stream, Target));
+
+        await Assert.That(received).IsEqualTo("中文 stream");
+        await Assert.That(stream.IsDisposed).IsTrue();
+    }
+
+    [Test]
+    public async Task TextReader_IsReadToTheEnd_AndDisposed()
+    {
+        TrackingReader reader = new("line 1\nline 2");
+
+        string received = await Received(() => SnapFactory.Create(reader, Target));
+
+        await Assert.That(received).IsEqualTo("line 1\nline 2");
+        await Assert.That(reader.IsDisposed).IsTrue();
+    }
+
+    [Test]
+    public async Task Source_IsNotReadUntilTheSnapshotRuns()
+    {
+        TrackingReader reader = new("x");
+
+        AsyncWholeSnap snap = SnapFactory.Create(reader, Target).WithFileName("Lazy");
+
+        await Assert.That(reader.WasRead).IsFalse();
+        await Assert.ThrowsAsync<SnapshotMismatchException>(async () => await snap);
+        await Assert.That(reader.WasRead).IsTrue();
+    }
+
+    [Test]
+    public async Task WholeModeFilters_AreApplied()
+    {
+        string received = await Received(() => SnapFactory.Create(new StringReader("head [start] body [end] tail"), Target)
+            .From(s => s.IndexOf("[start]"))
+            .To(s => s.IndexOf("[end]")));
+
+        await Assert.That(received).IsEqualTo("[start] body ");
+    }
+
+    [Test]
+    public async Task LineMode_FiltersApplyInCallOrder()
+    {
+        string received = await Received(() => SnapFactory.Create(new StringReader("a\r\nskip\r\nb\r\nc"), Target)
+            .Split()
+            .Exclude(l => l.SequenceEqual("skip"))
+            .To(l => l.SequenceEqual("b")));
+
+        await Assert.That(received).IsEqualTo("a\nb");
+    }
+
+    [Test]
+    public async Task FilterError_FailsWithFilterException()
+    {
+        await Assert.ThrowsAsync<SnapshotFilterException>(() =>
+            SnapFactory.Create(new StringReader("a\nb"), Target).Split().From(l => l.StartsWith("missing")));
+    }
+
+    [Test]
+    public async Task NamingOptions_Apply()
+    {
+        await Assert.ThrowsAsync<SnapshotMismatchException>(() =>
+            SnapFactory.Create(new StringReader("x"), Target).Split().WithParameterName("Case1").WithFileName("Custom"));
+
+        await Assert.That(File.Exists(Path.Combine(_dir, "Custom@Case1.received.txt"))).IsTrue();
+    }
+
+    [Test]
+    public async Task WithCancellation_StopsReading_AndWritesNoFile()
+    {
+        using CancellationTokenSource cts = new();
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            SnapFactory.Create(Produce(["a", "b"]), Target).WithCancellation(cts.Token));
+
+        await Assert.That(Directory.GetFiles(_dir)).IsEmpty();
+    }
+
+    [Test]
+    public async Task ReusedBuilder_IsNotChangedByLaterCalls()
+    {
+        AsyncWholeSnap snap = SnapFactory.Create(new StringReader("a [b] c"), Target);
+        _ = snap.From(s => s.IndexOf('['));
+
+        string received = await Received(() => snap);
+
+        await Assert.That(received).IsEqualTo("a [b] c");
+    }
+
+    [Test]
+    public async Task DefaultBuilder_ThrowsClearError()
+    {
+        InvalidOperationException? error = await Assert.ThrowsAsync<InvalidOperationException>(() => default(AsyncWholeSnap).Split());
+
+        await Assert.That(error!.Message).Contains("not created by Snap");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => (Task)default(AsyncLineSnap));
+    }
+
+    private sealed class TrackingStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public bool IsDisposed { get; private set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            IsDisposed = true;
+            base.Dispose(disposing);
+        }
+    }
+
+    private sealed class TrackingReader(string text) : StringReader(text)
+    {
+        public bool IsDisposed { get; private set; }
+
+        public bool WasRead { get; private set; }
+
+        public override Task<string> ReadToEndAsync(CancellationToken cancellationToken)
+        {
+            WasRead = true;
+            return base.ReadToEndAsync(cancellationToken);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            IsDisposed = true;
+            base.Dispose(disposing);
+        }
+    }
+}
