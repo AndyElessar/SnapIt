@@ -4,10 +4,10 @@ using System.Text;
 
 namespace SnapIt.Internal;
 
-/// <summary>Builds the parameter suffix of a snapshot file name (design.md §7.1).</summary>
+/// <summary>Builds snapshot file names (design.md §7.1).</summary>
 /// <remarks>
 /// Names only use characters that need no quoting in PowerShell or bash: letters, digits and
-/// <c>. _ - + = @</c>. <c>@</c> separates parameters and never appears inside a value.
+/// <c>. _ - + = @</c>. <c>@</c> separates the parameter part and never appears anywhere else.
 /// </remarks>
 internal static class SnapshotNaming
 {
@@ -15,15 +15,20 @@ internal static class SnapshotNaming
     private const char Separator = '@';
     private const char CollectionSeparator = '+';
 
+    /// <summary>Returns <c>baseName@p1=v1@p2=v2</c>; see <see cref="BuildSuffix"/>.</summary>
+    public static string Build(string baseName, string?[] parameterNames, object?[]? values) =>
+        baseName + BuildSuffix(baseName, parameterNames, values);
+
     /// <summary>
-    /// Returns <c>baseName@p1=v1@p2=v2</c>. A null entry in <paramref name="parameterNames"/> marks a
-    /// parameter that is excluded from the name (for example a <see cref="CancellationToken"/>).
+    /// Returns <c>@p1=v1@p2=v2</c>. A null entry in <paramref name="parameterNames"/> marks a parameter
+    /// that is excluded from the name (for example a <see cref="CancellationToken"/>).
     /// </summary>
     /// <remarks>
     /// <paramref name="values"/> may contain a value for every parameter, or only for the included ones
     /// (TUnit, for example, does not report the injected <see cref="CancellationToken"/>).
     /// </remarks>
-    public static string Build(string baseName, string?[] parameterNames, object?[]? values)
+    /// <param name="baseName">Only used in the error message.</param>
+    public static string BuildSuffix(string baseName, string?[] parameterNames, object?[]? values)
     {
         string[] included = [.. parameterNames.OfType<string>()];
         bool hasAllValues = values?.Length == parameterNames.Length;
@@ -35,7 +40,7 @@ internal static class SnapshotNaming
                 $"Expected {included.Length} values but got {values?.Length.ToString(CultureInfo.InvariantCulture) ?? "none"}.");
         }
 
-        StringBuilder sb = new(baseName);
+        StringBuilder sb = new();
         int valueIndex = 0;
         for (int i = 0; i < parameterNames.Length; i++)
         {
@@ -48,6 +53,13 @@ internal static class SnapshotNaming
         return sb.ToString();
     }
 
+    /// <summary>Suffix for <c>WithParameterName</c>: <c>@name</c>, or empty for an empty name.</summary>
+    public static string ParameterNameSuffix(string name) =>
+        name.Length == 0 ? "" : Separator + SanitizeName(name);
+
+    /// <summary>Replaces every character that is not shell-safe with <c>_</c>. No length limit.</summary>
+    public static string SanitizeName(string name) => Sanitize(name, int.MaxValue);
+
     internal static string FormatValue(object? value)
     {
         string text = value switch
@@ -59,15 +71,15 @@ internal static class SnapshotNaming
             _ => value.ToString() ?? "",
         };
 
-        return Sanitize(text);
+        return Sanitize(text, MaxValueLength);
     }
 
-    private static string Sanitize(string text)
+    private static string Sanitize(string text, int maxLength)
     {
-        StringBuilder sb = new(Math.Min(text.Length, MaxValueLength));
+        StringBuilder sb = new(Math.Min(text.Length, maxLength));
         foreach (char c in text)
         {
-            if (sb.Length == MaxValueLength)
+            if (sb.Length == maxLength)
             {
                 break;
             }

@@ -86,9 +86,9 @@ The generator references `Microsoft.CodeAnalysis.CSharp` 4.14, so consumers need
 
 | ID | Severity | Condition |
 | --- | --- | --- |
-| SNAP001 | Error | `Snap` is called outside a test method and the chain has no `WithFileName` |
+| SNAP001 | Error | `Snap` is called outside a test method and the chain has no `WithFileName`. With `WithFileName` (for example in a shared helper) the call is intercepted normally, using the enclosing class and member name as the default base name |
 | SNAP002 | Warning | The snapshot value is a class/struct that does not override `ToString()`, and no `JsonTypeInfo` is given |
-| SNAP003 | Error | One method contains more than one `Snap` call without `WithFileName` |
+| SNAP003 | Error | One test method (including its lambdas and local functions) contains more than one `Snap` call without `WithFileName` or `WithParameterName`. Reported on every such call after the first |
 | SNAP004 | Error | A parameterized test calls `Snap`, but the referenced test framework version does not have the API for reading argument values (for example MSTest before 4.2) |
 | SNAP005 | Error | User code uses a type from the `SnapIt.Internal` namespace (reported by an analyzer; generated code is not checked) |
 
@@ -171,7 +171,9 @@ Snap(x)         → whole mode  WholeSnap : .Split() / .Buffer(n) / index-based 
   - Any character other than a letter, digit, or `. _ - + =` becomes `_`; values longer than 50 chars are truncated.
   - Parameters of type `CancellationToken` are always excluded. The runtime accepts argument arrays with or without the excluded values.
 - `WithParameterName(name)`: replaces the whole parameter part with `@{name}`. An empty string removes the parameter part.
-- `WithFileName(name)`: replaces only the `{ClassName}.{MethodName}` part; the parameter part is kept.
+- `WithFileName(name)`: replaces only the `{ClassName}.{MethodName}` part; the parameter part is kept. A blank name throws `ArgumentException`.
+- Names given to `WithFileName` / `WithParameterName` follow the same shell-safe character rule (other characters become `_`), without the 50-char limit.
+- Internally a target is `BaseName` + `Suffix`, so each method replaces only its own part, in any order.
 
 | Test | File name |
 | --- | --- |
@@ -216,7 +218,7 @@ Snap(x)         → whole mode  WholeSnap : .Split() / .Buffer(n) / index-based 
 ### Multiple `Snap` Calls in One Test
 
 - Compile time: SNAP003.
-- Run time: file names used by the current test are tracked; a duplicate throws `SnapshotConfigurationException`.
+- There is no run-time duplicate check. Identifying "the current test" needs the framework's test context, and TUnit retries a test with the same context, so a retried test would be reported as a duplicate. Collisions SNAP003 cannot see (for example `Snap` in a loop, or two tests sharing one `WithFileName`) still compare against the same expected file: different content fails as a mismatch, and identical content does no harm.
 
 ## 9. Exception Hierarchy
 
@@ -224,7 +226,7 @@ Snap(x)         → whole mode  WholeSnap : .Split() / .Buffer(n) / index-based 
 SnapItException                    C# 15 closed class
 ├─ SnapshotMismatchException       content differs / expected file missing
 ├─ SnapshotFilterException         From/To marker not found, or index is -1
-└─ SnapshotConfigurationException  duplicate file name, snapshot directory not found, etc.
+└─ SnapshotConfigurationException  snapshot directory not found, test argument values missing, etc.
 ```
 
 `SnapItException` uses the C# 15 `closed` modifier: only SnapIt can derive from it, and a `switch` over its three direct descendants is exhaustive without a default arm. The compiler needs `System.Runtime.CompilerServices.IsClosedTypeAttribute`, which ships in the .NET 11 runtime; for the `net10.0` build it is generated as an internal polyfill by [PolySharp](https://github.com/Sergio0694/PolySharp) (a private, build-time-only dependency).

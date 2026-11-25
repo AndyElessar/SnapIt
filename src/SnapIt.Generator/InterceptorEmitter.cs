@@ -78,16 +78,17 @@ internal static class InterceptorEmitter
     {
         string baseName = Literal(call.ClassName + "." + call.MethodName);
         (string directory, string? root) = DirectoryExpression(call, settings);
-        string rootArgument = root is null ? "" : ", " + root;
 
         if (call.ParameterNames.Length == 0)
         {
+            string rootArgument = root is null ? "" : ", Root: " + root;
             return $"new global::SnapIt.Internal.SnapshotTarget({directory}, {baseName}{rootArgument})";
         }
 
         string names = string.Join(", ", call.ParameterNames.Split(',').Select(n => n.Length == 0 ? "null" : Literal(n)));
+        string rootParameter = root is null ? "" : ", " + root;
         return $"global::SnapIt.Internal.SnapshotTarget.ForTest({directory}, {baseName}, " +
-               $"new string?[] {{ {names} }}, {call.ArgumentsExpression}{rootArgument})";
+               $"new string?[] {{ {names} }}, {call.ArgumentsExpression}{rootParameter})";
     }
 
     /// <summary>

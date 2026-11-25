@@ -169,19 +169,6 @@ public class SnapGeneratorTests
     }
 
     [Test]
-    public async Task NonTestMethod_IsNotIntercepted()
-    {
-        var result = GeneratorHarness.Run("""
-            public class Helper
-            {
-                public Task NotATest() => Snap("x");
-            }
-            """);
-
-        await Assert.That(result.GeneratedSource).IsNull();
-    }
-
-    [Test]
     public async Task OtherSnapMethods_AreIgnored()
     {
         var result = GeneratorHarness.Run("""

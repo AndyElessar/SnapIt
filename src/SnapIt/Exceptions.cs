@@ -30,7 +30,7 @@ public sealed class SnapshotFilterException : SnapItException
     internal SnapshotFilterException(string message) : base(message) { }
 }
 
-/// <summary>A configuration problem, such as a duplicate file name or a missing snapshot directory.</summary>
+/// <summary>A configuration problem, such as a missing snapshot directory or missing test argument values.</summary>
 public sealed class SnapshotConfigurationException : SnapItException
 {
     internal SnapshotConfigurationException(string message) : base(message) { }

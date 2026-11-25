@@ -5,4 +5,7 @@
 
 Rule ID | Category | Severity | Notes
 --------|----------|----------|-------
+SNAP001 | SnapIt | Error | Snap is called outside a test method
+SNAP003 | SnapIt | Error | Several Snap calls share one snapshot file
 SNAP004 | SnapIt | Error | Test framework version is not supported
+SNAP005 | SnapIt | Error | SnapIt.Internal is only for generated code

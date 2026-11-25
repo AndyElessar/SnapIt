@@ -11,10 +11,20 @@ internal static class GeneratorHarness
 {
     public const string ProjectDirectory = @"C:\repo\";
 
+    /// <param name="Output">The compilation including generated code.</param>
     public sealed record Result(
         string? GeneratedSource,
         ImmutableArray<Diagnostic> GeneratorDiagnostics,
-        ImmutableArray<Diagnostic> CompilationErrors);
+        ImmutableArray<Diagnostic> CompilationErrors,
+        Compilation Output);
+
+    /// <summary>Runs the generator, then <see cref="InternalApiAnalyzer"/> on the compilation including generated code.</summary>
+    public static async Task<ImmutableArray<Diagnostic>> RunAnalyzer(string source)
+    {
+        Result result = Run(source);
+        CompilationWithAnalyzers analyzers = result.Output.WithAnalyzers([new InternalApiAnalyzer()]);
+        return await analyzers.GetAnalyzerDiagnosticsAsync();
+    }
 
     /// <param name="source">Test source, compiled as <c>C:\repo\tests\MyTests.cs</c>.</param>
     /// <param name="projectDirectory">Value of <c>build_property.ProjectDir</c>; null leaves it unset.</param>
@@ -51,7 +61,7 @@ internal static class GeneratorHarness
         string? generated = driver.GetRunResult().GeneratedTrees.SingleOrDefault()?.ToString();
         ImmutableArray<Diagnostic> errors = [.. output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)];
 
-        return new Result(generated, generatorDiagnostics, errors);
+        return new Result(generated, generatorDiagnostics, errors, output);
     }
 
     private static IEnumerable<MetadataReference> References()

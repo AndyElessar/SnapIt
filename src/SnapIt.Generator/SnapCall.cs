@@ -3,9 +3,13 @@ using Microsoft.CodeAnalysis.Text;
 namespace SnapIt.Generator;
 
 /// <summary>
-/// An intercepted <c>Snap(...)</c> call site. Holds only strings, numbers and value types so it has
-/// value equality and can be cached by the incremental pipeline.
+/// A <c>Snap(...)</c> call site. Holds only strings, numbers and value types so it has value equality
+/// and can be cached by the incremental pipeline.
 /// </summary>
+/// <param name="MethodKey">Identifies the enclosing method, to find several calls in one method (SNAP003).</param>
+/// <param name="IsTestMethod">Whether the enclosing method is a test method.</param>
+/// <param name="HasFileName">Whether the call chain contains <c>WithFileName</c>.</param>
+/// <param name="HasParameterName">Whether the call chain contains <c>WithParameterName</c>.</param>
 /// <param name="ClassDirectory"><c>[SnapItOptions(Directory = ...)]</c> of the test class; null when not set.</param>
 /// <param name="ParameterNames">
 /// Comma-separated test method parameter names. An empty entry marks an excluded parameter
@@ -27,6 +31,10 @@ internal sealed record SnapCall(
     string Directory,
     string ClassName,
     string MethodName,
+    string MethodKey,
+    bool IsTestMethod,
+    bool HasFileName,
+    bool HasParameterName,
     string? ClassDirectory,
     string ParameterNames,
     string ArgumentsExpression,
@@ -35,4 +43,11 @@ internal sealed record SnapCall(
     string UnsupportedRequirement,
     string FilePath,
     TextSpan Span,
-    LinePositionSpan LineSpan);
+    LinePositionSpan LineSpan)
+{
+    /// <summary>SNAP001: outside a test method there is no name to use unless <c>WithFileName</c> gives one.</summary>
+    public bool MissingFileName => !IsTestMethod && !HasFileName;
+
+    /// <summary>Calls that get an interceptor; calls with a SNAP001/SNAP004 error do not.</summary>
+    public bool IsGenerated => !MissingFileName && UnsupportedFramework.Length == 0;
+}
