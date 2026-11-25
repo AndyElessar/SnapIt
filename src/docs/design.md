@@ -114,7 +114,7 @@ Diagnostic rules are tracked in `AnalyzerReleases.Shipped.md` / `AnalyzerRelease
 
 - `IEnumerable<ReadOnlySpan<...>>` is not supported. Iterators cannot yield ref structs (CS9267), so such sources are rarely practical. Use the `ReadOnlyMemory` versions instead.
 - The `ToString()` overload takes `object?`, not a generic `T`. A generic `Snap<T>(T)` would win overload resolution for every argument (identity conversion), so a `List<string>` would print its type name instead of using the `IEnumerable<string>` overload.
-- Sources are read into memory before comparing: whole mode needs the full content for index-based `From`/`To`. Asynchronous sources are also read to the end first (asynchronously), then compared. Processing large sources with bounded memory is the job of chunk mode (§6.3).
+- Synchronous sources are read into memory before comparing: whole mode needs the full content for index-based `From`/`To`. Asynchronous sources are streamed chunk by chunk, unless index-based `From`/`To` or `Split` need the full content (§6.3).
 - `Stream` and `TextReader` sources are owned by the snapshot: they are disposed after reading, so `Snap(File.OpenRead(path))` needs no `using`. A `Stream` is read as UTF-8 unless it starts with a byte order mark of another encoding.
 - Generators do not see each other's output: `MyContext.Default.Type` from the System.Text.Json source generator does not exist while SnapIt's generator runs, so `Snap(value, MyContext.Default.Type)` does not bind yet. The generator then picks the JSON overload by its shape and takes `T` from the first argument; in the final compilation the call binds to the same method.
 
@@ -123,9 +123,10 @@ Diagnostic rules are tracked in `AnalyzerReleases.Shipped.md` / `AnalyzerRelease
 The builder has three states. The type system limits which operations each state allows, so misuse fails at compile time:
 
 ```text
-Snap(x)         → whole mode  WholeSnap : .Split() / .Buffer(n) / index-based From/To / With*
-  .Split(...)   → line mode   LineSnap  : Exclude / line-based From/To / With*
-  .Buffer(n)    → chunk mode  ChunkSnap : string-marker From/To / With*
+Snap(x)         → whole mode  WholeSnap / AsyncWholeSnap : .Split() / index-based From/To / With*
+                                                           (async only) .Buffer(n) / .WithCancellation
+  .Split(...)   → line mode   LineSnap / AsyncLineSnap   : Exclude / line-based From/To / With*
+  .Buffer(n)    → chunk mode  AsyncChunkSnap             : string-marker From/To / With*
 ```
 
 `Split` and `Buffer` are mutually exclusive. Both are segmentation strategies, and one snapshot can use only one. All operations form a pipeline **in call order**.
@@ -161,9 +162,18 @@ Snap(x)         → whole mode  WholeSnap : .Split() / .Buffer(n) / index-based 
 ### 6.3 Chunk Mode (`Buffer`)
 
 - Purpose: large content without line structure, or cases that need strict memory control.
-- `Buffer(n)`: rents a buffer of n chars from `ArrayPool` (bytes when used with `AsBytes`), then reads and compares one chunk at a time.
-- String-marker `From("start")` / `To("end")`: the library keeps an overlap of (marker length − 1) chars, so markers that span a chunk boundary are found.
+- Only asynchronous sources have `Buffer(n)`. Synchronous content is already in memory, so chunks save nothing; index-based `From(s => s.IndexOf("x"))` finds string markers there.
+- `Buffer(n)`: `Stream` and `TextReader` are read into a buffer of n chars rented from `ArrayPool`, and compared one chunk at a time. `IAsyncEnumerable` sources use each fragment as one chunk. Text is always handled as chars; there is no byte-based `AsBytes()` (it would need a second, byte-based comparison path for little gain).
+- `Buffer` after index-based `From`/`To` throws `InvalidOperationException` at once, because those need the whole content.
+- String-marker `From("start")` / `To("end")`:
+  - The markers are kept (both ends inclusive), as in line mode. Only the first match counts.
+  - Each marker is a stage that sees the output of the stages before it, in call order: `.From("a").From("b")` finds the first `b` after the first `a`.
+  - Each stage remembers the last (marker length − 1) chars it has seen, so markers that span chunks (even several short chunks) are found.
+  - Markers are matched against the content before line endings are normalized.
+  - `To` stops reading the source once its marker is found.
+  - If a marker is not found, the snapshot fails with `SnapshotFilterException` and the received file is deleted.
 - `Exclude` is not available.
+- Whole mode on an asynchronous source with no index-based `From`/`To` and no `Split` is also streamed in chunks (4096 chars), so `Snap(stream)` does not hold the whole content in memory.
 
 ## 7. Snapshot Files
 

@@ -35,6 +35,26 @@ public readonly struct AsyncWholeSnap
     public AsyncLineSnap Split(params ReadOnlySpan<string> separators) =>
         new(State with { Separators = LineSplitter.ValidateSeparators(separators) });
 
+    /// <summary>
+    /// Switches to chunk mode: the source is read and compared <paramref name="size"/> chars at a
+    /// time, so memory use does not grow with the content. Fragment sources
+    /// (<see cref="IAsyncEnumerable{T}"/>) use each fragment as one chunk.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// Index-based <c>From</c>/<c>To</c> were called before: they need the whole content.
+    /// </exception>
+    public AsyncChunkSnap Buffer(int size)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(size, 1);
+        if (!State.WholeFilters.IsEmpty)
+        {
+            throw new InvalidOperationException(
+                "Buffer cannot follow index-based From/To, because they need the whole content. Use the string-marker From/To after Buffer instead.");
+        }
+
+        return new(State with { BufferSize = size });
+    }
+
     /// <inheritdoc cref="WholeSnap.WithFileName"/>
     public AsyncWholeSnap WithFileName(string fileName) => new(State with { Target = State.Target.WithFileName(fileName) });
 

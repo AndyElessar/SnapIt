@@ -1,5 +1,7 @@
+using System.Buffers;
 using System.Collections.Immutable;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -24,12 +26,8 @@ public static class SnapFactory
 
     public static WholeSnap Create(ReadOnlySpan<char> value, SnapshotTarget target) => new(value, target);
 
-    public static WholeSnap Create(ReadOnlySpan<byte> utf8, SnapshotTarget target)
-    {
-        Utf8FragmentDecoder decoder = new();
-        decoder.Append(utf8);
-        return new(decoder.Finish(), target);
-    }
+    public static WholeSnap Create(ReadOnlySpan<byte> utf8, SnapshotTarget target) =>
+        new(new Utf8FragmentDecoder().Decode(utf8, flush: true).Span, target);
 
     public static WholeSnap Create(IEnumerable<string> fragments, SnapshotTarget target)
     {
@@ -53,12 +51,14 @@ public static class SnapFactory
     {
         ArgumentNullException.ThrowIfNull(utf8Fragments);
         Utf8FragmentDecoder decoder = new();
+        StringBuilder sb = new();
         foreach (ReadOnlyMemory<byte> fragment in utf8Fragments)
         {
-            decoder.Append(fragment.Span);
+            sb.Append(decoder.Decode(fragment.Span).Span);
         }
 
-        return new(decoder.Finish(), target);
+        sb.Append(decoder.Decode([], flush: true).Span);
+        return new(sb.ToString(), target);
     }
 
     public static WholeSnap Create(object? value, SnapshotTarget target) => new(value?.ToString() ?? "null", target);
@@ -93,72 +93,91 @@ public static class SnapFactory
 
     // Asynchronous sources (design.md §5): read when the snapshot runs
 
+    // Each fragment is one chunk; Buffer(n) does not split or join fragments.
+
     public static AsyncWholeSnap Create(IAsyncEnumerable<string> fragments, SnapshotTarget target)
     {
         ArgumentNullException.ThrowIfNull(fragments);
-        return new(new AsyncSnapState(async ct =>
-        {
-            StringBuilder sb = new();
-            await foreach (string fragment in fragments.WithCancellation(ct))
-            {
-                sb.Append(fragment);
-            }
-
-            return sb.ToString();
-        }, target));
+        return Async((_, ct) => ReadStrings(fragments, ct), target);
     }
 
     public static AsyncWholeSnap Create(IAsyncEnumerable<ReadOnlyMemory<char>> fragments, SnapshotTarget target)
     {
         ArgumentNullException.ThrowIfNull(fragments);
-        return new(new AsyncSnapState(async ct =>
-        {
-            StringBuilder sb = new();
-            await foreach (ReadOnlyMemory<char> fragment in fragments.WithCancellation(ct))
-            {
-                sb.Append(fragment.Span);
-            }
-
-            return sb.ToString();
-        }, target));
+        return Async((_, ct) => ReadChars(fragments, ct), target);
     }
 
     public static AsyncWholeSnap Create(IAsyncEnumerable<ReadOnlyMemory<byte>> utf8Fragments, SnapshotTarget target)
     {
         ArgumentNullException.ThrowIfNull(utf8Fragments);
-        return new(new AsyncSnapState(async ct =>
-        {
-            Utf8FragmentDecoder decoder = new();
-            await foreach (ReadOnlyMemory<byte> fragment in utf8Fragments.WithCancellation(ct))
-            {
-                decoder.Append(fragment.Span);
-            }
-
-            return decoder.Finish();
-        }, target));
+        return Async((_, ct) => DecodeUtf8(utf8Fragments, ct), target);
     }
 
     /// <summary>Reads the stream as UTF-8 (a byte order mark selects its encoding) and disposes it.</summary>
     public static AsyncWholeSnap Create(Stream utf8, SnapshotTarget target)
     {
         ArgumentNullException.ThrowIfNull(utf8);
-        return new(new AsyncSnapState(async ct =>
-        {
-            using StreamReader reader = new(utf8, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-            return await reader.ReadToEndAsync(ct).ConfigureAwait(false);
-        }, target));
+        return Async((size, ct) => ReadText(new StreamReader(utf8, Encoding.UTF8, detectEncodingFromByteOrderMarks: true), size, ct), target);
     }
 
     /// <summary>Reads the reader to the end and disposes it.</summary>
     public static AsyncWholeSnap Create(TextReader reader, SnapshotTarget target)
     {
         ArgumentNullException.ThrowIfNull(reader);
-        return new(new AsyncSnapState(async ct =>
+        return Async((size, ct) => ReadText(reader, size, ct), target);
+    }
+
+    private static AsyncWholeSnap Async(ChunkSource source, SnapshotTarget target) => new(new AsyncSnapState(source, target));
+
+    private static async IAsyncEnumerable<ReadOnlyMemory<char>> ReadStrings(
+        IAsyncEnumerable<string> fragments, [EnumeratorCancellation] CancellationToken ct)
+    {
+        await foreach (string fragment in fragments.WithCancellation(ct).ConfigureAwait(false))
+        {
+            yield return fragment.AsMemory();
+        }
+    }
+
+    private static async IAsyncEnumerable<ReadOnlyMemory<char>> ReadChars(
+        IAsyncEnumerable<ReadOnlyMemory<char>> fragments, [EnumeratorCancellation] CancellationToken ct)
+    {
+        await foreach (ReadOnlyMemory<char> fragment in fragments.WithCancellation(ct).ConfigureAwait(false))
+        {
+            yield return fragment;
+        }
+    }
+
+    private static async IAsyncEnumerable<ReadOnlyMemory<char>> DecodeUtf8(
+        IAsyncEnumerable<ReadOnlyMemory<byte>> fragments, [EnumeratorCancellation] CancellationToken ct)
+    {
+        Utf8FragmentDecoder decoder = new();
+        await foreach (ReadOnlyMemory<byte> fragment in fragments.WithCancellation(ct).ConfigureAwait(false))
+        {
+            yield return decoder.Decode(fragment.Span);
+        }
+
+        yield return decoder.Decode([], flush: true);
+    }
+
+    /// <summary>Reads into a pooled buffer of <paramref name="bufferSize"/> chars, then disposes the reader.</summary>
+    private static async IAsyncEnumerable<ReadOnlyMemory<char>> ReadText(
+        TextReader reader, int bufferSize, [EnumeratorCancellation] CancellationToken ct)
+    {
+        char[] buffer = ArrayPool<char>.Shared.Rent(bufferSize);
+        try
         {
             using (reader)
             {
-                return await reader.ReadToEndAsync(ct).ConfigureAwait(false);
+                int read;
+                while ((read = await reader.ReadAsync(buffer.AsMemory(0, bufferSize), ct).ConfigureAwait(false)) > 0)
+                {
+                    yield return buffer.AsMemory(0, read);
+                }
             }
-        }, target));
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(buffer);
+        }
     }
 }

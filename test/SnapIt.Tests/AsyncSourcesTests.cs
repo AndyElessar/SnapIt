@@ -178,10 +178,10 @@ public class AsyncSourcesTests
 
         public bool WasRead { get; private set; }
 
-        public override Task<string> ReadToEndAsync(CancellationToken cancellationToken)
+        public override ValueTask<int> ReadAsync(Memory<char> buffer, CancellationToken cancellationToken = default)
         {
             WasRead = true;
-            return base.ReadToEndAsync(cancellationToken);
+            return base.ReadAsync(buffer, cancellationToken);
         }
 
         protected override void Dispose(bool disposing)

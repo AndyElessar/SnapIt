@@ -26,6 +26,13 @@ public class AsyncSourcesTests
             .To(l => l.SequenceEqual("keep 2"));
 
     [Test]
+    public Task ChunkModeWithMarkers() =>
+        Snap(new MemoryStream(Encoding.UTF8.GetBytes("""{"total":2,"items":[{"id":1},{"id":2}],"next":null}""")))
+            .Buffer(8)
+            .From("\"items\"")
+            .To("]");
+
+    [Test]
     public async Task TextReaderAwaited(CancellationToken cancellationToken)
     {
         using StringReader reader = new("awaited with a cancellation token");
