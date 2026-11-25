@@ -91,6 +91,9 @@ The generator references `Microsoft.CodeAnalysis.CSharp` 4.14, so consumers need
 | SNAP003 | Error | One test method (including its lambdas and local functions) contains more than one `Snap` call without `WithFileName` or `WithParameterName`. Reported on every such call after the first |
 | SNAP004 | Error | A parameterized test calls `Snap`, but the referenced test framework version does not have the API for reading argument values (for example MSTest before 4.2) |
 | SNAP005 | Error | User code uses a type from the `SnapIt.Internal` namespace (reported by an analyzer; generated code is not checked) |
+| SNAP006 | Error | A call to SnapIt's `Snap`/`SnapLines` cannot be resolved while the generator runs, so it would not be intercepted and would fail at run time. Typical cause: an argument type that another source generator adds. Fix: cast the argument, for example `Snap((object)value)`. The JSON overload is resolved by its shape instead (§5) |
+| SNAP007 | Error | Two intercepted calls would use the same snapshot file: same snapshot directory and same compile-time name, ignoring case. Covers classes with the same name in different namespaces, overloads with the same parameter names, and equal constant `WithFileName`/`WithParameterName` values (after making them shell-safe). Unnamed calls in one method are left to SNAP003. Not checked when a non-constant `WithFileName`/`WithParameterName` decides the name |
+| SNAP008 | Warning | A parameterized test has a parameter (or collection element) type that does not override `ToString()`, so every case would get the same file name. Not reported when the chain has `WithParameterName` |
 
 ### Generated-Code-Only APIs
 
@@ -232,16 +235,29 @@ Snap(x)         → whole mode  WholeSnap / AsyncWholeSnap : .Split() / index-ba
 ## 8. Comparison Flow
 
 1. Run the pipeline. **Compare against the expected file while writing the received file.** The input may be enumerable only once, so it cannot be produced again afterwards.
+   - The content is written to a unique temp file in the test output directory (`{AppContext.BaseDirectory}/snapit/{guid}.tmp`), so tests that run at the same time (TUnit runs tests in parallel by default, and a multi-targeted test project runs one process per target framework) never share an open file. A killed test process leaves nothing next to the source code, and `dotnet clean` removes leftovers. When the output and the snapshots are on different volumes, the move becomes a copy and delete, which still works.
 2. Result:
-   - No expected file: keep the received file and throw `SnapshotMismatchException`.
-   - Content differs: finish writing the received file, keep it, and throw `SnapshotMismatchException`.
-   - Content matches: delete the received file; the test passes.
+   - No expected file: move the temp file to the received file (replacing it; retried briefly when another run replaces it at the same moment) and throw `SnapshotMismatchException`.
+   - Content differs: the same.
+   - Content matches: delete the temp file and any received file left by an earlier run; the test passes.
+   - A filter error or an exception while reading deletes the temp file and any older received file.
 3. Accepting a snapshot: run `snapit accept` (§11), or rename the received file to expected by hand. An environment variable `SNAPIT_ACCEPT=1` for automatic acceptance can come later.
 
-### Multiple `Snap` Calls in One Test
+### Snapshots That Share a File
 
-- Compile time: SNAP003.
-- There is no run-time duplicate check. Identifying "the current test" needs the framework's test context, and TUnit retries a test with the same context, so a retried test would be reported as a duplicate. Collisions SNAP003 cannot see (for example `Snap` in a loop, or two tests sharing one `WithFileName`) still compare against the same expected file: different content fails as a mismatch, and identical content does no harm.
+Two snapshots that end up with the same file overwrite each other. They are found as early as possible:
+
+| When | Check | Finds |
+| --- | --- | --- |
+| Compile time | SNAP003 | Several unnamed `Snap` calls in one test method |
+| Compile time | SNAP007 | Calls with the same directory and compile-time name (same class name in other namespaces, overloads, equal constant names, names that differ only in case) |
+| Compile time | SNAP008 | Parameter types whose values all format as the type name |
+| Run time | Name registry | Different raw names that give the same file: characters replaced with `_` (`"a b"` and `"a/b"`), values cut at 50 chars, or names that differ only in case |
+
+- The run-time registry maps each snapshot file (case-insensitive, on every OS) to its **raw name**: the name before characters were replaced and values were cut. A second snapshot with the same file but a different raw name throws `SnapshotConfigurationException`, suggesting `WithParameterName`/`WithFileName`.
+- The check is deterministic: it does not depend on whether the two tests run at the same time.
+- Running the same snapshot again (a TUnit retry or repeat, or two identical argument rows) has the same raw name and is not an error. This is why the registry compares names, not "the current test": TUnit retries reuse the test context.
+- Not found: `Snap` in a loop without names, two non-constant `WithFileName` values that are equal, and parameter values whose own `ToString()` returns the same text. These compare against the same expected file: different content fails as a mismatch, and identical content does no harm.
 
 ## 9. Exception Hierarchy
 

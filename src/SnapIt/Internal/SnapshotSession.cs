@@ -10,9 +10,14 @@ internal sealed class SnapshotSession : IDisposable
 {
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
+    /// <summary>Under the test output directory (bin/...), so <c>dotnet clean</c> removes leftovers.</summary>
+    private static readonly string TempDirectory = Path.Combine(AppContext.BaseDirectory, "snapit");
+
     private readonly SnapshotTarget _target;
+    private readonly string _tempPath;   // Content is written here, then moved to the received path
     private readonly StreamWriter _received;
     private readonly NormalizedReader? _expected;
+    private bool _finished;              // The temp file was moved or deleted by Complete/Abort
 
     private bool _pendingCR;      // Last char was \r; the next char decides whether it is \r\n
     private bool _heldNewline;    // A \n held back so the final newline can be ignored
@@ -24,7 +29,12 @@ internal sealed class SnapshotSession : IDisposable
     private SnapshotSession(SnapshotTarget target)
     {
         _target = target;
-        _received = new StreamWriter(target.ReceivedPath, append: false, Utf8NoBom);
+
+        // A unique temp file per session in the build output: tests that run at the same time never
+        // share an open file, and a killed test process leaves nothing next to the source code
+        Directory.CreateDirectory(TempDirectory);
+        _tempPath = Path.Combine(TempDirectory, $"{Guid.NewGuid():N}.tmp");
+        _received = new StreamWriter(_tempPath, append: false, Utf8NoBom);
 
         if (File.Exists(target.ExpectedPath))
         {
@@ -42,6 +52,7 @@ internal sealed class SnapshotSession : IDisposable
                 "Snapshot tests must run where the test source code exists.");
         }
 
+        SnapshotNameRegistry.Register(target);
         Directory.CreateDirectory(target.Directory);
         return new SnapshotSession(target);
     }
@@ -90,22 +101,54 @@ internal sealed class SnapshotSession : IDisposable
         }
 
         bool hasExpected = _expected is not null;
-        Dispose();
+        CloseFiles();
+        _finished = true;
 
         if (hasExpected && !_mismatch)
         {
+            // Also removes a received file left by an earlier failed run
+            File.Delete(_tempPath);
             File.Delete(_target.ReceivedPath);
             return;
         }
 
+        MoveToReceived();
         throw new SnapshotMismatchException(BuildMessage(hasExpected), _target.ExpectedPath, _target.ReceivedPath);
     }
 
-    /// <summary>Stops without a result and deletes the received file written so far.</summary>
+    /// <summary>Stops without a result: neither the content written so far nor an older received file is kept.</summary>
     public void Abort()
     {
-        Dispose();
+        CloseFiles();
+        _finished = true;
+        File.Delete(_tempPath);
         File.Delete(_target.ReceivedPath);
+    }
+
+    /// <summary>
+    /// Replaces the received file. On Windows, replacing a file that another run of the same snapshot
+    /// is replacing at the same moment can fail for a short time, so it is retried.
+    /// </summary>
+    private void MoveToReceived()
+    {
+        const int Attempts = 20;
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.Move(_tempPath, _target.ReceivedPath, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < Attempts)
+            {
+                Thread.Sleep(10 * attempt);
+            }
+            catch
+            {
+                File.Delete(_tempPath);
+                throw;
+            }
+        }
     }
 
     private void Emit(char c)
@@ -153,7 +196,7 @@ internal sealed class SnapshotSession : IDisposable
 
     private string BuildMessage(bool hasExpected)
     {
-        var sb = new StringBuilder();
+        StringBuilder sb = new();
 
         sb.AppendLine(hasExpected
             ? $"Snapshot mismatch: {_target.Name}"
@@ -174,7 +217,18 @@ internal sealed class SnapshotSession : IDisposable
         return sb.ToString();
     }
 
+    /// <summary>Closes the files; an unfinished session (for example after an exception) leaves no temp file.</summary>
     public void Dispose()
+    {
+        CloseFiles();
+        if (!_finished)
+        {
+            _finished = true;
+            File.Delete(_tempPath);
+        }
+    }
+
+    private void CloseFiles()
     {
         if (_disposed)
         {

@@ -28,7 +28,17 @@ internal static class SnapshotNaming
     /// (TUnit, for example, does not report the injected <see cref="CancellationToken"/>).
     /// </remarks>
     /// <param name="baseName">Only used in the error message.</param>
-    public static string BuildSuffix(string baseName, string?[] parameterNames, object?[]? values)
+    public static string BuildSuffix(string baseName, string?[] parameterNames, object?[]? values) =>
+        BuildSuffix(baseName, parameterNames, values, raw: false);
+
+    /// <summary>
+    /// Like <see cref="BuildSuffix(string, string?[], object?[])"/>, but values are neither sanitized
+    /// nor cut. Two different raw suffixes that give the same file name are a collision.
+    /// </summary>
+    public static string BuildRawSuffix(string baseName, string?[] parameterNames, object?[]? values) =>
+        BuildSuffix(baseName, parameterNames, values, raw: true);
+
+    private static string BuildSuffix(string baseName, string?[] parameterNames, object?[]? values, bool raw)
     {
         string[] included = [.. parameterNames.OfType<string>()];
         bool hasAllValues = values?.Length == parameterNames.Length;
@@ -46,7 +56,8 @@ internal static class SnapshotNaming
         {
             if (parameterNames[i] is { } name)
             {
-                sb.Append(Separator).Append(name).Append('=').Append(FormatValue(values[hasAllValues ? i : valueIndex++]));
+                object? value = values[hasAllValues ? i : valueIndex++];
+                sb.Append(Separator).Append(name).Append('=').Append(raw ? FormatRawValue(value) : FormatValue(value));
             }
         }
 
@@ -60,19 +71,17 @@ internal static class SnapshotNaming
     /// <summary>Replaces every character that is not shell-safe with <c>_</c>. No length limit.</summary>
     public static string SanitizeName(string name) => Sanitize(name, int.MaxValue);
 
-    internal static string FormatValue(object? value)
-    {
-        string text = value switch
-        {
-            null => "null",
-            string s => s,
-            IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
-            IEnumerable e => string.Join(CollectionSeparator, e.Cast<object?>().Select(FormatValue)),
-            _ => value.ToString() ?? "",
-        };
+    internal static string FormatValue(object? value) => Sanitize(FormatRawValue(value), MaxValueLength);
 
-        return Sanitize(text, MaxValueLength);
-    }
+    /// <summary>The value as text, before it is made shell-safe and cut.</summary>
+    private static string FormatRawValue(object? value) => value switch
+    {
+        null => "null",
+        string s => s,
+        IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
+        IEnumerable e => string.Join(CollectionSeparator, e.Cast<object?>().Select(FormatRawValue)),
+        _ => value.ToString() ?? "",
+    };
 
     private static string Sanitize(string text, int maxLength)
     {

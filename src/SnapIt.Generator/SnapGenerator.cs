@@ -48,6 +48,29 @@ public sealed class SnapGenerator : IIncrementalGenerator
             spc.ReportDiagnostic(Diagnostic.Create(Diagnostics.MissingToString, LocationOf(call), call.TypeWithoutToString));
         });
 
+        context.RegisterSourceOutput(calls.Where(static c => c.IsGenerated && c.ParametersWithoutToString.Length > 0), static (spc, call) =>
+        {
+            foreach (string line in call.ParametersWithoutToString.Split('\n'))
+            {
+                string[] parts = line.Split('\t');
+                spc.ReportDiagnostic(Diagnostic.Create(Diagnostics.ParameterWithoutToString, LocationOf(call), parts[0], parts[1]));
+            }
+        });
+
+        // SNAP006: calls that cannot be intercepted, for example because of another generator's types
+        IncrementalValuesProvider<UnresolvedSnap> unresolved = context.SyntaxProvider
+            .CreateSyntaxProvider(
+                static (node, _) => SnapCallParser.IsCandidate(node),
+                static (ctx, ct) => SnapCallParser.TryFindUnresolved(ctx, ct))
+            .Where(static call => call is not null)
+            .Select(static (call, _) => call!);
+
+        context.RegisterSourceOutput(unresolved, static (spc, call) =>
+        {
+            Location location = Location.Create(call.FilePath, call.Span, call.LineSpan);
+            spc.ReportDiagnostic(Diagnostic.Create(Diagnostics.UnresolvedSnap, location, call.MethodName));
+        });
+
         // SNAP003 needs all calls of a method together
         IncrementalValueProvider<ImmutableArray<SnapCall>> unnamedTestCalls = calls
             .Where(static c => c.IsTestMethod && !c.HasFileName && !c.HasParameterName)
@@ -75,6 +98,16 @@ public sealed class SnapGenerator : IIncrementalGenerator
             if (!input.Left.IsEmpty)
             {
                 spc.AddSource("SnapIt.Interceptors.g.cs", InterceptorEmitter.Emit(input.Left, input.Right));
+            }
+        });
+
+        // SNAP007 needs every call and the directory options together
+        context.RegisterSourceOutput(generated, static (spc, input) =>
+        {
+            foreach ((SnapCall call, SnapCall other) in NameCollisions.Find(input.Left, input.Right))
+            {
+                spc.ReportDiagnostic(Diagnostic.Create(
+                    Diagnostics.NameCollision, LocationOf(call), [LocationOf(other)], call.StaticName, other.DisplayLocation));
             }
         });
     }

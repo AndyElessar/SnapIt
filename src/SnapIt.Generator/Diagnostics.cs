@@ -41,6 +41,33 @@ internal static class Diagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    /// <summary>{0}: Snap or SnapLines.</summary>
+    public static readonly DiagnosticDescriptor UnresolvedSnap = new(
+        id: "SNAP006",
+        title: "Snap call cannot be intercepted",
+        messageFormat: "This {0} call cannot be resolved while SnapIt generates code, so it would not be intercepted and would fail when the test runs. If an argument's type comes from another source generator, cast the argument to a type SnapIt can see, for example {0}((object)value).",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    /// <summary>{0}: snapshot file name, {1}: location of the other call.</summary>
+    public static readonly DiagnosticDescriptor NameCollision = new(
+        id: "SNAP007",
+        title: "Two Snap calls use the same snapshot file",
+        messageFormat: "The snapshot file '{0}' is also used by the Snap call at {1}, so the two snapshots would overwrite each other. Rename one of the tests, or call WithFileName or WithParameterName to give each its own name.",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    /// <summary>{0}: parameter name, {1}: type name.</summary>
+    public static readonly DiagnosticDescriptor ParameterWithoutToString = new(
+        id: "SNAP008",
+        title: "Test parameter type does not override ToString",
+        messageFormat: "Parameter '{0}' of type '{1}' does not override ToString(), so every test case would get the same snapshot file name. Override ToString, or call WithParameterName to name each case.",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
     /// <summary>{0}: type name.</summary>
     public static readonly DiagnosticDescriptor InternalApi = new(
         id: "SNAP005",

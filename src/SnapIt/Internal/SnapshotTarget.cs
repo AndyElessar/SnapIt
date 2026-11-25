@@ -22,23 +22,38 @@ public readonly record struct SnapshotTarget(string Directory, string BaseName, 
     /// <param name="values">Argument values of the current test, read from the test framework.</param>
     public static SnapshotTarget ForTest(
         string directory, string baseName, string?[] parameterNames, object?[]? values, string? root = null) =>
-        new(directory, baseName, SnapshotNaming.BuildSuffix(baseName, parameterNames, values), root);
+        new(directory, baseName, SnapshotNaming.BuildSuffix(baseName, parameterNames, values), root)
+        {
+            RawSuffix = SnapshotNaming.BuildRawSuffix(baseName, parameterNames, values),
+        };
 
     /// <summary>Implements <c>WithFileName</c> for every builder.</summary>
     internal SnapshotTarget WithFileName(string fileName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
-        return this with { BaseName = SnapshotNaming.SanitizeName(fileName) };
+        return this with { BaseName = SnapshotNaming.SanitizeName(fileName), RawBaseName = fileName };
     }
 
     /// <summary>Implements <c>WithParameterName</c> for every builder.</summary>
     internal SnapshotTarget WithParameterName(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        return this with { Suffix = SnapshotNaming.ParameterNameSuffix(name) };
+        return this with { Suffix = SnapshotNaming.ParameterNameSuffix(name), RawSuffix = name.Length == 0 ? "" : "@" + name };
     }
 
+    /// <summary>The base name before it was made shell-safe; null when it needed no change.</summary>
+    internal string? RawBaseName { get; init; }
+
+    /// <summary>The suffix before values were made shell-safe and cut; null when it needed no change.</summary>
+    internal string? RawSuffix { get; init; }
+
     public string Name => BaseName + Suffix;
+
+    /// <summary>
+    /// What the name stands for, before anything was replaced or cut. Two snapshots with the same
+    /// file name but different raw names collide (see <see cref="SnapshotNameRegistry"/>).
+    /// </summary>
+    internal string RawName => (RawBaseName ?? BaseName) + (RawSuffix ?? Suffix);
 
     public string RootDirectory => Root ?? Directory;
 

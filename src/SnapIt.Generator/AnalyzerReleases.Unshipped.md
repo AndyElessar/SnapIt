@@ -10,3 +10,6 @@ SNAP002 | SnapIt | Warning | Snapshot value does not override ToString
 SNAP003 | SnapIt | Error | Several Snap calls share one snapshot file
 SNAP004 | SnapIt | Error | Test framework version is not supported
 SNAP005 | SnapIt | Error | SnapIt.Internal is only for generated code
+SNAP006 | SnapIt | Error | Snap call cannot be intercepted
+SNAP007 | SnapIt | Error | Two Snap calls use the same snapshot file
+SNAP008 | SnapIt | Warning | Test parameter type does not override ToString

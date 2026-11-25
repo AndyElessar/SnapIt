@@ -57,7 +57,7 @@ internal static class SnapCallParser
 
         IMethodSymbol? method = member as IMethodSymbol;
         TestFramework? framework = method is null ? null : TestFramework.Find(method);
-        HashSet<string> chain = GetChainMethodNames(invocation);
+        Chain chain = GetChain(invocation, model, ct);
 
         // Keep '?' on nullable reference types so the interceptor signature matches exactly
         SymbolDisplayFormat fq = SymbolDisplayFormat.FullyQualifiedFormat
@@ -79,7 +79,18 @@ internal static class SnapCallParser
             : null;
         bool unsupported = needsArguments && argumentsExpression is null;
 
-        ExpressionSyntax nameSyntax = invocation.Expression is MemberAccessExpressionSyntax access ? access.Name : invocation.Expression;
+        bool hasFileName = chain.Names.Contains("WithFileName");
+        bool hasParameterName = chain.Names.Contains("WithParameterName");
+        string className = GetClassName(containingType);
+
+        // SNAP008: values of these parameters would all format as their type name
+        string parametersWithoutToString = needsArguments && !hasParameterName
+            ? string.Join("\n", method!.Parameters
+                .Where(p => names.Contains(p.Name) && LacksToString(NamedType(p.Type)))
+                .Select(p => p.Name + "\t" + NamedType(p.Type).ToDisplayString()))
+            : "";
+
+        ExpressionSyntax nameSyntax = GetNameSyntax(invocation);
         FileLinePositionSpan lineSpan = nameSyntax.GetLocation().GetLineSpan();
 
         return new SnapCall(
@@ -92,12 +103,14 @@ internal static class SnapCallParser
             argumentList,
             operation is null ? null : GetTypeWithoutToString(target, operation),
             GetDirectory(invocation.SyntaxTree.FilePath),
-            GetClassName(containingType),
+            className,
             member.Name,
             member.ToDisplayString(),
             framework is not null,
-            chain.Contains("WithFileName"),
-            chain.Contains("WithParameterName"),
+            hasFileName,
+            hasParameterName,
+            BuildStaticName(chain, className + "." + member.Name, needsArguments ? names : []),
+            parametersWithoutToString,
             ProjectSettings.ReadClassDirectory(containingType),
             needsArguments ? string.Join(",", names) : "",
             argumentsExpression ?? "",
@@ -166,13 +179,20 @@ internal static class SnapCallParser
             argument = conversion.Operand;
         }
 
-        ITypeSymbol? type = argument.Type;
-        if (type is null
-            || type.IsAnonymousType   // Compiler-generated ToString, not visible through GetMembers
+        return argument.Type is { } type && LacksToString(type) ? type.ToDisplayString() : null;
+    }
+
+    /// <summary>
+    /// True when the type is known not to override <c>ToString()</c>, so its text is only the type
+    /// name. False when it overrides it, or when the runtime type is not known at compile time.
+    /// </summary>
+    private static bool LacksToString(ITypeSymbol type)
+    {
+        if (type.IsAnonymousType   // Compiler-generated ToString, not visible through GetMembers
             || type.SpecialType == SpecialType.System_Object
             || type.TypeKind is TypeKind.Interface or TypeKind.TypeParameter or TypeKind.Dynamic or TypeKind.Error)
         {
-            return null;
+            return false;
         }
 
         for (ITypeSymbol? current = type;
@@ -181,27 +201,126 @@ internal static class SnapCallParser
         {
             if (current.GetMembers("ToString").OfType<IMethodSymbol>().Any(m => m.IsOverride && m.Parameters.Length == 0))
             {
-                return null;
+                return false;
             }
         }
 
-        return type.ToDisplayString();
+        return true;
     }
 
-    /// <summary>Names of the methods chained after the call, e.g. <c>Snap(x).Split().WithFileName("a")</c>.</summary>
-    private static HashSet<string> GetChainMethodNames(InvocationExpressionSyntax invocation)
+    /// <summary>
+    /// The type whose text appears in the file name: collections are written element by element, so
+    /// their element type counts (design.md §7.1).
+    /// </summary>
+    private static ITypeSymbol NamedType(ITypeSymbol type)
     {
-        HashSet<string> names = [];
+        if (type is IArrayTypeSymbol array)
+        {
+            return array.ElementType;
+        }
+
+        if (type.SpecialType == SpecialType.System_String)
+        {
+            return type;
+        }
+
+        INamedTypeSymbol? enumerable = type.AllInterfaces
+            .FirstOrDefault(i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T);
+        return enumerable?.TypeArguments[0] ?? type;
+    }
+
+    /// <summary>The methods chained after the call, e.g. <c>Snap(x).Split().WithFileName("a")</c>.</summary>
+    private sealed class Chain
+    {
+        public HashSet<string> Names { get; } = [];
+
+        /// <summary>Argument of the last <c>WithFileName</c>; null when it is not a constant.</summary>
+        public string? FileName { get; set; }
+
+        /// <summary>Argument of the last <c>WithParameterName</c>; null when it is not a constant.</summary>
+        public string? ParameterName { get; set; }
+    }
+
+    private static Chain GetChain(InvocationExpressionSyntax invocation, SemanticModel model, CancellationToken ct)
+    {
+        Chain chain = new();
         ExpressionSyntax current = invocation;
         while (current.Parent is MemberAccessExpressionSyntax access
                && access.Expression == current
                && access.Parent is InvocationExpressionSyntax next)
         {
-            names.Add(access.Name.Identifier.ValueText);
+            string name = access.Name.Identifier.ValueText;
+            chain.Names.Add(name);
+
+            string? constant = next.ArgumentList.Arguments.Count == 1
+                && model.GetConstantValue(next.ArgumentList.Arguments[0].Expression, ct) is { HasValue: true, Value: string text }
+                ? text
+                : null;
+            if (name == "WithFileName")
+            {
+                chain.FileName = constant;
+            }
+            else if (name == "WithParameterName")
+            {
+                chain.ParameterName = constant;
+            }
+
             current = next;
         }
 
-        return names;
+        return chain;
+    }
+
+    /// <summary>
+    /// The snapshot file name as far as it is known at compile time, for SNAP007. Argument values are
+    /// written as <c>…</c>. Null when <c>WithFileName</c>/<c>WithParameterName</c> get a non-constant
+    /// value, so the name is only known at run time.
+    /// </summary>
+    private static string? BuildStaticName(Chain chain, string defaultBaseName, string[] parameterNames)
+    {
+        string? baseName = chain.Names.Contains("WithFileName")
+            ? chain.FileName is null ? null : Sanitize(chain.FileName)
+            : defaultBaseName;
+
+        string? suffix = chain.Names.Contains("WithParameterName")
+            ? chain.ParameterName is null ? null : chain.ParameterName.Length == 0 ? "" : "@" + Sanitize(chain.ParameterName)
+            : string.Concat(parameterNames.Where(n => n.Length > 0).Select(n => "@" + n + "=…"));
+
+        return baseName is null || suffix is null ? null : baseName + suffix;
+    }
+
+    /// <summary>Same as the runtime <c>SnapshotNaming.SanitizeName</c>.</summary>
+    private static string Sanitize(string name) =>
+        new(name.Select(c => char.IsLetterOrDigit(c) || c is '.' or '_' or '-' or '+' or '=' ? c : '_').ToArray());
+
+    private static ExpressionSyntax GetNameSyntax(InvocationExpressionSyntax invocation) =>
+        invocation.Expression is MemberAccessExpressionSyntax access ? access.Name : invocation.Expression;
+
+    /// <summary>
+    /// SNAP006: a call to SnapIt's <c>Snap</c> that cannot be resolved while generating code, so it
+    /// would not be intercepted. Returns null for every other call.
+    /// </summary>
+    public static UnresolvedSnap? TryFindUnresolved(GeneratorSyntaxContext context, CancellationToken ct)
+    {
+        InvocationExpressionSyntax invocation = (InvocationExpressionSyntax)context.Node;
+        SemanticModel model = context.SemanticModel;
+        if (model.GetOperation(invocation, ct) is IInvocationOperation || ResolveJsonOverload(invocation, model, ct) is not null)
+        {
+            return null;
+        }
+
+        SymbolInfo info = model.GetSymbolInfo(invocation.Expression, ct);
+        bool isSnapIt = info.CandidateSymbols
+            .OfType<IMethodSymbol>()
+            .Any(m => m.ContainingType?.ToDisplayString() == SnapshotType);
+        if (!isSnapIt)
+        {
+            return null;
+        }
+
+        ExpressionSyntax nameSyntax = GetNameSyntax(invocation);
+        FileLinePositionSpan lineSpan = nameSyntax.GetLocation().GetLineSpan();
+        return new UnresolvedSnap(GetName(invocation.Expression)!, invocation.SyntaxTree.FilePath, nameSyntax.Span, lineSpan.Span);
     }
 
     /// <summary>Nested types are joined with '.'; generic types drop their type arguments.</summary>
