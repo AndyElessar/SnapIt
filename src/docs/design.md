@@ -87,7 +87,7 @@ The generator references `Microsoft.CodeAnalysis.CSharp` 4.14, so consumers need
 | ID | Severity | Condition |
 | --- | --- | --- |
 | SNAP001 | Error | `Snap` is called outside a test method and the chain has no `WithFileName`. With `WithFileName` (for example in a shared helper) the call is intercepted normally, using the enclosing class and member name as the default base name |
-| SNAP002 | Warning | The snapshot value is a class/struct that does not override `ToString()`, and no `JsonTypeInfo` is given |
+| SNAP002 | Warning | The snapshot value is a class/struct that does not override `ToString()`, and no `JsonTypeInfo` is given. Records, enums, tuples, anonymous types and BCL types override it. No warning when the static type is `object`, an interface, or a type parameter, because the runtime type is unknown |
 | SNAP003 | Error | One test method (including its lambdas and local functions) contains more than one `Snap` call without `WithFileName` or `WithParameterName`. Reported on every such call after the first |
 | SNAP004 | Error | A parameterized test calls `Snap`, but the referenced test framework version does not have the API for reading argument values (for example MSTest before 4.2) |
 | SNAP005 | Error | User code uses a type from the `SnapIt.Internal` namespace (reported by an analyzer; generated code is not checked) |
@@ -103,16 +103,19 @@ Diagnostic rules are tracked in `AnalyzerReleases.Shipped.md` / `AnalyzerRelease
 | Input | Initial mode | Notes |
 | --- | --- | --- |
 | `string`, `ReadOnlySpan<char>` | Whole | |
-| `ReadOnlySpan<byte>` / `.AsBytes()` | Whole | Decoded as UTF-8 |
+| `ReadOnlySpan<byte>` | Whole | Decoded as UTF-8; a leading byte order mark is ignored |
 | `IEnumerable<string>` / `IAsyncEnumerable<string>` | Whole | Each element is a **fragment**; fragments are concatenated |
-| `IEnumerable` / `IAsyncEnumerable` of `ReadOnlyMemory<char>` or `ReadOnlyMemory<byte>` | Whole | Same as above |
+| `IEnumerable` / `IAsyncEnumerable` of `ReadOnlyMemory<char>` or `ReadOnlyMemory<byte>` | Whole | Same as above. UTF-8 fragments use a stateful decoder, so a character may span two fragments |
 | `SnapLines(IEnumerable<string>)` | Line | Each element is one line |
 | `Stream` | Whole | Read as UTF-8, asynchronously |
 | `TextReader` | Whole | Read asynchronously |
-| class / struct / record | Whole | Uses `ToString()` by default |
-| `Snap(obj, JsonTypeInfo<T>)` | Whole | Serialized with `Utf8JsonWriter` using indented output; the indentation setting of the `JsonTypeInfo` is ignored |
+| class / struct / record: `Snap(object? value)` | Whole | Uses `ToString()`; `null` becomes the text `null`. SNAP002 warns when the type does not override `ToString()` |
+| `Snap<T>(T value, JsonTypeInfo<T>)` | Whole | Serialized with `Utf8JsonWriter` using indented output; the indentation setting of the `JsonTypeInfo` is ignored. Non-ASCII text is kept as is (`UnsafeRelaxedJsonEscaping`) unless the context sets its own encoder |
 
-`IEnumerable<ReadOnlySpan<...>>` is not supported. Iterators cannot yield ref structs (CS9267), so such sources are rarely practical. Use the `ReadOnlyMemory` versions instead.
+- `IEnumerable<ReadOnlySpan<...>>` is not supported. Iterators cannot yield ref structs (CS9267), so such sources are rarely practical. Use the `ReadOnlyMemory` versions instead.
+- The `ToString()` overload takes `object?`, not a generic `T`. A generic `Snap<T>(T)` would win overload resolution for every argument (identity conversion), so a `List<string>` would print its type name instead of using the `IEnumerable<string>` overload.
+- Synchronous sources are read into memory first: whole mode needs the full content for index-based `From`/`To`. Streaming large sources is the job of chunk mode and asynchronous sources.
+- Generators do not see each other's output: `MyContext.Default.Type` from the System.Text.Json source generator does not exist while SnapIt's generator runs, so `Snap(value, MyContext.Default.Type)` does not bind yet. The generator then picks the JSON overload by its shape and takes `T` from the first argument; in the final compilation the call binds to the same method.
 
 ## 6. Modes and Operations
 

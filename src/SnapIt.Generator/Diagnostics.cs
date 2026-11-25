@@ -14,6 +14,15 @@ internal static class Diagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    /// <summary>{0}: type name.</summary>
+    public static readonly DiagnosticDescriptor MissingToString = new(
+        id: "SNAP002",
+        title: "Snapshot value does not override ToString",
+        messageFormat: "'{0}' does not override ToString(), so the snapshot would only contain its type name. Override ToString, or pass source-generated JSON metadata: Snap(value, jsonTypeInfo).",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
     /// <summary>{0}: method name.</summary>
     public static readonly DiagnosticDescriptor DuplicateSnap = new(
         id: "SNAP003",

@@ -16,7 +16,16 @@ internal static class GeneratorHarness
         string? GeneratedSource,
         ImmutableArray<Diagnostic> GeneratorDiagnostics,
         ImmutableArray<Diagnostic> CompilationErrors,
-        Compilation Output);
+        Compilation Output)
+    {
+        /// <summary>Compiler warnings reported inside generated code.</summary>
+        public ImmutableArray<Diagnostic> GeneratedCodeWarnings =>
+        [
+            .. Output.GetDiagnostics().Where(d =>
+                d.Severity == DiagnosticSeverity.Warning
+                && d.Location.SourceTree?.FilePath.EndsWith(".g.cs", StringComparison.Ordinal) == true),
+        ];
+    }
 
     /// <summary>Runs the generator, then <see cref="InternalApiAnalyzer"/> on the compilation including generated code.</summary>
     public static async Task<ImmutableArray<Diagnostic>> RunAnalyzer(string source)

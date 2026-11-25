@@ -1,13 +1,46 @@
+using System.Text.Json.Serialization.Metadata;
+
 namespace SnapIt;
 
 /// <summary>Entry point for snapshot tests. Intended to be used via <c>using static SnapIt.Snapshot;</c>.</summary>
+/// <remarks>
+/// Every method here is intercepted by the SnapIt source generator, which supplies the snapshot file
+/// location. If a body runs, the generator is not enabled. Supported inputs: design.md §5.
+/// </remarks>
 public static class Snapshot
 {
     /// <summary>Creates a snapshot of a string.</summary>
-    /// <remarks>
-    /// Calls are intercepted by the SnapIt source generator. If this body runs, the generator is not enabled.
-    /// </remarks>
     public static WholeSnap Snap(string value) => throw NotIntercepted();
+
+    /// <summary>Creates a snapshot of text.</summary>
+    public static WholeSnap Snap(ReadOnlySpan<char> value) => throw NotIntercepted();
+
+    /// <summary>Creates a snapshot of UTF-8 text. A leading byte order mark is ignored.</summary>
+    public static WholeSnap Snap(ReadOnlySpan<byte> utf8) => throw NotIntercepted();
+
+    /// <summary>Creates a snapshot of text fragments, which are concatenated (for example streamed tokens).</summary>
+    public static WholeSnap Snap(IEnumerable<string> fragments) => throw NotIntercepted();
+
+    /// <inheritdoc cref="Snap(IEnumerable{string})"/>
+    public static WholeSnap Snap(IEnumerable<ReadOnlyMemory<char>> fragments) => throw NotIntercepted();
+
+    /// <summary>Creates a snapshot of UTF-8 fragments, which are concatenated. A character may span two fragments.</summary>
+    public static WholeSnap Snap(IEnumerable<ReadOnlyMemory<byte>> utf8Fragments) => throw NotIntercepted();
+
+    /// <summary>
+    /// Creates a snapshot of <see cref="object.ToString"/>; <c>null</c> becomes the text <c>null</c>.
+    /// SNAP002 warns when the type does not override <see cref="object.ToString"/>.
+    /// </summary>
+    public static WholeSnap Snap(object? value) => throw NotIntercepted();
+
+    /// <summary>
+    /// Creates a snapshot of the value serialized as indented JSON with source-generated metadata
+    /// (NativeAOT-safe).
+    /// </summary>
+    public static WholeSnap Snap<T>(T value, JsonTypeInfo<T> typeInfo) => throw NotIntercepted();
+
+    /// <summary>Creates a snapshot in line mode, where each element is one line.</summary>
+    public static LineSnap SnapLines(IEnumerable<string> lines) => throw NotIntercepted();
 
     private static InvalidOperationException NotIntercepted() =>
         new("Snap() was not intercepted. Make sure the SnapIt source generator is enabled for this project.");

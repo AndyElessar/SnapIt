@@ -43,6 +43,11 @@ public sealed class SnapGenerator : IIncrementalGenerator
             spc.ReportDiagnostic(diagnostic);
         });
 
+        context.RegisterSourceOutput(calls.Where(static c => c.IsGenerated && c.TypeWithoutToString is not null), static (spc, call) =>
+        {
+            spc.ReportDiagnostic(Diagnostic.Create(Diagnostics.MissingToString, LocationOf(call), call.TypeWithoutToString));
+        });
+
         // SNAP003 needs all calls of a method together
         IncrementalValueProvider<ImmutableArray<SnapCall>> unnamedTestCalls = calls
             .Where(static c => c.IsTestMethod && !c.HasFileName && !c.HasParameterName)

@@ -10,26 +10,29 @@ namespace SnapIt.Generator;
 
 internal static class SnapCallParser
 {
-    /// <summary>Cheap syntax-only filter: the invoked name is <c>Snap</c>.</summary>
+    private const string SnapshotType = "SnapIt.Snapshot";
+    /// <summary>Cheap syntax-only filter: the invoked name is <c>Snap</c> or <c>SnapLines</c> (generic or not).</summary>
     public static bool IsCandidate(SyntaxNode node) =>
-        node is InvocationExpressionSyntax
-        {
-            Expression: IdentifierNameSyntax { Identifier.ValueText: "Snap" }
-                or MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Snap" }
-        };
+        node is InvocationExpressionSyntax invocation
+        && GetName(invocation.Expression) is "Snap" or "SnapLines";
+
+    private static string? GetName(ExpressionSyntax expression) => expression switch
+    {
+        SimpleNameSyntax name => name.Identifier.ValueText,
+        MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
+        _ => null,
+    };
 
     public static SnapCall? TryParse(GeneratorSyntaxContext context, CancellationToken ct)
     {
         InvocationExpressionSyntax invocation = (InvocationExpressionSyntax)context.Node;
         SemanticModel model = context.SemanticModel;
 
-        if (model.GetOperation(invocation, ct) is not IInvocationOperation operation)
-        {
-            return null;
-        }
-
-        IMethodSymbol target = operation.TargetMethod;
-        if (target.Name != "Snap" || target.ContainingType?.ToDisplayString() != "SnapIt.Snapshot")
+        IInvocationOperation? operation = model.GetOperation(invocation, ct) as IInvocationOperation;
+        IMethodSymbol? target = operation?.TargetMethod ?? ResolveJsonOverload(invocation, model, ct);
+        if (target is null
+            || target.Name is not ("Snap" or "SnapLines")
+            || target.ContainingType?.ToDisplayString() != SnapshotType)
         {
             return null;
         }
@@ -56,7 +59,9 @@ internal static class SnapCallParser
         TestFramework? framework = method is null ? null : TestFramework.Find(method);
         HashSet<string> chain = GetChainMethodNames(invocation);
 
-        SymbolDisplayFormat fq = SymbolDisplayFormat.FullyQualifiedFormat;
+        // Keep '?' on nullable reference types so the interceptor signature matches exactly
+        SymbolDisplayFormat fq = SymbolDisplayFormat.FullyQualifiedFormat
+            .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
         string parameterList = string.Join(", ", target.Parameters.Select((p, i) => $"{p.Type.ToDisplayString(fq)} arg{i}"));
         string argumentList = string.Join(", ", target.Parameters.Select((_, i) => $"arg{i}"));
 
@@ -82,8 +87,10 @@ internal static class SnapCallParser
             location.Data,
             location.GetDisplayLocation(),
             target.ReturnType.ToDisplayString(fq),
+            target.Name == "SnapLines" ? "CreateLines" : "Create",
             parameterList,
             argumentList,
+            operation is null ? null : GetTypeWithoutToString(target, operation),
             GetDirectory(invocation.SyntaxTree.FilePath),
             GetClassName(containingType),
             member.Name,
@@ -100,6 +107,85 @@ internal static class SnapCallParser
             invocation.SyntaxTree.FilePath,
             nameSyntax.Span,
             lineSpan.Span);
+    }
+
+    /// <summary>
+    /// Resolves <c>Snap(value, jsonTypeInfo)</c> when the call does not bind yet. Generators do not see
+    /// each other's output, so <c>MyContext.Default.Type</c> from the System.Text.Json source generator
+    /// does not exist while this generator runs. The overload is then picked by its shape, with
+    /// <c>T</c> taken from the first argument. In the final compilation the call binds to the same
+    /// method, so the interceptor signature matches.
+    /// </summary>
+    private static IMethodSymbol? ResolveJsonOverload(InvocationExpressionSyntax invocation, SemanticModel model, CancellationToken ct)
+    {
+        if (invocation.ArgumentList.Arguments.Count != 2)
+        {
+            return null;
+        }
+
+        // Ask the method name, not the invocation: the invocation's symbol can be an enclosing
+        // conversion (WholeSnap to Task) and the call itself is an invalid operation
+        SymbolInfo info = model.GetSymbolInfo(invocation.Expression, ct);
+        IEnumerable<IMethodSymbol> methods = info.Symbol is IMethodSymbol resolved
+            ? [resolved]
+            : info.CandidateSymbols.OfType<IMethodSymbol>();
+
+        IMethodSymbol? json = methods
+            .FirstOrDefault(m => m.Name == "Snap"
+                && m.ContainingType?.ToDisplayString() == SnapshotType
+                && m.TypeParameters.Length == 1
+                && m.Parameters.Length == 2);
+
+        ITypeSymbol? valueType = model.GetTypeInfo(invocation.ArgumentList.Arguments[0].Expression, ct).Type;
+        if (json is null || valueType is null || valueType.TypeKind == TypeKind.Error)
+        {
+            return null;
+        }
+
+        return json.OriginalDefinition.Construct(valueType);
+    }
+
+    /// <summary>
+    /// For <c>Snap(object)</c>: the display name of the argument's type when it does not override
+    /// <c>ToString()</c> (SNAP002); null otherwise, or when the type is not known at compile time.
+    /// </summary>
+    private static string? GetTypeWithoutToString(IMethodSymbol target, IInvocationOperation operation)
+    {
+        if (target.Parameters.Length != 1
+            || target.Parameters[0].Type.SpecialType != SpecialType.System_Object
+            || operation.Arguments.Length != 1)
+        {
+            return null;
+        }
+
+        // The argument is implicitly boxed or converted to object; the static type before that is what
+        // matters. An explicit cast written by the user is kept: (object)x means "type unknown".
+        IOperation argument = operation.Arguments[0].Value;
+        while (argument is IConversionOperation { IsImplicit: true } conversion)
+        {
+            argument = conversion.Operand;
+        }
+
+        ITypeSymbol? type = argument.Type;
+        if (type is null
+            || type.IsAnonymousType   // Compiler-generated ToString, not visible through GetMembers
+            || type.SpecialType == SpecialType.System_Object
+            || type.TypeKind is TypeKind.Interface or TypeKind.TypeParameter or TypeKind.Dynamic or TypeKind.Error)
+        {
+            return null;
+        }
+
+        for (ITypeSymbol? current = type;
+             current is not null && current.SpecialType is not (SpecialType.System_Object or SpecialType.System_ValueType);
+             current = current.BaseType)
+        {
+            if (current.GetMembers("ToString").OfType<IMethodSymbol>().Any(m => m.IsOverride && m.Parameters.Length == 0))
+            {
+                return null;
+            }
+        }
+
+        return type.ToDisplayString();
     }
 
     /// <summary>Names of the methods chained after the call, e.g. <c>Snap(x).Split().WithFileName("a")</c>.</summary>

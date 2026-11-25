@@ -53,7 +53,7 @@ internal static class InterceptorEmitter
             sb.Append($$"""
                         [global::System.Runtime.CompilerServices.InterceptsLocation({{call.LocationVersion}}, {{Literal(call.LocationData)}})] // {{call.DisplayLocation}}
                         public static {{call.ReturnType}} Snap{{index}}({{call.ParameterList}})
-                            => global::SnapIt.Internal.SnapFactory.Create({{call.ArgumentList}}, {{Target(call, settings)}});
+                            => global::SnapIt.Internal.SnapFactory.{{call.FactoryMethod}}({{call.ArgumentList}}, {{Target(call, settings)}});
 
                 """);
 
