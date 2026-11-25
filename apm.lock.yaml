@@ -1,0 +1,39 @@
+lockfile_version: '4'
+apm_version: 0.39.0
+manifest_targets:
+- claude
+- copilot
+dependencies:
+- repo_url: andyelessar/skills
+  materialization_repo_url: AndyElessar/skills
+  name: csharp-source-generator
+  host: github.com
+  resolved_commit: 4998208eec13a8ae1ae408b595585e6fe271a96c
+  version: 1.1.0
+  virtual_path: plugins/csharp-source-generator
+  is_virtual: true
+  package_type: marketplace_plugin
+  content_hash: sha256:8b8ad6bd307fb0a92f385abb57385a0738a3898b9f8b14f5e4b1cc708070a3ef
+  discovered_via: andyelessar-skills
+  marketplace_plugin_name: csharp-source-generator
+  source_url: https://github.com/andyelessar/skills
+  source_digest: sha256:2950f92a60b7fbe6296d711ca5ebf190b514bdae534bb5fd3057e53cb1d9d2be
+  declared_license: MIT
+  carried_licenses:
+  - path: .apm/skills/csharp-source-generator/LICENSE
+    source: plugins/csharp-source-generator/LICENSE
+    hash: sha256:85fdc61fbae087a1d44fadc2f1839aed5af6d370caec0046b656226e6851020f
+  - path: skills/csharp-source-generator/LICENSE
+    source: plugins/csharp-source-generator/LICENSE
+    hash: sha256:85fdc61fbae087a1d44fadc2f1839aed5af6d370caec0046b656226e6851020f
+  native_plugin:
+    name: csharp-source-generator
+    root: .agents/plugins/csharp-source-generator
+    fingerprint: sha256:497623bbb2cb098cbe49b0a0eea6927b819d30186fae9cb6e6b23fa5fb20db63
+    marketplace:
+      name: apm-p-81ace570
+      path: ./.agents/plugins
+  native_declared:
+  - claude
+  - copilot
+deployments: []

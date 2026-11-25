@@ -1,0 +1,16 @@
+# .NET build artifacts
+bin/
+obj/
+TestResults/
+
+# SnapIt received files
+*.received.txt
+
+# Temporary files
+temp/
+
+# APM dependencies
+apm_modules/
+.agents/plugins/
+.claude/
+.github/copilot/

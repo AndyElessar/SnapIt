@@ -1,0 +1,320 @@
+# SnapIt Design
+
+SnapIt is a C# snapshot testing library. It runs on Microsoft.Testing.Platform (MTP), supports MSTest and TUnit, and is compatible with NativeAOT.
+
+## 1. Platform and Scope
+
+| Item | Decision |
+| --- | --- |
+| Library target frameworks | `net10.0;net11.0` |
+| Test project target framework | `net10.0` only, so test runs never write the same snapshot file concurrently |
+| .NET SDK | 11.0.100 (pinned in `global.json`) |
+| Test frameworks | MSTest ≥ 4.2 and TUnit (stable), both running on MTP |
+| MTP extension | Not in the MVP (options such as `--snapit-accept` can come later) |
+| NativeAOT | The core uses no reflection and sets `IsAotCompatible=true` |
+
+## 2. Solution Layout
+
+```text
+src/SnapIt/                   Core runtime library
+src/SnapIt/build/             SnapIt.targets, packed into build/ and buildTransitive/
+src/SnapIt.Generator/         Source generator (netstandard2.0), packed into the SnapIt package under analyzers/dotnet/cs
+src/SnapIt.Tool/              CLI tool `snapit` (dotnet tool, NativeAOT), see §11
+test/SnapIt.Tests/            Core unit tests (TUnit)
+test/SnapIt.Generator.Tests/  Generator tests (TUnit; generated output is snapshot-tested with SnapIt itself)
+test/SnapIt.IntegrationTests/ End-to-end tests that consume SnapIt the way a NuGet user does
+test/SnapIt.Tool.Tests/       CLI tool tests (TUnit)
+test/SnapIt.AotSmoke/         PublishAot=true smoke test
+```
+
+- Users install **one package**, `SnapIt`. There are no per-framework adapter packages.
+- The core does not depend on any test framework. Only generated code touches framework APIs.
+- Parameterized tests need the argument values of the current test at run time. Generated code reads them **directly from the test framework's API** (see §4):
+  - TUnit: `TestContext.Current.Metadata.TestDetails.TestMethodArguments`. TUnit does not include an injected `CancellationToken` in this array.
+  - MSTest: `TestContext.Current.TestData`. `TestContext.Current` is marked `[Experimental]`; generated code suppresses that diagnostic.
+- Failing a test: the core throws an exception. Both frameworks treat it as a test failure.
+- `SnapIt.IntegrationTests` references the generator as an analyzer and imports `build/SnapIt.targets`, so it exercises the same path as a package consumer.
+
+## 3. Entry Point
+
+```csharp
+return Snap(result);
+```
+
+- `Snap` is a static method on `SnapIt.Snapshot`.
+- `build/SnapIt.targets` adds `<Using Include="SnapIt.Snapshot" Static="true" />` automatically. Set `SnapItImplicitUsings=false` to turn it off. This lives in a `.targets` file (not `.props`) because only then are properties set in the user's project file visible.
+- `Snap()` returns a **lazy builder**. Methods on the chain only record settings. The comparison runs when the builder is **implicitly converted to `Task`**, so test methods do not need `async`. Builders also expose `GetAwaiter()`, so `await Snap(...)` works in async test methods.
+  - Synchronous sources (`string`, spans): the builder is a ref struct, uses synchronous IO, and returns a completed `Task`.
+  - Asynchronous sources (`IAsyncEnumerable`, `Stream`, `TextReader`): the builder is not a ref struct and runs a real async flow. `.WithCancellation(ct)` passes a cancellation token.
+- If a `Snap()` call is not intercepted, its body throws `InvalidOperationException` explaining that the generator is not enabled.
+
+## 4. Source Generator
+
+The generator uses **C# interceptors** to intercept every `Snap(...)` call and bake the following into generated code at compile time:
+
+- The class name, method name, and parameter names
+- The snapshot directory, after applying `SnapItGlobalOptions` and `SnapItOptions`
+- The project directory, read from the built-in `build_property.ProjectDir`
+
+The interceptors live in the `SnapIt.Generated` namespace. `build/SnapIt.targets` appends it to `InterceptorsNamespaces`.
+
+Argument **values** are only known at run time. Generated code reads them from the test framework (§2) and pairs them with the parameter names by index.
+
+### Reading Argument Values
+
+Each supported framework is described in the generator by its test attribute and a property path to the argument values (`src/SnapIt.Generator/TestFramework.cs`):
+
+| Framework | Test attribute | Property path |
+| --- | --- | --- |
+| TUnit | `TUnit.Core.TestAttribute` | `TestContext.Current.Metadata.TestDetails.TestMethodArguments` |
+| MSTest | `Microsoft.VisualStudio.TestTools.UnitTesting.TestMethodAttribute` | `TestContext.Current.TestData` |
+
+- A project that uses a framework's test attribute always references that framework, so generated code can call its API directly. No runtime registration is needed, which keeps it AOT-friendly.
+- For parameterized tests, the generator checks that every property on the path exists in the referenced framework version (the first one static). If not, it reports SNAP004 with the required version instead of generating code that would not compile.
+- Diagnostic IDs of `[Experimental]` properties on the path are read from the attribute and suppressed in generated code with `#pragma warning disable`.
+- Tests without parameters do not touch the framework API, so they work with any version.
+- Trade-off: generated code depends on the framework's API shape. If a framework renames these APIs, the generator must be updated; the SNAP004 check keeps such breaks readable.
+
+The generator references `Microsoft.CodeAnalysis.CSharp` 4.14, so consumers need .NET SDK 9.0.300 or later.
+
+### Recognizing Test Methods
+
+- A method is a test method when it has an attribute that is, or derives from, `TUnit.Core.TestAttribute` or `Microsoft.VisualStudio.TestTools.UnitTesting.TestMethodAttribute` (which covers `[DataTestMethod]`).
+- A `Snap` call inside a lambda or local function belongs to the enclosing test method.
+
+### Diagnostics
+
+| ID | Severity | Condition |
+| --- | --- | --- |
+| SNAP001 | Error | `Snap` is called outside a test method and the chain has no `WithFileName` |
+| SNAP002 | Warning | The snapshot value is a class/struct that does not override `ToString()`, and no `JsonTypeInfo` is given |
+| SNAP003 | Error | One method contains more than one `Snap` call without `WithFileName` |
+| SNAP004 | Error | A parameterized test calls `Snap`, but the referenced test framework version does not have the API for reading argument values (for example MSTest before 4.2) |
+| SNAP005 | Error | User code uses a type from the `SnapIt.Internal` namespace (reported by an analyzer; generated code is not checked) |
+
+### Generated-Code-Only APIs
+
+Generated code lives in the user's assembly, so the APIs it calls must be public. All of them live in the `SnapIt.Internal` namespace (`SnapFactory`, `SnapshotTarget`, ...) and are marked `[EditorBrowsable(EditorBrowsableState.Never)]`. `[Experimental]` is not used: its meaning ("preview API, may change") is wrong here, and generated code would need `#pragma` to suppress it. SNAP005 enforces the rule at compile time instead.
+
+Diagnostic rules are tracked in `AnalyzerReleases.Shipped.md` / `AnalyzerReleases.Unshipped.md` in the generator project.
+
+## 5. Supported Inputs
+
+| Input | Initial mode | Notes |
+| --- | --- | --- |
+| `string`, `ReadOnlySpan<char>` | Whole | |
+| `ReadOnlySpan<byte>` / `.AsBytes()` | Whole | Decoded as UTF-8 |
+| `IEnumerable<string>` / `IAsyncEnumerable<string>` | Whole | Each element is a **fragment**; fragments are concatenated |
+| `IEnumerable` / `IAsyncEnumerable` of `ReadOnlyMemory<char>` or `ReadOnlyMemory<byte>` | Whole | Same as above |
+| `SnapLines(IEnumerable<string>)` | Line | Each element is one line |
+| `Stream` | Whole | Read as UTF-8, asynchronously |
+| `TextReader` | Whole | Read asynchronously |
+| class / struct / record | Whole | Uses `ToString()` by default |
+| `Snap(obj, JsonTypeInfo<T>)` | Whole | Serialized with `Utf8JsonWriter` using indented output; the indentation setting of the `JsonTypeInfo` is ignored |
+
+`IEnumerable<ReadOnlySpan<...>>` is not supported. Iterators cannot yield ref structs (CS9267), so such sources are rarely practical. Use the `ReadOnlyMemory` versions instead.
+
+## 6. Modes and Operations
+
+The builder has three states. The type system limits which operations each state allows, so misuse fails at compile time:
+
+```text
+Snap(x)         → whole mode  WholeSnap : .Split() / .Buffer(n) / index-based From/To / With*
+  .Split(...)   → line mode   LineSnap  : Exclude / line-based From/To / With*
+  .Buffer(n)    → chunk mode  ChunkSnap : string-marker From/To / With*
+```
+
+`Split` and `Buffer` are mutually exclusive. Both are segmentation strategies, and one snapshot can use only one. All operations form a pipeline **in call order**.
+
+### 6.1 Whole Mode
+
+- Index-based `From(s => s.IndexOf("start"))`: the returned index is the start, **inclusive**.
+- Index-based `To(s => s.IndexOf("end"))`: the lambda receives the content **after `From`**; the returned index is the end, **exclusive**.
+- If either returns -1, `SnapshotFilterException` is thrown.
+
+### 6.2 Line Mode (`Split`)
+
+- `Split()`: splits on `\r\n`, `\n`, and `\r`.
+- `Split(params ReadOnlySpan<string> separators)`: custom separators, for example `.Split("\r", "\r\n")`.
+- `Exclude(l => ...)`: removes matching lines.
+- Line-based `From(l => ...)` / `To(l => ...)`:
+  - The marker lines are included (both ends inclusive).
+  - `From` only: takes everything to the end. `To` only: takes everything from the start.
+  - Only the first matching block is taken.
+  - If a marker is not found, `SnapshotFilterException` is thrown.
+- Line predicates use a custom delegate (for example `LinePredicate(ReadOnlySpan<char> line)`).
+- Processing is streamed and holds one line at a time.
+
+### 6.3 Chunk Mode (`Buffer`)
+
+- Purpose: large content without line structure, or cases that need strict memory control.
+- `Buffer(n)`: rents a buffer of n chars from `ArrayPool` (bytes when used with `AsBytes`), then reads and compares one chunk at a time.
+- String-marker `From("start")` / `To("end")`: the library keeps an overlap of (marker length − 1) chars, so markers that span a chunk boundary are found.
+- `Exclude` is not available.
+
+## 7. Snapshot Files
+
+### 7.1 Naming
+
+- Default format: `{ClassName}.{MethodName}@{param}={value}@{param}={value}...`
+  - Accepted snapshot: `*.expected.txt`
+  - Snapshot produced by this run: `*.received.txt`
+- File names only use characters that need no quoting or escaping in PowerShell or bash: letters, digits, and `. _ - + = @`.
+  - `@` separates the parameter part. It never appears in class, method, or parameter names, and it is removed from values, so the parameter part can always be parsed.
+  - Brackets, commas, parentheses, and spaces are avoided: `[` `]` are wildcards in both shells, and `,` splits arguments in PowerShell.
+- Nested classes: `Outer.Inner.Method`
+- Generic classes: type arguments are dropped.
+- Inheritance: the name of the class that **declares** the test method is used.
+- Argument value format:
+  - Uses `IFormattable.ToString(null, InvariantCulture)`; `null` becomes `null`.
+  - Arrays and collections are joined with `+` (for example `p1=1+2+3`).
+  - Any character other than a letter, digit, or `. _ - + =` becomes `_`; values longer than 50 chars are truncated.
+  - Parameters of type `CancellationToken` are always excluded. The runtime accepts argument arrays with or without the excluded values.
+- `WithParameterName(name)`: replaces the whole parameter part with `@{name}`. An empty string removes the parameter part.
+- `WithFileName(name)`: replaces only the `{ClassName}.{MethodName}` part; the parameter part is kept.
+
+| Test | File name |
+| --- | --- |
+| `MyTest.Basic()` | `MyTest.Basic.expected.txt` |
+| `MyTest.WithArgs("value1")` | `MyTest.WithArgs@p1=value1.expected.txt` |
+| `MyTest.Mixed(2.5, "a/b")` | `MyTest.Mixed@number=2.5@text=a_b.expected.txt` |
+| `.WithParameterName("Name1")` | `MyTest.Method@Name1.expected.txt` |
+
+### 7.2 Location
+
+- Default: the directory of the test class source file.
+- `[assembly: SnapItGlobalOptions(Directory = "...")]`: a relative path is based on the **project directory**, followed by the test class file's path relative to the project.
+- `[SnapItOptions(Directory = "...")]`: a relative path is based on the **directory of the test class file**. Takes precedence over the global option.
+- If the directory does not exist (for example, when only build output is run on another machine), `SnapshotConfigurationException` is thrown. No fallback location is tried.
+
+### 7.3 Format
+
+- Encoding: UTF-8 without BOM.
+- Files are always written with `\n`; both sides are normalized to `\n` before comparison.
+- The final newline is ignored during comparison.
+
+## 8. Comparison Flow
+
+1. Run the pipeline. **Compare against the expected file while writing the received file.** The input may be enumerable only once, so it cannot be produced again afterwards.
+2. Result:
+   - No expected file: keep the received file and throw `SnapshotMismatchException`.
+   - Content differs: finish writing the received file, keep it, and throw `SnapshotMismatchException`.
+   - Content matches: delete the received file; the test passes.
+3. Accepting a snapshot: run `snapit accept` (§11), or rename the received file to expected by hand. An environment variable `SNAPIT_ACCEPT=1` for automatic acceptance can come later.
+
+### Multiple `Snap` Calls in One Test
+
+- Compile time: SNAP003.
+- Run time: file names used by the current test are tracked; a duplicate throws `SnapshotConfigurationException`.
+
+## 9. Exception Hierarchy
+
+```text
+SnapItException                    C# 15 closed class
+├─ SnapshotMismatchException       content differs / expected file missing
+├─ SnapshotFilterException         From/To marker not found, or index is -1
+└─ SnapshotConfigurationException  duplicate file name, snapshot directory not found, etc.
+```
+
+`SnapItException` uses the C# 15 `closed` modifier: only SnapIt can derive from it, and a `switch` over its three direct descendants is exhaustive without a default arm. The compiler needs `System.Runtime.CompilerServices.IsClosedTypeAttribute`, which ships in the .NET 11 runtime; for the `net10.0` build it is generated as an internal polyfill by [PolySharp](https://github.com/Sergio0694/PolySharp) (a private, build-time-only dependency).
+
+The failure message includes:
+
+- The full paths of the received and expected files
+- The first difference: line number in line mode, char offset in whole and chunk modes
+- In the MVP, only the first difference is shown, not a full unified diff
+- A final hint line: ``Run `snapit diff "<received path>"` to see the full diff.`` so users and AI agents know the next step
+
+## 10. Examples
+
+```csharp
+public class MyTest
+{
+    [Test]
+    public Task Basic() => Snap(SomeMethod());
+    // MyTest.Basic.expected.txt
+
+    [Test]
+    [Arguments("value1")]
+    public Task WithArgs(string p1) => Snap(SomeMethod(p1));
+    // MyTest.WithArgs@p1=value1.expected.txt
+
+    [Test]
+    public Task Lines() =>
+        Snap(code)
+            .Split()
+            .Exclude(l => l.StartsWith("using "))
+            .From(l => l.Contains("#region R1"))
+            .To(l => l.Contains("#endregion"));
+
+    [Test]
+    public Task Chunks() =>
+        Snap(File.OpenRead("big.json"))
+            .Buffer(4096)
+            .From("\"items\"")
+            .To("]");
+
+    [Test]
+    public Task Json() => Snap(person, MyJsonContext.Default.Person);
+
+    [Test]
+    public Task Streaming() => Snap(GetTokensAsync()).Split();
+}
+```
+
+## 11. CLI Tool: SnapIt.Tool
+
+Reads `*.received.txt` and `*.expected.txt` and shows the differences to users or AI agents.
+
+### 11.1 Commands
+
+| Command | Description |
+| --- | --- |
+| `snapit diff [path]` | Shows the differences |
+| `snapit accept [path]` | Renames received files to expected, overwriting the existing expected files |
+
+- `path` can be a directory or a single file (received or expected). Defaults to the current directory.
+- For a directory, `*.received.txt` files are found recursively, skipping `bin/` and `obj/`, and paired with `*.expected.txt` by file name prefix.
+- No glob filtering in the MVP.
+- Command-line arguments are parsed by hand; switch to System.CommandLine when options grow.
+
+### 11.2 Diff Output
+
+- Format: git-style unified diff with 3 lines of context. Each file starts with a header (`--- expected` / `+++ received` and full paths).
+- Color: used when writing to a terminal. Disabled when output is redirected to a file or pipe, or when `NO_COLOR` is set.
+- Comparison semantics match the core (§7.3): newlines are normalized to `\n` and the final newline is ignored.
+- No expected file: the whole received file is shown as added lines, and the header is marked `(new snapshot)`.
+- Received and expected are identical: shows `identical`.
+- No character-level highlighting within a line.
+
+### 11.3 Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | No differences, or no received files found |
+| `1` | Differences found (including new snapshots) |
+| `2` | Usage error or IO error |
+
+### 11.4 Diff Algorithm
+
+- A line-based Myers diff, implemented in the core `SnapIt` library. No external dependencies, and AOT-safe.
+- The tool references the core project to use it.
+- The core's failure messages can later show a full diff too. In the MVP they still show only the first difference (§9).
+
+### 11.5 Packaging
+
+- Set `PackAsTool=true`, `ToolCommandName=snapit`, and `PublishAot=true`.
+- Set `ToolPackageRuntimeIdentifiers=win-x64;linux-x64;osx-arm64;any`. This uses the RID-specific tool feature of the .NET 10 SDK; `any` is the CoreCLR fallback.
+- AOT packages must be packed on the matching OS with `dotnet pack -r <RID>`, so CI needs a matrix.
+- Publish order: push every RID-specific package first, and the top-level package last.
+- The tool version matches the SnapIt library version.
+- In the MVP, only `win-x64` and `any` are packed locally.
+- Install with `dotnet tool install -g SnapIt.Tool`, or run directly with `dnx snapit`.
+
+## 12. After the MVP
+
+- MTP extension (`--snapit-accept`) and the `SNAPIT_ACCEPT` environment variable
+- Full unified diff in the core's failure messages
+- `snapit diff --json`: structured output for AI agents
+- Glob filtering in `snapit`
+- Nesting snapshot files under the test file in the IDE (`DependentUpon`)

@@ -1,0 +1,97 @@
+using System.Text;
+using SnapIt.Internal;
+
+namespace SnapIt.Tests;
+
+public class SnapshotSessionTests
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("snapit-").FullName;
+
+    [After(Test)]
+    public void Cleanup() => Directory.Delete(_dir, recursive: true);
+
+    private SnapshotTarget Target => new(_dir, "MyTest.Method");
+
+    private Task Snap(string content) => SnapFactory.Create(content, Target);
+
+    [Test]
+    public async Task FirstRun_WritesReceived_AndFails()
+    {
+        var ex = await Assert.ThrowsAsync<SnapshotMismatchException>(() => Snap("hello"));
+
+        await Assert.That(File.ReadAllText(Target.ReceivedPath)).IsEqualTo("hello");
+        await Assert.That(ex!.Message).Contains("expected file not found");
+        await Assert.That(ex.Message).Contains("snapit diff");
+    }
+
+    [Test]
+    public async Task Match_DeletesReceived_AndPasses()
+    {
+        File.WriteAllText(Target.ExpectedPath, "hello");
+        File.WriteAllText(Target.ReceivedPath, "stale");
+
+        await Snap("hello");
+
+        await Assert.That(File.Exists(Target.ReceivedPath)).IsFalse();
+    }
+
+    [Test]
+    public async Task Mismatch_KeepsReceived_AndReportsPosition()
+    {
+        File.WriteAllText(Target.ExpectedPath, "line1\nline2");
+
+        var ex = await Assert.ThrowsAsync<SnapshotMismatchException>(() => Snap("line1\nlineX"));
+
+        await Assert.That(File.ReadAllText(Target.ReceivedPath)).IsEqualTo("line1\nlineX");
+        await Assert.That(ex!.Message).Contains("line 2, column 5");
+        await Assert.That(ex.ExpectedPath).IsEqualTo(Target.ExpectedPath);
+        await Assert.That(ex.ReceivedPath).IsEqualTo(Target.ReceivedPath);
+    }
+
+    [Test]
+    [Arguments("a\r\nb\r\n", "a\nb")]
+    [Arguments("a\rb", "a\nb")]
+    [Arguments("a\nb\n", "a\r\nb")]
+    [Arguments("a\nb", "a\nb\n")]
+    public async Task LineEndings_AndTrailingNewline_AreIgnored(string received, string expected)
+    {
+        File.WriteAllText(Target.ExpectedPath, expected);
+
+        await Snap(received);
+    }
+
+    [Test]
+    [Arguments("a", "ab")]
+    [Arguments("ab", "a")]
+    [Arguments("a\n\n", "a\n")]
+    [Arguments("a\n", "a\nb")]
+    public async Task LengthDifference_IsMismatch(string received, string expected)
+    {
+        File.WriteAllText(Target.ExpectedPath, expected);
+
+        await Assert.ThrowsAsync<SnapshotMismatchException>(() => Snap(received));
+    }
+
+    [Test]
+    public async Task Received_IsUtf8WithoutBom_AndUsesLf()
+    {
+        await Assert.ThrowsAsync<SnapshotMismatchException>(() => Snap("中文\r\nb"));
+
+        var bytes = File.ReadAllBytes(Target.ReceivedPath);
+        await Assert.That(bytes).IsEquivalentTo(Encoding.UTF8.GetBytes("中文\nb"));
+    }
+
+    [Test]
+    public async Task MissingDirectory_ThrowsConfigurationException()
+    {
+        var target = new SnapshotTarget(Path.Combine(_dir, "missing"), "X");
+
+        await Assert.ThrowsAsync<SnapshotConfigurationException>(() => SnapFactory.Create("x", target));
+    }
+
+    [Test]
+    public async Task Snap_WithoutGenerator_Throws()
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Snapshot.Snap("x"));
+    }
+}

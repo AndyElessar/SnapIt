@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>$(SnapItTestTargetFramework)</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SnapIt\SnapIt.csproj" />    <!-- Referenced as an assembly (to drive it in tests) and as an analyzer (to snapshot-test with SnapIt itself) -->
+    <ProjectReference Include="..\..\src\SnapIt.Generator\SnapIt.Generator.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="true" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="TUnit" />
+  </ItemGroup>
+
+  <Import Project="..\..\src\SnapIt\build\SnapIt.targets" />
+
+</Project>

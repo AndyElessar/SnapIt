@@ -1,0 +1,12 @@
+<Project>
+  <!-- A .targets file is evaluated after the project file, so properties set by the user (e.g. SnapItImplicitUsings) are visible -->
+
+  <PropertyGroup>
+    <InterceptorsNamespaces>$(InterceptorsNamespaces);SnapIt.Generated</InterceptorsNamespaces>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(SnapItImplicitUsings)' != 'false'">
+    <Using Include="SnapIt.Snapshot" Static="true" />
+  </ItemGroup>
+
+</Project>

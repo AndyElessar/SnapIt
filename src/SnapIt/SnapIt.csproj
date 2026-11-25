@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>$(SnapItTargetFrameworks)</TargetFrameworks>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SnapIt.Tests" />
+  </ItemGroup>
+
+  <!-- Polyfills for newer compiler features on older runtimes (e.g. IsClosedTypeAttribute on net10.0) -->
+  <ItemGroup>
+    <PackageReference Include="PolySharp" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- Packaging: generator goes to analyzers/, MSBuild settings go to build/ and buildTransitive/ -->
+  <ItemGroup>
+    <ProjectReference Include="..\SnapIt.Generator\SnapIt.Generator.csproj"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all" />
+    <None Include="..\SnapIt.Generator\bin\$(Configuration)\netstandard2.0\SnapIt.Generator.dll"
+          Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    <None Include="build\SnapIt.targets" Pack="true" PackagePath="build" />
+    <None Include="build\SnapIt.targets" Pack="true" PackagePath="buildTransitive" />
+  </ItemGroup>
+
+</Project>

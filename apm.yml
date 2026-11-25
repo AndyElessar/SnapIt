@@ -1,0 +1,12 @@
+name: SnapIt
+version: 1.0.0
+description: APM project for SnapIt
+targets:
+  - copilot
+  - claude
+dependencies:
+  apm:
+    - AndyElessar/skills/plugins/csharp-source-generator
+  mcp: []
+includes: auto
+scripts: {}
