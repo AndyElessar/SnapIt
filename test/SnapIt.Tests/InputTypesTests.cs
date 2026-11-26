@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -7,6 +8,8 @@ using SnapIt.Internal;
 namespace SnapIt.Tests;
 
 public record Person(string Name, int Age);
+
+public record Price(decimal Amount);
 
 [JsonSerializable(typeof(Person))]
 public partial class PersonContext : JsonSerializerContext;
@@ -111,6 +114,64 @@ public class InputTypesTests
         string received = await Received(() => SnapFactory.Create((object)new Person("Ann", 30), Target));
 
         await Assert.That(received).IsEqualTo("Person { Name = Ann, Age = 30 }");
+    }
+
+    // Culture (design.md §5.3): the tests run under de-DE, where 12.5 is written "12,5".
+    // CurrentCulture is stored in an AsyncLocal of the ExecutionContext, and an async method restores
+    // its caller's ExecutionContext when it returns. So setting it in these async tests needs no
+    // try/finally: it does not leak to TUnit or to tests that run in parallel. A synchronous test
+    // method must restore it itself (see InterpolatedUnderGermanCulture in the integration tests).
+
+    private static readonly CultureInfo German = CultureInfo.GetCultureInfo("de-DE");
+
+    [Test]
+    public async Task Object_UsesInvariantCulture_AndRestoresTheCulture()
+    {
+        CultureInfo.CurrentCulture = German;
+
+        string received = await Received(() => SnapFactory.Create((object)new Price(12.5m), Target));
+
+        await Assert.That(received).IsEqualTo("Price { Amount = 12.5 }");
+        await Assert.That(CultureInfo.CurrentCulture).IsEqualTo(German);
+    }
+
+    [Test]
+    public async Task Interpolated_UsesInvariantCulture()
+    {
+        CultureInfo.CurrentCulture = German;
+        double value = 12.5;
+        DateTime date = new(2026, 11, 27);
+
+        Price price = new(12.5m);
+        object boxed = new Price(1.5m);
+
+        string received = await Received(() => SnapFactory.Create($"{value} {date} {price} {boxed}", Target));
+
+        // Records are not IFormattable: their ToString must run with the invariant culture too
+        await Assert.That(received).IsEqualTo("12.5 11/27/2026 00:00:00 Price { Amount = 12.5 } Price { Amount = 1.5 }");
+        await Assert.That(CultureInfo.CurrentCulture).IsEqualTo(German);
+    }
+
+    [Test]
+    public async Task Interpolated_SupportsAlignmentAndFormat()
+    {
+        CultureInfo.CurrentCulture = German;
+        double value = 12.5;
+
+        string received = await Received(() => SnapFactory.Create($"[{value,6:F2}] [{value,-6:F1}]", Target));
+
+        await Assert.That(received).IsEqualTo("[ 12.50] [12.5  ]");
+    }
+
+    [Test]
+    public async Task Interpolated_SupportsSpanAndNullHoles()
+    {
+        string? text = null;
+        object? value = null;
+
+        string received = await Received(() => SnapFactory.Create($"<{"span".AsSpan()}|{text}|{value}>", Target));
+
+        await Assert.That(received).IsEqualTo("<span||>");
     }
 
     [Test]

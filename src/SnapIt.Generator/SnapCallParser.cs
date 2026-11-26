@@ -62,8 +62,9 @@ internal static class SnapCallParser
         // Keep '?' on nullable reference types so the interceptor signature matches exactly
         SymbolDisplayFormat fq = SymbolDisplayFormat.FullyQualifiedFormat
             .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
-        string parameterList = string.Join(", ", target.Parameters.Select((p, i) => $"{p.Type.ToDisplayString(fq)} arg{i}"));
-        string argumentList = string.Join(", ", target.Parameters.Select((_, i) => $"arg{i}"));
+        // ref/in/out are part of the signature (for example the interpolated string handler, design.md §5.3)
+        string parameterList = string.Join(", ", target.Parameters.Select((p, i) => $"{RefPrefix(p)}{p.Type.ToDisplayString(fq)} arg{i}"));
+        string argumentList = string.Join(", ", target.Parameters.Select((p, i) => $"{RefPrefix(p)}arg{i}"));
 
         // Only test methods have arguments to put into the name. Excluded parameters stay as empty
         // entries so names line up with the runtime values by index.
@@ -122,6 +123,14 @@ internal static class SnapCallParser
             nameSyntax.Span,
             lineSpan.Span);
     }
+
+    private static string RefPrefix(IParameterSymbol parameter) => parameter.RefKind switch
+    {
+        RefKind.Ref => "ref ",
+        RefKind.In => "in ",
+        RefKind.Out => "out ",
+        _ => "",
+    };
 
     /// <summary>
     /// Resolves <c>Snap(value, jsonTypeInfo)</c> when the call does not bind yet. Generators do not see

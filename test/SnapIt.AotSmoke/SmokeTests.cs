@@ -58,6 +58,13 @@ public class SmokeTests
     public Task Json() => Snap(Sample, OrderContext.Default.Order);
 
     [Test]
+    public Task Interpolated()
+    {
+        decimal total = 12.5m;
+        return Snap($"total={total,8:F2} on {new DateTime(2026, 11, 27):d}");
+    }
+
+    [Test]
     public Task Utf8Sequence()
     {
         // "é" is two bytes; split them across segments to exercise the stateful decoder

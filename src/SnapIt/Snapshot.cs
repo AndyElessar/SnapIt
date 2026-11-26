@@ -15,6 +15,12 @@ public static class Snapshot
     /// <summary>Creates a snapshot of a string.</summary>
     public static WholeSnap Snap(string value) => throw NotIntercepted();
 
+    /// <summary>
+    /// Creates a snapshot of an interpolated string, formatted with the invariant culture so it does
+    /// not depend on the culture of the machine. Write <c>Snap($"...")</c>; no <c>ref</c> is needed.
+    /// </summary>
+    public static WholeSnap Snap(ref InvariantInterpolatedStringHandler value) => throw NotIntercepted();
+
     /// <summary>Creates a snapshot of text.</summary>
     public static WholeSnap Snap(ReadOnlySpan<char> value) => throw NotIntercepted();
 
@@ -37,7 +43,8 @@ public static class Snapshot
     public static WholeSnap Snap(IEnumerable<ReadOnlyMemory<byte>> utf8Fragments) => throw NotIntercepted();
 
     /// <summary>
-    /// Creates a snapshot of <see cref="object.ToString"/>; <c>null</c> becomes the text <c>null</c>.
+    /// Creates a snapshot of <see cref="object.ToString"/>, called with the invariant culture;
+    /// <c>null</c> becomes the text <c>null</c>.
     /// SNAP002 warns when the type does not override <see cref="object.ToString"/>.
     /// </summary>
     public static WholeSnap Snap(object? value) => throw NotIntercepted();

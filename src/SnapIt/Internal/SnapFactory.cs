@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Collections.Immutable;
 using System.ComponentModel;
+using System.Globalization;
 using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -80,7 +81,23 @@ public static class SnapFactory
         return new(sb.ToString(), target);
     }
 
-    public static WholeSnap Create(object? value, SnapshotTarget target) => new(value?.ToString() ?? "null", target);
+    public static WholeSnap Create(ref InvariantInterpolatedStringHandler value, SnapshotTarget target) =>
+        new(value.ToStringAndClear(), target);
+
+    /// <summary>Calls ToString with the invariant culture, so nested formatting is invariant too (design.md §5.3).</summary>
+    public static WholeSnap Create(object? value, SnapshotTarget target)
+    {
+        CultureInfo culture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        try
+        {
+            return new(value?.ToString() ?? "null", target);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
+    }
 
     public static WholeSnap Create<T>(T value, JsonTypeInfo<T> typeInfo, SnapshotTarget target)
     {

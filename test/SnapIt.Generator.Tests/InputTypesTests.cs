@@ -36,6 +36,7 @@ public class InputTypesTests
                 [TUnit.Core.Test] public Task Lines() => SnapLines(["a", "b"]);
                 [TUnit.Core.Test] public Task Sequence() => Snap(new System.Buffers.ReadOnlySequence<byte>(new byte[] { 1 }));
                 [TUnit.Core.Test] public Task JsonReader() => Snap(new System.Text.Json.Utf8JsonReader("{}"u8));
+                [TUnit.Core.Test] public Task Interpolated() => Snap($"n={1.5}");
             }
             """);
 
@@ -91,6 +92,40 @@ public class InputTypesTests
 
         await Assert.That(result.GeneratedSource!).Contains(
             "Snap0(global::Person arg0, global::System.Text.Json.Serialization.Metadata.JsonTypeInfo<global::Person> arg1)");
+    }
+
+    [Test]
+    public async Task InterpolatedString_UsesHandlerOverload_AndChainsCompile()
+    {
+        GeneratorHarness.Result result = GeneratorHarness.Run("""
+            public class MyTest
+            {
+                [TUnit.Core.Test]
+                public Task Method(double value) => Snap($"{value,8:F2}").Split().WithParameterName("");
+            }
+            """);
+
+        await Assert.That(result.CompilationErrors).IsEmpty();
+        await Assert.That(result.GeneratedCodeWarnings).IsEmpty();
+        await Assert.That(result.GeneratedSource!).Contains("Snap0(ref global::SnapIt.InvariantInterpolatedStringHandler arg0)");
+        await Assert.That(result.GeneratedSource!).Contains("SnapFactory.Create(ref arg0, ");
+    }
+
+    [Test]
+    public async Task ConstantInterpolatedString_UsesStringOverload()
+    {
+        GeneratorHarness.Result result = GeneratorHarness.Run("""
+            public class MyTest
+            {
+                const string Name = "b";
+
+                [TUnit.Core.Test]
+                public Task Method() => Snap($"a{Name}");
+            }
+            """);
+
+        await Assert.That(result.CompilationErrors).IsEmpty();
+        await Assert.That(result.GeneratedSource!).Contains("Snap0(string arg0)");
     }
 
     [Test]

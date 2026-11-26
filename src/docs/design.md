@@ -127,7 +127,8 @@ Diagnostic rules are tracked in `AnalyzerReleases.Shipped.md` / `AnalyzerRelease
 | `Stream` | Whole | Read as UTF-8, asynchronously |
 | `TextReader` | Whole | Read asynchronously |
 | `PipeReader` | Whole | Read as UTF-8, asynchronously, the same way as `Stream` (§5.2) |
-| class / struct / record: `Snap(object? value)` | Whole | Uses `ToString()`; `null` becomes the text `null`. SNAP002 warns when the type does not override `ToString()` |
+| Interpolated string: `Snap($"...")` | Whole | Formatted with `InvariantCulture` through `InvariantInterpolatedStringHandler` (§5.3) |
+| class / struct / record: `Snap(object? value)` | Whole | Uses `ToString()` with `CultureInfo.CurrentCulture` set to `InvariantCulture` during the call (§5.3); `null` becomes the text `null`. SNAP002 warns when the type does not override `ToString()` |
 | `Snap<T>(T value, JsonTypeInfo<T>)` | Whole | Serialized with `Utf8JsonWriter` using indented output; the indentation setting of the `JsonTypeInfo` is ignored. Non-ASCII text is kept as is (`UnsafeRelaxedJsonEscaping`) unless the context sets its own encoder |
 | `Utf8JsonReader` | Whole | One JSON value, rewritten as indented JSON (§5.1) |
 
@@ -162,6 +163,19 @@ Diagnostic rules are tracked in `AnalyzerReleases.Shipped.md` / `AnalyzerRelease
 - Cost: one extra byte copy into `StreamReader`'s buffer, plus one `PipeReader.ReadAsync`/`AdvanceTo` round trip per 1 KB buffer fill, compared with decoding `ReadResult.Buffer` directly. Reading the pipe directly was evaluated and rejected:
   - The copy runs at memory bandwidth (about 0.5–1 ms for 10 MB), and the round trips add about 1 ms for 10 MB. Together this is 1–2% of the about 90 ms that the stream path spends on 10 MB, which is dominated by writing and comparing char by char. For a typical 1 KB snapshot it is tens of nanoseconds out of about 1 ms of file system work.
   - A direct reader would need its own read loop, cancellation, completion, and decoding across segments, for no noticeable gain.
+
+### 5.3 Culture
+
+Snapshot content must not depend on the culture of the machine that runs the test, so numbers and dates are formatted with `InvariantCulture`, as file names already are (§7.1).
+
+- `Snap(object? value)`: `CultureInfo.CurrentCulture` is set to `InvariantCulture` while `ToString()` runs, and restored afterwards. This also covers compiler-generated record `ToString()` and any nested `ToString()` call.
+- `Snap($"...")`: `Snap(ref InvariantInterpolatedStringHandler handler)` takes the interpolated string before it becomes a `string`. The handler is an `[InterpolatedStringHandler] ref struct` that wraps `DefaultInterpolatedStringHandler` created with `InvariantCulture`, and forwards every `AppendLiteral`/`AppendFormatted` overload, so alignment and format strings (`{x,8:F2}`) work.
+  - The format provider only reaches `IFormattable` values. Other values, such as records, are formatted with their own `ToString()`, which reads `CurrentCulture`. So every generic and `object` hole also runs with `CurrentCulture` set to `InvariantCulture`, the same way as `Snap(object?)`.
+  - The handler is public, because the compiler builds it in the user's assembly, so it lives in the `SnapIt` namespace (not `SnapIt.Internal`) and is hidden with `[EditorBrowsable(Never)]`.
+  - Callers write `Snap($"...")` without `ref`, as with `Debug.Assert(condition, $"...")`.
+  - Overload resolution: a non-constant interpolated string binds to the handler overload. A constant interpolated string (all holes are constant strings) is a `string` constant and binds to `Snap(string)`, with the same result.
+  - The generator keeps `ref`/`in`/`out` modifiers on interceptor parameters and arguments, so the interceptor signature matches.
+- Not covered: text built before the call, such as `Snap(x.ToString())`, `Snap(string.Format(...))`, or a string variable holding an interpolated string. These use the culture at the place where they are built.
 
 ## 6. Modes and Operations
 
