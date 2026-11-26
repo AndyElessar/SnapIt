@@ -117,6 +117,7 @@ internal static class SnapCallParser
             string.Join(",", experimentalIds),
             unsupported ? framework!.DisplayPath : "",
             unsupported ? framework!.Requirement : "",
+            IsDiscarded(chain.Outermost, model, ct),
             invocation.SyntaxTree.FilePath,
             nameSyntax.Span,
             lineSpan.Span);
@@ -239,6 +240,9 @@ internal static class SnapCallParser
 
         /// <summary>Argument of the last <c>WithParameterName</c>; null when it is not a constant.</summary>
         public string? ParameterName { get; set; }
+
+        /// <summary>The last call of the chain, whose result is what the test uses.</summary>
+        public ExpressionSyntax Outermost { get; set; } = null!;
     }
 
     private static Chain GetChain(InvocationExpressionSyntax invocation, SemanticModel model, CancellationToken ct)
@@ -268,7 +272,24 @@ internal static class SnapCallParser
             current = next;
         }
 
+        chain.Outermost = current;
         return chain;
+    }
+
+    /// <summary>
+    /// SNAP009: the chain's result is thrown away, so it is never converted to Task and never compares.
+    /// Covers expression statements (also the implicit one of a void expression body) and discards.
+    /// </summary>
+    private static bool IsDiscarded(ExpressionSyntax outermost, SemanticModel model, CancellationToken ct)
+    {
+        IOperation? operation = model.GetOperation(outermost, ct);
+        if (operation is null)
+        {
+            return outermost.Parent is ExpressionStatementSyntax;
+        }
+
+        return operation.Parent is IExpressionStatementOperation
+            or ISimpleAssignmentOperation { Target: IDiscardOperation };
     }
 
     /// <summary>

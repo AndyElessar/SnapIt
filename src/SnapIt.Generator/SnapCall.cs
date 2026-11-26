@@ -30,6 +30,7 @@ namespace SnapIt.Generator;
 /// Set when argument values are needed but the framework API does not exist: the property path and
 /// the requirement text for SNAP004. Empty otherwise.
 /// </param>
+/// <param name="IsDiscarded">Whether the chain's result is thrown away, so it never compares (SNAP009).</param>
 internal sealed record SnapCall(
     int LocationVersion,
     string LocationData,
@@ -54,6 +55,7 @@ internal sealed record SnapCall(
     string SuppressedIds,
     string UnsupportedFramework,
     string UnsupportedRequirement,
+    bool IsDiscarded,
     string FilePath,
     TextSpan Span,
     LinePositionSpan LineSpan)

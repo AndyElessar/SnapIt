@@ -68,6 +68,14 @@ internal static class Diagnostics
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor DiscardedResult = new(
+        id: "SNAP009",
+        title: "Snap result is not used",
+        messageFormat: "The result of this Snap call is thrown away, so the comparison never runs and the test passes without checking anything. Return it, or await it in an async method.",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     /// <summary>{0}: type name.</summary>
     public static readonly DiagnosticDescriptor InternalApi = new(
         id: "SNAP005",

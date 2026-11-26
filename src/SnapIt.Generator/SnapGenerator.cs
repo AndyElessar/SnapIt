@@ -57,6 +57,11 @@ public sealed class SnapGenerator : IIncrementalGenerator
             }
         });
 
+        context.RegisterSourceOutput(calls.Where(static c => c.IsDiscarded), static (spc, call) =>
+        {
+            spc.ReportDiagnostic(Diagnostic.Create(Diagnostics.DiscardedResult, LocationOf(call)));
+        });
+
         // SNAP006: calls that cannot be intercepted, for example because of another generator's types
         IncrementalValuesProvider<UnresolvedSnap> unresolved = context.SyntaxProvider
             .CreateSyntaxProvider(

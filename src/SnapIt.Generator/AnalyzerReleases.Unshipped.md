@@ -13,3 +13,4 @@ SNAP005 | SnapIt | Error | SnapIt.Internal is only for generated code
 SNAP006 | SnapIt | Error | Snap call cannot be intercepted
 SNAP007 | SnapIt | Error | Two Snap calls use the same snapshot file
 SNAP008 | SnapIt | Warning | Test parameter type does not override ToString
+SNAP009 | SnapIt | Error | Snap result is not used
