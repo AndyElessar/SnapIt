@@ -8,6 +8,7 @@ namespace SnapIt.Generator;
 /// </summary>
 /// <param name="FactoryMethod">The <c>SnapFactory</c> method the interceptor calls.</param>
 /// <param name="TypeWithoutToString">For <c>Snap(object)</c>: the argument type when it does not override ToString (SNAP002).</param>
+/// <param name="JoinedCollectionType">For <c>Snap(IEnumerable&lt;string&gt;)</c>: the argument type when it is a collection whose elements are joined (SNAP010).</param>
 /// <param name="MethodKey">Identifies the enclosing method, to find several calls in one method (SNAP003).</param>
 /// <param name="IsTestMethod">Whether the enclosing method is a test method.</param>
 /// <param name="HasFileName">Whether the call chain contains <c>WithFileName</c>.</param>
@@ -40,6 +41,7 @@ internal sealed record SnapCall(
     string ParameterList,
     string ArgumentList,
     string? TypeWithoutToString,
+    string? JoinedCollectionType,
     string Directory,
     string ClassName,
     string MethodName,

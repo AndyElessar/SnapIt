@@ -57,6 +57,11 @@ public sealed class SnapGenerator : IIncrementalGenerator
             }
         });
 
+        context.RegisterSourceOutput(calls.Where(static c => c.IsGenerated && c.JoinedCollectionType is not null), static (spc, call) =>
+        {
+            spc.ReportDiagnostic(Diagnostic.Create(Diagnostics.JoinedCollection, LocationOf(call), call.JoinedCollectionType));
+        });
+
         context.RegisterSourceOutput(calls.Where(static c => c.IsDiscarded), static (spc, call) =>
         {
             spc.ReportDiagnostic(Diagnostic.Create(Diagnostics.DiscardedResult, LocationOf(call)));

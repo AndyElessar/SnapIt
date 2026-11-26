@@ -103,6 +103,7 @@ internal static class SnapCallParser
             parameterList,
             argumentList,
             operation is null ? null : GetTypeWithoutToString(target, operation),
+            operation is null ? null : GetJoinedCollectionType(target, operation),
             GetDirectory(invocation.SyntaxTree.FilePath),
             className,
             member.Name,
@@ -181,15 +182,45 @@ internal static class SnapCallParser
             return null;
         }
 
-        // The argument is implicitly boxed or converted to object; the static type before that is what
-        // matters. An explicit cast written by the user is kept: (object)x means "type unknown".
+        return StaticArgumentType(operation) is { } type && LacksToString(type) ? type.ToDisplayString() : null;
+    }
+
+    /// <summary>
+    /// For <c>Snap(IEnumerable&lt;string&gt;)</c>: the display name of the argument's type when it is a
+    /// collection such as <c>string[]</c> or <c>List&lt;string&gt;</c>, whose elements are usually lines
+    /// (SNAP010). Null when the static type is exactly <c>IEnumerable&lt;string&gt;</c>, as for token streams.
+    /// </summary>
+    private static string? GetJoinedCollectionType(IMethodSymbol target, IInvocationOperation operation)
+    {
+        if (target.Name != "Snap"
+            || target.Parameters.Length != 1
+            || !IsEnumerableOfString(target.Parameters[0].Type)
+            || operation.Arguments.Length != 1)
+        {
+            return null;
+        }
+
+        return StaticArgumentType(operation) is { } type && !IsEnumerableOfString(type) ? type.ToDisplayString() : null;
+    }
+
+    private static bool IsEnumerableOfString(ITypeSymbol type) =>
+        type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Collections_Generic_IEnumerable_T } named
+        && named.TypeArguments[0].SpecialType == SpecialType.System_String;
+
+    /// <summary>
+    /// The static type of the only argument before implicit conversions (boxing, or the conversion to
+    /// the parameter type). An explicit cast written by the user is kept: <c>(object)x</c> means "type
+    /// unknown", and <c>(IEnumerable&lt;string&gt;)lines</c> means "join on purpose".
+    /// </summary>
+    private static ITypeSymbol? StaticArgumentType(IInvocationOperation operation)
+    {
         IOperation argument = operation.Arguments[0].Value;
         while (argument is IConversionOperation { IsImplicit: true } conversion)
         {
             argument = conversion.Operand;
         }
 
-        return argument.Type is { } type && LacksToString(type) ? type.ToDisplayString() : null;
+        return argument.Type;
     }
 
     /// <summary>

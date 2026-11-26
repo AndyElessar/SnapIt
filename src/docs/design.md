@@ -107,6 +107,7 @@ The generator references `Microsoft.CodeAnalysis.CSharp` 4.14, so consumers need
 | SNAP007 | Error | Two intercepted calls would use the same snapshot file: same snapshot directory and same compile-time name, ignoring case. Covers classes with the same name in different namespaces, overloads with the same parameter names, and equal constant `WithFileName`/`WithParameterName` values (after making them shell-safe). Unnamed calls in one method are left to SNAP003. Not checked when a non-constant `WithFileName`/`WithParameterName` decides the name |
 | SNAP008 | Warning | A parameterized test has a parameter (or collection element) type that does not override `ToString()`, so every case would get the same file name. Not reported when the chain has `WithParameterName` |
 | SNAP009 | Error | The result of a `Snap`/`SnapLines` chain is thrown away, so the comparison never runs and the test passes without checking anything (§3). Reported for an expression statement (`Snap(x);`, also in an async method without `await`), a `void` expression body (`void M() => Snap(x);`, `Action a = () => Snap(x);`), and a discard (`_ = Snap(x);`). Not reported when the result is stored and then never used (`Task t = Snap(x);` without `await`), which would need flow analysis |
+| SNAP010 | Warning | A synchronous `Snap` gets a string collection whose static type is not exactly `IEnumerable<string>` (`string[]`, `List<string>`, `IReadOnlyList<string>`, ...). Its elements are joined without separators, which is rarely what `Snap(File.ReadAllLines(path))` means. The message suggests `SnapLines(...)`. To join on purpose, cast to `IEnumerable<string>` (`Snap((IEnumerable<string>)lines)`) or use `string.Concat`. Not reported when the static type is `IEnumerable<string>`, as for iterators and LINQ that stream tokens, nor for `ReadOnlyMemory` fragments |
 
 ### Generated-Code-Only APIs
 
@@ -121,9 +122,9 @@ Diagnostic rules are tracked in `AnalyzerReleases.Shipped.md` / `AnalyzerRelease
 | `string`, `ReadOnlySpan<char>` | Whole | |
 | `ReadOnlySpan<byte>` | Whole | Decoded as UTF-8; a leading byte order mark is ignored |
 | `ReadOnlySequence<byte>` | Whole | Same as `ReadOnlySpan<byte>`. Decoded in one call with `Encoding.UTF8.GetString(in ReadOnlySequence<byte>)`, so a character (or the byte order mark) may span two segments |
-| `IEnumerable<string>` / `IAsyncEnumerable<string>` | Whole | Each element is a **fragment**; fragments are concatenated |
+| `IEnumerable<string>` / `IAsyncEnumerable<string>` | Whole | Each element is a **fragment**; fragments are concatenated. SNAP010 warns when a synchronous call gets a concrete collection such as `string[]`, which usually holds lines (§4) |
 | `IEnumerable` / `IAsyncEnumerable` of `ReadOnlyMemory<char>` or `ReadOnlyMemory<byte>` | Whole | Same as above. UTF-8 fragments use a stateful decoder, so a character may span two fragments |
-| `SnapLines(IEnumerable<string>)` | Line | Each element is one line |
+| `SnapLines(IEnumerable<string>)` / `SnapLines(IAsyncEnumerable<string>)` | Line | Each element is one line (an element that contains `\n` becomes several lines). The asynchronous version is read whole before comparing, like an asynchronous source with `Split()` |
 | `Stream` | Whole | Read as UTF-8, asynchronously |
 | `TextReader` | Whole | Read asynchronously |
 | `PipeReader` | Whole | Read as UTF-8, asynchronously, the same way as `Stream` (§5.2) |

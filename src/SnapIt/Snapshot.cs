@@ -93,6 +93,12 @@ public static class Snapshot
     /// <summary>Creates a snapshot in line mode, where each element is one line.</summary>
     public static LineSnap SnapLines(IEnumerable<string> lines) => throw NotIntercepted();
 
+    /// <summary>
+    /// Creates a snapshot in line mode of asynchronously produced lines, where each element is one
+    /// line. The lines are read when the snapshot runs.
+    /// </summary>
+    public static AsyncLineSnap SnapLines(IAsyncEnumerable<string> lines) => throw NotIntercepted();
+
     private static InvalidOperationException NotIntercepted() =>
         new("Snap() was not intercepted. Make sure the SnapIt source generator is enabled for this project.");
 }

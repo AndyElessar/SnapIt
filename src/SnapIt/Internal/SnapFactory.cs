@@ -169,7 +169,31 @@ public static class SnapFactory
         return Async((size, ct) => ReadText(reader, size, ct), target);
     }
 
+    /// <summary>Each element is one line, as in the synchronous <see cref="CreateLines(IEnumerable{string}, SnapshotTarget)"/>.</summary>
+    public static AsyncLineSnap CreateLines(IAsyncEnumerable<string> lines, SnapshotTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        return new(new AsyncSnapState((_, ct) => JoinLines(lines, ct), target) with { Separators = LineSeparator });
+    }
+
     private static AsyncWholeSnap Async(ChunkSource source, SnapshotTarget target) => new(new AsyncSnapState(source, target));
+
+    /// <summary>The elements with \n between them, split on \n again by line mode.</summary>
+    private static async IAsyncEnumerable<ReadOnlyMemory<char>> JoinLines(
+        IAsyncEnumerable<string> lines, [EnumeratorCancellation] CancellationToken ct)
+    {
+        bool first = true;
+        await foreach (string line in lines.WithCancellation(ct).ConfigureAwait(false))
+        {
+            if (!first)
+            {
+                yield return "\n".AsMemory();
+            }
+
+            yield return line.AsMemory();
+            first = false;
+        }
+    }
 
     private static async IAsyncEnumerable<ReadOnlyMemory<char>> ReadStrings(
         IAsyncEnumerable<string> fragments, [EnumeratorCancellation] CancellationToken ct)

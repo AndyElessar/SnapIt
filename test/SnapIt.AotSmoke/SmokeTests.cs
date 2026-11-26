@@ -40,7 +40,8 @@ public class SmokeTests
     public Task Utf8Span() => Snap("utf-8 bytes: café"u8);
 
     [Test]
-    public Task Fragments() => Snap(new List<string> { "joined ", "from ", "fragments" });
+    // The cast says the elements are joined on purpose, so SNAP010 is not reported
+    public Task Fragments() => Snap((IEnumerable<string>)new List<string> { "joined ", "from ", "fragments" });
 
     [Test]
     public Task Utf8Fragments()
@@ -128,6 +129,9 @@ public class SmokeTests
 
     [Test]
     public Task AsyncFragments() => Snap(StreamTokens());
+
+    [Test]
+    public Task AsyncLines() => SnapLines(StreamTokens()).Exclude(l => l.StartsWith("tokens"));
 
     [Test]
     public Task StreamLines() =>

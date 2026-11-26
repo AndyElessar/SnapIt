@@ -20,7 +20,8 @@ public class InputTypesTests
     public Task Utf8() => Snap("utf-8 bytes"u8);
 
     [Test]
-    public Task Fragments() => Snap(new List<string> { "streamed ", "tokens ", "joined" });
+    // The cast says the elements are joined on purpose, so SNAP010 is not reported
+    public Task Fragments() => Snap((IEnumerable<string>)new List<string> { "streamed ", "tokens ", "joined" });
 
     [Test]
     public Task RecordToString() => Snap(Sample);

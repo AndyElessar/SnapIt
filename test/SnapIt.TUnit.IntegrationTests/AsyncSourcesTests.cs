@@ -18,6 +18,9 @@ public class AsyncSourcesTests
     public Task AsyncEnumerable() => Snap(StreamTokens());
 
     [Test]
+    public Task AsyncLines() => SnapLines(StreamTokens()).Exclude(l => l.StartsWith("arrive"));
+
+    [Test]
     public Task StreamWithLineFilters() =>
         Snap(new MemoryStream(Encoding.UTF8.GetBytes("header\r\nkeep 1\r\nnoise\r\nkeep 2\r\nfooter")))
             .Split()

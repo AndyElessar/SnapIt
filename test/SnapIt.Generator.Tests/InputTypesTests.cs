@@ -140,7 +140,8 @@ public class InputTypesTests
             """);
 
         await Assert.That(result.GeneratedSource!).Contains("Snap0(global::System.Collections.Generic.IEnumerable<string> arg0)");
-        await Assert.That(result.GeneratorDiagnostics).IsEmpty();
+        // Not SNAP002 (object), only the reminder that the elements are joined
+        await Assert.That(result.GeneratorDiagnostics.Select(d => d.Id)).IsEquivalentTo(["SNAP010"]);
     }
 
     [Test]

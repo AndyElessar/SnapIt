@@ -83,6 +83,25 @@ public class AsyncSourcesTests
     }
 
     [Test]
+    public async Task AsyncLines_AreOneElementPerLine_AndSupportLineFilters()
+    {
+        string received = await Received(() => SnapFactory.CreateLines(Produce(["a", "skip", "b\nc", "d"]), Target)
+            .Exclude(l => l.SequenceEqual("skip"))
+            .To(l => l.SequenceEqual("c")));
+
+        // An element that contains \n becomes several lines, as in the synchronous SnapLines
+        await Assert.That(received).IsEqualTo("a\nb\nc");
+    }
+
+    [Test]
+    public async Task AsyncLines_Empty_IsEmptyContent()
+    {
+        string received = await Received(() => SnapFactory.CreateLines(Produce<string>([]), Target));
+
+        await Assert.That(received).IsEqualTo("");
+    }
+
+    [Test]
     public async Task PipeReader_IsReadAsUtf8_WithoutBom_AndCompleted()
     {
         TrackingPipeReader reader = new([.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes("中文 pipe")]);
