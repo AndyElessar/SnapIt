@@ -120,7 +120,7 @@ Diagnostic rules are tracked in `AnalyzerReleases.Shipped.md` / `AnalyzerRelease
 | --- | --- | --- |
 | `string`, `ReadOnlySpan<char>` | Whole | |
 | `ReadOnlySpan<byte>` | Whole | Decoded as UTF-8; a leading byte order mark is ignored |
-| `ReadOnlySequence<byte>` | Whole | Same as `ReadOnlySpan<byte>`. Segments go through the stateful UTF-8 decoder, so a character (or the byte order mark) may span two segments |
+| `ReadOnlySequence<byte>` | Whole | Same as `ReadOnlySpan<byte>`. Decoded in one call with `Encoding.UTF8.GetString(in ReadOnlySequence<byte>)`, so a character (or the byte order mark) may span two segments |
 | `IEnumerable<string>` / `IAsyncEnumerable<string>` | Whole | Each element is a **fragment**; fragments are concatenated |
 | `IEnumerable` / `IAsyncEnumerable` of `ReadOnlyMemory<char>` or `ReadOnlyMemory<byte>` | Whole | Same as above. UTF-8 fragments use a stateful decoder, so a character may span two fragments |
 | `SnapLines(IEnumerable<string>)` | Line | Each element is one line |

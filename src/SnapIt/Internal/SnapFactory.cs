@@ -31,22 +31,11 @@ public static class SnapFactory
     public static WholeSnap Create(ReadOnlySpan<byte> utf8, SnapshotTarget target) =>
         new(new Utf8FragmentDecoder().Decode(utf8, flush: true).Span, target);
 
+    /// <summary>Decodes all segments in one call; a leading byte order mark (U+FEFF) is dropped.</summary>
     public static WholeSnap Create(ReadOnlySequence<byte> utf8, SnapshotTarget target)
     {
-        if (utf8.IsSingleSegment)
-        {
-            return Create(utf8.FirstSpan, target);
-        }
-
-        Utf8FragmentDecoder decoder = new();
-        StringBuilder sb = new();
-        foreach (ReadOnlyMemory<byte> segment in utf8)
-        {
-            sb.Append(decoder.Decode(segment.Span).Span);
-        }
-
-        sb.Append(decoder.Decode([], flush: true).Span);
-        return new(sb.ToString(), target);
+        string text = Encoding.UTF8.GetString(utf8);
+        return new(text.StartsWith('﻿') ? text.AsSpan(1) : text, target);
     }
 
     public static WholeSnap Create(IEnumerable<string> fragments, SnapshotTarget target)
