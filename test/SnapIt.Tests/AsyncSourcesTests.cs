@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
 using System.Text;
 using SnapIt.Internal;
@@ -78,6 +80,51 @@ public class AsyncSourcesTests
 
         await Assert.That(received).IsEqualTo("line 1\nline 2");
         await Assert.That(reader.IsDisposed).IsTrue();
+    }
+
+    [Test]
+    public async Task PipeReader_IsReadAsUtf8_WithoutBom_AndCompleted()
+    {
+        TrackingPipeReader reader = new([.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes("中文 pipe")]);
+
+        string received = await Received(() => SnapFactory.Create(reader, Target));
+
+        await Assert.That(received).IsEqualTo("中文 pipe");
+        await Assert.That(reader.IsCompleted).IsTrue();
+    }
+
+    [Test]
+    public async Task PipeReader_ChunkMode_StopsAtToMarker_AndIsCompleted()
+    {
+        TrackingPipeReader reader = new("a b c"u8.ToArray());
+
+        string received = await Received(() => SnapFactory.Create(reader, Target).Buffer(2).To("b"));
+
+        await Assert.That(received).IsEqualTo("a b");
+        await Assert.That(reader.IsCompleted).IsTrue();
+    }
+
+    [Test]
+    public async Task PipeReader_IsCompleted_WhenTheFilterFails()
+    {
+        TrackingPipeReader reader = new("a\nb"u8.ToArray());
+
+        await Assert.ThrowsAsync<SnapshotFilterException>(() =>
+            SnapFactory.Create(reader, Target).Split().From(l => l.StartsWith("missing")));
+
+        await Assert.That(reader.IsCompleted).IsTrue();
+    }
+
+    [Test]
+    public async Task PipeReader_WithCancellation_StopsWaitingForData()
+    {
+        Pipe pipe = new();   // Nothing is ever written, so reading waits until it is canceled
+        using CancellationTokenSource cts = new(TimeSpan.FromMilliseconds(50));
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            SnapFactory.Create(pipe.Reader, Target).WithCancellation(cts.Token));
+
+        await Assert.That(Directory.GetFiles(_dir)).IsEmpty();
     }
 
     [Test]
@@ -170,6 +217,30 @@ public class AsyncSourcesTests
             IsDisposed = true;
             base.Dispose(disposing);
         }
+    }
+
+    /// <summary>A pipe reader over fixed bytes that records whether it was completed.</summary>
+    private sealed class TrackingPipeReader(byte[] bytes) : PipeReader
+    {
+        private readonly PipeReader _inner = PipeReader.Create(new ReadOnlySequence<byte>(bytes));
+
+        public bool IsCompleted { get; private set; }
+
+        public override void AdvanceTo(SequencePosition consumed) => _inner.AdvanceTo(consumed);
+
+        public override void AdvanceTo(SequencePosition consumed, SequencePosition examined) => _inner.AdvanceTo(consumed, examined);
+
+        public override void CancelPendingRead() => _inner.CancelPendingRead();
+
+        public override void Complete(Exception? exception = null)
+        {
+            IsCompleted = true;
+            _inner.Complete(exception);
+        }
+
+        public override ValueTask<ReadResult> ReadAsync(CancellationToken cancellationToken = default) => _inner.ReadAsync(cancellationToken);
+
+        public override bool TryRead(out ReadResult result) => _inner.TryRead(out result);
     }
 
     private sealed class TrackingReader(string text) : StringReader(text)

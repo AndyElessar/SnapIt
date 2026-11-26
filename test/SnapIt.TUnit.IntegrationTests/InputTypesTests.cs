@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.IO.Pipelines;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace SnapIt.TUnit.IntegrationTests;
@@ -26,4 +29,16 @@ public class InputTypesTests
 
     [Test]
     public Task Lines() => SnapLines(["first", "second", "third"]).Exclude(l => l.SequenceEqual("second"));
+
+    [Test]
+    public Task Utf8Sequence() => Snap(new ReadOnlySequence<byte>("utf-8 sequence: café"u8.ToArray()));
+
+    [Test]
+    public Task JsonReader() => Snap(new Utf8JsonReader("""{"id":1,"tags":["a","b"],"price":12.50}"""u8));
+
+    [Test]
+    public Task PipeReaderLines() =>
+        Snap(PipeReader.Create(new ReadOnlySequence<byte>("first\r\nnoise\r\nlast"u8.ToArray())))
+            .Split()
+            .Exclude(l => l.SequenceEqual("noise"));
 }

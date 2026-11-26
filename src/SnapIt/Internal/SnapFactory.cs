@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Collections.Immutable;
 using System.ComponentModel;
+using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -28,6 +29,24 @@ public static class SnapFactory
 
     public static WholeSnap Create(ReadOnlySpan<byte> utf8, SnapshotTarget target) =>
         new(new Utf8FragmentDecoder().Decode(utf8, flush: true).Span, target);
+
+    public static WholeSnap Create(ReadOnlySequence<byte> utf8, SnapshotTarget target)
+    {
+        if (utf8.IsSingleSegment)
+        {
+            return Create(utf8.FirstSpan, target);
+        }
+
+        Utf8FragmentDecoder decoder = new();
+        StringBuilder sb = new();
+        foreach (ReadOnlyMemory<byte> segment in utf8)
+        {
+            sb.Append(decoder.Decode(segment.Span).Span);
+        }
+
+        sb.Append(decoder.Decode([], flush: true).Span);
+        return new(sb.ToString(), target);
+    }
 
     public static WholeSnap Create(IEnumerable<string> fragments, SnapshotTarget target)
     {
@@ -67,20 +86,30 @@ public static class SnapFactory
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
 
-        JsonWriterOptions options = new()
-        {
-            Indented = true,
-            // Readable snapshots: keep non-ASCII text as is, unless the context sets its own encoder
-            Encoder = typeInfo.Options.Encoder ?? JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        };
+        // Readable snapshots: keep non-ASCII text as is, unless the context sets its own encoder
+        JavaScriptEncoder encoder = typeInfo.Options.Encoder ?? JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
+        return new(WriteIndented(encoder, writer => JsonSerializer.Serialize(writer, value, typeInfo)), target);
+    }
 
+    /// <summary>
+    /// Reads one JSON value from a copy of the reader, as <see cref="JsonDocument.ParseValue"/> does,
+    /// and writes it indented (design.md §5.1). Invalid JSON throws <see cref="JsonException"/>.
+    /// </summary>
+    public static WholeSnap Create(Utf8JsonReader reader, SnapshotTarget target)
+    {
+        using JsonDocument document = JsonDocument.ParseValue(ref reader);
+        return new(WriteIndented(JavaScriptEncoder.UnsafeRelaxedJsonEscaping, document.RootElement.WriteTo), target);
+    }
+
+    private static string WriteIndented(JavaScriptEncoder encoder, Action<Utf8JsonWriter> write)
+    {
         using MemoryStream stream = new();
-        using (Utf8JsonWriter writer = new(stream, options))
+        using (Utf8JsonWriter writer = new(stream, new JsonWriterOptions { Indented = true, Encoder = encoder }))
         {
-            JsonSerializer.Serialize(writer, value, typeInfo);
+            write(writer);
         }
 
-        return new(Encoding.UTF8.GetString(stream.GetBuffer(), 0, (int)stream.Length), target);
+        return Encoding.UTF8.GetString(stream.GetBuffer(), 0, (int)stream.Length);
     }
 
     public static LineSnap CreateLines(IEnumerable<string> lines, SnapshotTarget target)
@@ -118,6 +147,13 @@ public static class SnapFactory
     {
         ArgumentNullException.ThrowIfNull(utf8);
         return Async((size, ct) => ReadText(new StreamReader(utf8, Encoding.UTF8, detectEncodingFromByteOrderMarks: true), size, ct), target);
+    }
+
+    /// <summary>Reads the pipe the same way as a stream (design.md §5.2) and completes it.</summary>
+    public static AsyncWholeSnap Create(PipeReader utf8, SnapshotTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(utf8);
+        return Create(utf8.AsStream(), target);
     }
 
     /// <summary>Reads the reader to the end and disposes it.</summary>

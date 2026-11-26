@@ -1,4 +1,7 @@
+using System.Buffers;
+using System.IO.Pipelines;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace SnapIt.AotSmoke;
@@ -55,6 +58,31 @@ public class SmokeTests
     public Task Json() => Snap(Sample, OrderContext.Default.Order);
 
     [Test]
+    public Task Utf8Sequence()
+    {
+        // "é" is two bytes; split them across segments to exercise the stateful decoder
+        byte[] bytes = Encoding.UTF8.GetBytes("sequence: café");
+        Segment first = new(bytes.AsMemory(0, 14), 0);
+        Segment last = new(bytes.AsMemory(14), 14);
+        first.SetNext(last);
+        return Snap(new ReadOnlySequence<byte>(first, 0, last, last.Memory.Length));
+    }
+
+    [Test]
+    public Task JsonReader() => Snap(new Utf8JsonReader("""{"id":1,"tags":["a","b"],"price":12.50}"""u8));
+
+    private sealed class Segment : ReadOnlySequenceSegment<byte>
+    {
+        public Segment(ReadOnlyMemory<byte> memory, long runningIndex)
+        {
+            Memory = memory;
+            RunningIndex = runningIndex;
+        }
+
+        public void SetNext(Segment next) => Next = next;
+    }
+
+    [Test]
     public Task IndexFilter() =>
         Snap("<head>noise</head><body>kept</body>")
             .From(s => s.IndexOf("<body>"))
@@ -101,6 +129,13 @@ public class SmokeTests
             .Exclude(l => l.StartsWith("noise"))
             .From(l => l.StartsWith("keep"))
             .To(l => l.SequenceEqual("keep 2"));
+
+    [Test]
+    public Task PipeReaderChunks() =>
+        Snap(PipeReader.Create(new ReadOnlySequence<byte>("""{"total":2,"items":[{"id":1}],"next":null}"""u8.ToArray())))
+            .Buffer(8)
+            .From("\"items\"")
+            .To("]");
 
     [Test]
     public async Task TextReaderSource(CancellationToken cancellationToken)

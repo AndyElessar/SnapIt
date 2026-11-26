@@ -34,6 +34,8 @@ public class InputTypesTests
                 [TUnit.Core.Test] public Task Object() => Snap(new Person("a"));
                 [TUnit.Core.Test] public Task Json() => Snap(new Person("a"), PersonContext.Default.Person);
                 [TUnit.Core.Test] public Task Lines() => SnapLines(["a", "b"]);
+                [TUnit.Core.Test] public Task Sequence() => Snap(new System.Buffers.ReadOnlySequence<byte>(new byte[] { 1 }));
+                [TUnit.Core.Test] public Task JsonReader() => Snap(new System.Text.Json.Utf8JsonReader("{}"u8));
             }
             """);
 
@@ -60,6 +62,7 @@ public class InputTypesTests
                 [TUnit.Core.Test] public Task AsyncBytes() => Snap(Bytes()).Split();
                 [TUnit.Core.Test] public Task Stream() => Snap(new MemoryStream());
                 [TUnit.Core.Test] public async Task Reader() => await Snap(new StringReader("x")).WithCancellation(default);
+                [TUnit.Core.Test] public Task Pipe() => Snap(new System.IO.Pipelines.Pipe().Reader).Buffer(8);
             }
             """);
 
@@ -67,6 +70,7 @@ public class InputTypesTests
         await Assert.That(result.GeneratedCodeWarnings).IsEmpty();
         await Assert.That(result.GeneratedSource!).Contains("Snap3(global::System.IO.Stream arg0)");
         await Assert.That(result.GeneratedSource!).Contains("Snap4(global::System.IO.TextReader arg0)");
+        await Assert.That(result.GeneratedSource!).Contains("Snap5(global::System.IO.Pipelines.PipeReader arg0)");
     }
 
     [Test]

@@ -49,8 +49,8 @@ return Snap(result);
 - `Snap` is a static method on `SnapIt.Snapshot`.
 - `build/SnapIt.targets` adds `<Using Include="SnapIt.Snapshot" Static="true" />` automatically. Set `SnapItImplicitUsings=false` to turn it off. This lives in a `.targets` file (not `.props`) because only then are properties set in the user's project file visible.
 - `Snap()` returns a **lazy builder**. Methods on the chain only record settings. The comparison runs when the builder is **implicitly converted to `Task`**, so test methods do not need `async`. Builders also expose `GetAwaiter()`, so `await Snap(...)` works in async test methods.
-  - Synchronous sources (`string`, spans): the builder is a ref struct, uses synchronous IO, and returns a completed `Task`.
-  - Asynchronous sources (`IAsyncEnumerable`, `Stream`, `TextReader`): the builder (`AsyncWholeSnap`, and `AsyncLineSnap` after `Split`) is a `readonly struct`, not a ref struct, and runs a real async flow. It wraps one reference to the recorded settings, so a builder step allocates only the new settings record. `default(AsyncWholeSnap)` has no settings and throws `InvalidOperationException` when used. It records `From`/`To`/`Split`/line filters/`With*`; the source is only read when the snapshot runs. `.WithCancellation(ct)` cancels reading. After reading, the same whole/line mode logic as for synchronous sources runs, so the results are identical.
+  - Synchronous sources (`string`, spans, `ReadOnlySequence<byte>`, `Utf8JsonReader`): the builder is a ref struct, uses synchronous IO, and returns a completed `Task`.
+  - Asynchronous sources (`IAsyncEnumerable`, `Stream`, `TextReader`, `PipeReader`): the builder (`AsyncWholeSnap`, and `AsyncLineSnap` after `Split`) is a `readonly struct`, not a ref struct, and runs a real async flow. It wraps one reference to the recorded settings, so a builder step allocates only the new settings record. `default(AsyncWholeSnap)` has no settings and throws `InvalidOperationException` when used. It records `From`/`To`/`Split`/line filters/`With*`; the source is only read when the snapshot runs. `.WithCancellation(ct)` cancels reading. After reading, the same whole/line mode logic as for synchronous sources runs, so the results are identical.
 - If a `Snap()` call is not intercepted, its body throws `InvalidOperationException` explaining that the generator is not enabled.
 
 ## 4. Source Generator
@@ -118,19 +118,46 @@ Diagnostic rules are tracked in `AnalyzerReleases.Shipped.md` / `AnalyzerRelease
 | --- | --- | --- |
 | `string`, `ReadOnlySpan<char>` | Whole | |
 | `ReadOnlySpan<byte>` | Whole | Decoded as UTF-8; a leading byte order mark is ignored |
+| `ReadOnlySequence<byte>` | Whole | Same as `ReadOnlySpan<byte>`. Segments go through the stateful UTF-8 decoder, so a character (or the byte order mark) may span two segments |
 | `IEnumerable<string>` / `IAsyncEnumerable<string>` | Whole | Each element is a **fragment**; fragments are concatenated |
 | `IEnumerable` / `IAsyncEnumerable` of `ReadOnlyMemory<char>` or `ReadOnlyMemory<byte>` | Whole | Same as above. UTF-8 fragments use a stateful decoder, so a character may span two fragments |
 | `SnapLines(IEnumerable<string>)` | Line | Each element is one line |
 | `Stream` | Whole | Read as UTF-8, asynchronously |
 | `TextReader` | Whole | Read asynchronously |
+| `PipeReader` | Whole | Read as UTF-8, asynchronously, the same way as `Stream` (§5.2) |
 | class / struct / record: `Snap(object? value)` | Whole | Uses `ToString()`; `null` becomes the text `null`. SNAP002 warns when the type does not override `ToString()` |
 | `Snap<T>(T value, JsonTypeInfo<T>)` | Whole | Serialized with `Utf8JsonWriter` using indented output; the indentation setting of the `JsonTypeInfo` is ignored. Non-ASCII text is kept as is (`UnsafeRelaxedJsonEscaping`) unless the context sets its own encoder |
+| `Utf8JsonReader` | Whole | One JSON value, rewritten as indented JSON (§5.1) |
 
 - `IEnumerable<ReadOnlySpan<...>>` is not supported. Iterators cannot yield ref structs (CS9267), so such sources are rarely practical. Use the `ReadOnlyMemory` versions instead.
 - The `ToString()` overload takes `object?`, not a generic `T`. A generic `Snap<T>(T)` would win overload resolution for every argument (identity conversion), so a `List<string>` would print its type name instead of using the `IEnumerable<string>` overload.
 - Synchronous sources are read into memory before comparing: whole mode needs the full content for index-based `From`/`To`. Asynchronous sources are streamed chunk by chunk, unless index-based `From`/`To` or `Split` need the full content (§6.3).
 - `Stream` and `TextReader` sources are owned by the snapshot: they are disposed after reading, so `Snap(File.OpenRead(path))` needs no `using`. A `Stream` is read as UTF-8 unless it starts with a byte order mark of another encoding.
 - Generators do not see each other's output: `MyContext.Default.Type` from the System.Text.Json source generator does not exist while SnapIt's generator runs, so `Snap(value, MyContext.Default.Type)` does not bind yet. The generator then picks the JSON overload by its shape and takes `T` from the first argument; in the final compilation the call binds to the same method.
+- `ReadOnlySequence<byte>` and `PipeReader` have their own overloads, so they no longer bind to `Snap(object?)` (which printed the type name). `System.IO.Pipelines` is part of the shared framework on `net10.0` and later, so SnapIt needs no extra package.
+
+### 5.1 `Utf8JsonReader`
+
+- Signature: `Snap(Utf8JsonReader reader)`, **by value**. The snapshot reads a copy, so the caller's reader does not move. To snapshot part of a document and then keep reading, the caller keeps its own reader.
+- Which value is read follows `JsonDocument.ParseValue(ref reader)`:
+  - `TokenType == None` (a new reader): the first value.
+  - On `StartObject` / `StartArray`: the whole object or array.
+  - On `PropertyName`: the value of that property.
+  - On a primitive value: only that value.
+  - Only **one** value is read. Content after it is neither read nor validated. Multiple top-level values (`AllowMultipleValues`, JSON Lines) are not supported.
+- Output format, the same as the `JsonTypeInfo` overload: indented with 2 spaces, `\n` line endings, `UnsafeRelaxedJsonEscaping`.
+  - Property order is kept, nothing is sorted. Duplicate keys are kept.
+  - Numbers keep their original text (`1.0` stays `1.0`).
+  - Strings are escaped again, so `"é"` in the input becomes `"é"`.
+  - There are no format options.
+- Invalid or incomplete JSON (for example a reader with `isFinalBlock: false` that ends inside a value) throws the original `JsonException` from the `Snap()` call, without wrapping. The error is in the input, not in the snapshot, and the original exception has the line and byte position.
+- `Utf8JsonReader` is a ref struct, so it cannot live across `await`. Create it and call `Snap` in the same synchronous part of the method.
+
+### 5.2 `PipeReader`
+
+- Read through `PipeReader.AsStream()`, so it shares the whole `Stream` path: byte order mark detection, chunked streaming, `Buffer(n)`, `Split()` and `WithCancellation`, with identical results.
+- The snapshot owns the reader, like a `Stream`: disposing the stream completes the `PipeReader` after reading, on failure, and when a `To` marker stops reading early.
+- Cost: one extra buffer copy compared with reading `ReadResult.Buffer` directly. Reading the pipe directly is a later optimization (§12).
 
 ## 6. Modes and Operations
 
@@ -177,7 +204,7 @@ Snap(x)         → whole mode  WholeSnap / AsyncWholeSnap : .Split() / index-ba
 
 - Purpose: large content without line structure, or cases that need strict memory control.
 - Only asynchronous sources have `Buffer(n)`. Synchronous content is already in memory, so chunks save nothing; index-based `From(s => s.IndexOf("x"))` finds string markers there.
-- `Buffer(n)`: `Stream` and `TextReader` are read into a buffer of n chars rented from `ArrayPool`, and compared one chunk at a time. `IAsyncEnumerable` sources use each fragment as one chunk. Text is always handled as chars; there is no byte-based `AsBytes()` (it would need a second, byte-based comparison path for little gain).
+- `Buffer(n)`: `Stream`, `PipeReader` and `TextReader` are read into a buffer of n chars rented from `ArrayPool`, and compared one chunk at a time. `IAsyncEnumerable` sources use each fragment as one chunk. Text is always handled as chars; there is no byte-based `AsBytes()` (it would need a second, byte-based comparison path for little gain).
 - `Buffer` after index-based `From`/`To` throws `InvalidOperationException` at once, because those need the whole content.
 - String-marker `From("start")` / `To("end")`:
   - The markers are kept (both ends inclusive), as in line mode. Only the first match counts.
@@ -381,3 +408,7 @@ Reads `*.received.txt` and `*.expected.txt` and shows the differences to users o
 - `snapit diff --json`: structured output for AI agents
 - Glob filtering in `snapit`
 - Nesting snapshot files under the test file in the IDE (`DependentUpon`)
+- JSON DOM inputs: `JsonDocument`, `JsonElement`, `JsonNode` (they interact with `Snap(object?)` overload resolution and SNAP002)
+- JSON output options: sorted keys, for APIs whose property order is not stable
+- A token dump of `Utf8JsonReader` (one token per line) under a separate name, for example `SnapTokens`
+- `PipeReader` read directly with `ReadAsync`/`AdvanceTo` instead of `AsStream()`, to avoid the extra copy

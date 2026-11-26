@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.IO.Pipelines;
+using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
 namespace SnapIt;
@@ -17,6 +20,12 @@ public static class Snapshot
 
     /// <summary>Creates a snapshot of UTF-8 text. A leading byte order mark is ignored.</summary>
     public static WholeSnap Snap(ReadOnlySpan<byte> utf8) => throw NotIntercepted();
+
+    /// <summary>
+    /// Creates a snapshot of UTF-8 text in one or more segments. A leading byte order mark is ignored,
+    /// and a character may span two segments.
+    /// </summary>
+    public static WholeSnap Snap(ReadOnlySequence<byte> utf8) => throw NotIntercepted();
 
     /// <summary>Creates a snapshot of text fragments, which are concatenated (for example streamed tokens).</summary>
     public static WholeSnap Snap(IEnumerable<string> fragments) => throw NotIntercepted();
@@ -39,6 +48,14 @@ public static class Snapshot
     /// </summary>
     public static WholeSnap Snap<T>(T value, JsonTypeInfo<T> typeInfo) => throw NotIntercepted();
 
+    /// <summary>
+    /// Creates a snapshot of one JSON value, rewritten as indented JSON. The value is read from a copy
+    /// of the reader, so the caller's reader does not move: a new reader gives its first value, a
+    /// reader on a property name gives that property's value. Invalid JSON throws
+    /// <see cref="JsonException"/>.
+    /// </summary>
+    public static WholeSnap Snap(Utf8JsonReader reader) => throw NotIntercepted();
+
     /// <summary>Creates a snapshot of asynchronously produced text fragments, which are concatenated.</summary>
     public static AsyncWholeSnap Snap(IAsyncEnumerable<string> fragments) => throw NotIntercepted();
 
@@ -53,6 +70,12 @@ public static class Snapshot
     /// disposed after reading.
     /// </summary>
     public static AsyncWholeSnap Snap(Stream utf8) => throw NotIntercepted();
+
+    /// <summary>
+    /// Creates a snapshot of a UTF-8 pipe, read asynchronously when the snapshot runs, the same way as a
+    /// <see cref="Stream"/>. The reader is completed after reading.
+    /// </summary>
+    public static AsyncWholeSnap Snap(PipeReader utf8) => throw NotIntercepted();
 
     /// <summary>
     /// Creates a snapshot of a text reader, read asynchronously when the snapshot runs. The reader is

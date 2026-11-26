@@ -5,7 +5,7 @@ namespace SnapIt;
 
 /// <summary>
 /// A snapshot of an asynchronous source (<see cref="IAsyncEnumerable{T}"/>, <see cref="Stream"/>,
-/// <see cref="TextReader"/>) in whole mode. Settings are recorded; the source is read and compared
+/// <see cref="System.IO.Pipelines.PipeReader"/>, <see cref="TextReader"/>) in whole mode. Settings are recorded; the source is read and compared
 /// when the snapshot is converted to <see cref="Task"/> (design.md §3). Each method returns a new
 /// builder.
 /// </summary>
