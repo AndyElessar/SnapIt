@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
+using System.Text;
 using SnapIt.Internal;
 
 namespace SnapIt;
@@ -87,8 +88,10 @@ public readonly ref struct LineSnap
 
         LinePipeline pipeline = new(_filters);
         LineSplitter splitter = new(_content, _separators);
-        using SnapshotSession session = SnapshotSession.Open(_target);
+        SnapshotSession.Prepare(_target);
 
+        // Kept lines are joined with \n (design.md §6.2), then compared in memory
+        StringBuilder kept = new();
         bool first = true;
         while (!pipeline.IsFinished && splitter.TryNext(out ReadOnlySpan<char> line))
         {
@@ -99,20 +102,20 @@ public readonly ref struct LineSnap
 
             if (!first)
             {
-                session.Write("\n");
+                kept.Append('\n');
             }
 
-            session.Write(line);
+            kept.Append(line);
             first = false;
         }
 
         if (pipeline.GetError() is { } error)
         {
-            // The received file would only hold part of the content, so it is not kept
-            session.Abort();
+            // A received file from an earlier run would no longer match this run, so it is removed
+            File.Delete(_target.ReceivedPath);
             throw new SnapshotFilterException($"{error} (snapshot '{_target.Name}')");
         }
 
-        session.Complete();
+        InMemoryComparison.Run(_target, kept.ToString());
     }
 }

@@ -290,13 +290,15 @@ Snap(x)         → whole mode  WholeSnap / AsyncWholeSnap : .Split() / index-ba
 
 ## 8. Comparison Flow
 
-1. Run the pipeline. **Compare against the expected file while writing the received file.** The input may be enumerable only once, so it cannot be produced again afterwards.
-   - The content is written to a unique temp file in the test output directory (`{AppContext.BaseDirectory}/snapit/{guid}.tmp`), so tests that run at the same time (TUnit runs tests in parallel by default, and a multi-targeted test project runs one process per target framework) never share an open file. A killed test process leaves nothing next to the source code, and `dotnet clean` removes leftovers. When the output and the snapshots are on different volumes, the move becomes a copy and delete, which still works.
+1. Run the pipeline and compare. There are two paths, with the same normalization, result, message and received file (`ComparisonPathsTests` checks this):
+   - **In memory** (synchronous sources, and asynchronous sources that `Split` or index-based `From`/`To` read whole): the content is already in memory. It and the expected file (read with `File.ReadAllText`) are normalized (§7.3; no copy when there is no `\r`), one final `\n` is dropped from each, and they are compared with `SequenceEqual`. The first difference comes from `CommonPrefixLength`. **A match creates no file at all**: measured at about 1.1 → 0.43 ms for 1 KB and 94 → 31 ms for 10 MB, because creating and deleting the temp file cost about 0.5 ms. Memory use is about 2–3 times the content (content, expected, normalized copies), which is fine because the content is already in memory.
+   - **Streamed** (asynchronous sources otherwise, §6.3): **compare against the expected file while writing the received file**, chunk by chunk, so memory stays bounded. The input may be enumerable only once, so it cannot be produced again afterwards.
+   - The received content is written to a unique temp file (the in-memory path writes it only on a mismatch) in the test output directory (`{AppContext.BaseDirectory}/snapit/{guid}.tmp`), so tests that run at the same time (TUnit runs tests in parallel by default, and a multi-targeted test project runs one process per target framework) never share an open file. A killed test process leaves nothing next to the source code, and `dotnet clean` removes leftovers. When the output and the snapshots are on different volumes, the move becomes a copy and delete, which still works.
 2. Result:
    - No expected file: move the temp file to the received file (replacing it; retried briefly when another run replaces it at the same moment) and throw `SnapshotMismatchException`.
    - Content differs: the same.
    - Content matches: delete the temp file and any received file left by an earlier run; the test passes.
-   - A filter error or an exception while reading deletes the temp file and any older received file.
+   - A line-mode filter error or an exception while reading deletes the temp file and any older received file. A whole-mode filter error fails before any file is touched.
 3. Accepting a snapshot: run `snapit accept` (§11), or rename the received file to expected by hand. An environment variable `SNAPIT_ACCEPT=1` for automatic acceptance can come later.
 
 ### Snapshots That Share a File

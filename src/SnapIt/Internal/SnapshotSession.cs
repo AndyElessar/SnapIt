@@ -3,12 +3,13 @@ using System.Text;
 namespace SnapIt.Internal;
 
 /// <summary>
-/// One snapshot comparison: content is written in chunks, saved to the received file, and compared
-/// with the expected file at the same time (design.md §8).
+/// One streamed snapshot comparison: content is written in chunks, saved to the received file, and
+/// compared with the expected file at the same time (design.md §8). Content that is already in memory
+/// uses <see cref="InMemoryComparison"/>; the static members are shared by both.
 /// </summary>
 internal sealed class SnapshotSession : IDisposable
 {
-    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+    public static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
     /// <summary>Under the test output directory (bin/...), so <c>dotnet clean</c> removes leftovers.</summary>
     private static readonly string TempDirectory = Path.Combine(AppContext.BaseDirectory, "snapit");
@@ -30,10 +31,7 @@ internal sealed class SnapshotSession : IDisposable
     {
         _target = target;
 
-        // A unique temp file per session in the build output: tests that run at the same time never
-        // share an open file, and a killed test process leaves nothing next to the source code
-        Directory.CreateDirectory(TempDirectory);
-        _tempPath = Path.Combine(TempDirectory, $"{Guid.NewGuid():N}.tmp");
+        _tempPath = NewTempPath();
         _received = new StreamWriter(_tempPath, append: false, Utf8NoBom);
 
         if (File.Exists(target.ExpectedPath))
@@ -45,6 +43,16 @@ internal sealed class SnapshotSession : IDisposable
 
     public static SnapshotSession Open(SnapshotTarget target)
     {
+        Prepare(target);
+        return new SnapshotSession(target);
+    }
+
+    /// <summary>
+    /// Checks the root directory, registers the name (design.md §8) and creates the snapshot
+    /// directory. Every comparison starts with this.
+    /// </summary>
+    public static void Prepare(SnapshotTarget target)
+    {
         if (!Directory.Exists(target.RootDirectory))
         {
             throw new SnapshotConfigurationException(
@@ -54,7 +62,16 @@ internal sealed class SnapshotSession : IDisposable
 
         SnapshotNameRegistry.Register(target);
         Directory.CreateDirectory(target.Directory);
-        return new SnapshotSession(target);
+    }
+
+    /// <summary>
+    /// A unique temp file in the build output: tests that run at the same time never share an open
+    /// file, and a killed test process leaves nothing next to the source code.
+    /// </summary>
+    public static string NewTempPath()
+    {
+        Directory.CreateDirectory(TempDirectory);
+        return Path.Combine(TempDirectory, $"{Guid.NewGuid():N}.tmp");
     }
 
     /// <summary>Writes one chunk of content.</summary>
@@ -112,8 +129,8 @@ internal sealed class SnapshotSession : IDisposable
             return;
         }
 
-        MoveToReceived();
-        throw new SnapshotMismatchException(BuildMessage(hasExpected), _target.ExpectedPath, _target.ReceivedPath);
+        MoveToReceived(_tempPath, _target);
+        throw Mismatch(_target, hasExpected, _line, _column);
     }
 
     /// <summary>Stops without a result: neither the content written so far nor an older received file is kept.</summary>
@@ -129,14 +146,14 @@ internal sealed class SnapshotSession : IDisposable
     /// Replaces the received file. On Windows, replacing a file that another run of the same snapshot
     /// is replacing at the same moment can fail for a short time, so it is retried.
     /// </summary>
-    private void MoveToReceived()
+    public static void MoveToReceived(string tempPath, SnapshotTarget target)
     {
         const int Attempts = 20;
         for (int attempt = 1; ; attempt++)
         {
             try
             {
-                File.Move(_tempPath, _target.ReceivedPath, overwrite: true);
+                File.Move(tempPath, target.ReceivedPath, overwrite: true);
                 return;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < Attempts)
@@ -145,7 +162,7 @@ internal sealed class SnapshotSession : IDisposable
             }
             catch
             {
-                File.Delete(_tempPath);
+                File.Delete(tempPath);
                 throw;
             }
         }
@@ -194,27 +211,28 @@ internal sealed class SnapshotSession : IDisposable
         }
     }
 
-    private string BuildMessage(bool hasExpected)
+    /// <summary>The failure for a missing expected file, or a mismatch at the given position.</summary>
+    public static SnapshotMismatchException Mismatch(SnapshotTarget target, bool hasExpected, long line, long column)
     {
         StringBuilder sb = new();
 
         sb.AppendLine(hasExpected
-            ? $"Snapshot mismatch: {_target.Name}"
-            : $"Snapshot expected file not found: {_target.Name}");
-        sb.AppendLine($"  expected: {_target.ExpectedPath}");
-        sb.AppendLine($"  received: {_target.ReceivedPath}");
+            ? $"Snapshot mismatch: {target.Name}"
+            : $"Snapshot expected file not found: {target.Name}");
+        sb.AppendLine($"  expected: {target.ExpectedPath}");
+        sb.AppendLine($"  received: {target.ReceivedPath}");
 
         if (hasExpected)
         {
-            sb.AppendLine($"  first difference at line {_line}, column {_column}");
+            sb.AppendLine($"  first difference at line {line}, column {column}");
         }
         else
         {
             sb.AppendLine("  rename the received file to expected to accept it.");
         }
 
-        sb.Append($"Run `snapit diff \"{_target.ReceivedPath}\"` to see the full diff.");
-        return sb.ToString();
+        sb.Append($"Run `snapit diff \"{target.ReceivedPath}\"` to see the full diff.");
+        return new SnapshotMismatchException(sb.ToString(), target.ExpectedPath, target.ReceivedPath);
     }
 
     /// <summary>Closes the files; an unfinished session (for example after an exception) leaves no temp file.</summary>

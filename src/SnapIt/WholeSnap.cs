@@ -92,9 +92,8 @@ public readonly ref struct WholeSnap
                 throw new SnapshotFilterException($"{snap._filterError} (snapshot '{snap._target.Name}')");
             }
 
-            using SnapshotSession session = SnapshotSession.Open(snap._target);
-            session.Write(snap._content);
-            session.Complete();
+            SnapshotSession.Prepare(snap._target);
+            InMemoryComparison.Run(snap._target, snap._content);
             return Task.CompletedTask;
         }
         catch (Exception ex)
