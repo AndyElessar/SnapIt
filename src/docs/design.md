@@ -157,7 +157,9 @@ Diagnostic rules are tracked in `AnalyzerReleases.Shipped.md` / `AnalyzerRelease
 
 - Read through `PipeReader.AsStream()`, so it shares the whole `Stream` path: byte order mark detection, chunked streaming, `Buffer(n)`, `Split()` and `WithCancellation`, with identical results.
 - The snapshot owns the reader, like a `Stream`: disposing the stream completes the `PipeReader` after reading, on failure, and when a `To` marker stops reading early.
-- Cost: one extra buffer copy compared with reading `ReadResult.Buffer` directly. Reading the pipe directly is a later optimization (§12).
+- Cost: one extra byte copy into `StreamReader`'s buffer, plus one `PipeReader.ReadAsync`/`AdvanceTo` round trip per 1 KB buffer fill, compared with decoding `ReadResult.Buffer` directly. Reading the pipe directly was evaluated and rejected:
+  - The copy runs at memory bandwidth (about 0.5–1 ms for 10 MB), and the round trips add about 1 ms for 10 MB. Together this is 1–2% of the about 90 ms that the stream path spends on 10 MB, which is dominated by writing and comparing char by char. For a typical 1 KB snapshot it is tens of nanoseconds out of about 1 ms of file system work.
+  - A direct reader would need its own read loop, cancellation, completion, and decoding across segments, for no noticeable gain.
 
 ## 6. Modes and Operations
 
@@ -411,4 +413,3 @@ Reads `*.received.txt` and `*.expected.txt` and shows the differences to users o
 - JSON DOM inputs: `JsonDocument`, `JsonElement`, `JsonNode` (they interact with `Snap(object?)` overload resolution and SNAP002)
 - JSON output options: sorted keys, for APIs whose property order is not stable
 - A token dump of `Utf8JsonReader` (one token per line) under a separate name, for example `SnapTokens`
-- `PipeReader` read directly with `ReadAsync`/`AdvanceTo` instead of `AsStream()`, to avoid the extra copy
