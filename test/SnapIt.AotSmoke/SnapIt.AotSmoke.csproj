@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    NativeAOT smoke test (design.md §1), written with TUnit (source-generated, AOT compatible).
+    Run: dotnet publish test/SnapIt.AotSmoke -r win-x64, then run the produced exe.
+    TreatWarningsAsErrors also turns trimming/AOT warnings into errors during publish (IlcTreatWarningsAsErrors).
+  -->
+  <PropertyGroup>
+    <TargetFramework>$(SnapItTestTargetFramework)</TargetFramework>
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+    <OutputType>Exe</OutputType>
+    <PublishAot>true</PublishAot>
+    <!-- Report each trimming/AOT warning instead of one summary warning per assembly -->
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <!-- Same setup as a NuGet consumer (see SnapIt.TUnit.IntegrationTests) -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SnapIt\SnapIt.csproj" />
+    <ProjectReference Include="..\..\src\SnapIt.Generator\SnapIt.Generator.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+    <PackageReference Include="TUnit" />
+  </ItemGroup>
+
+  <Import Project="..\..\src\SnapIt\build\SnapIt.targets" />
+
+</Project>

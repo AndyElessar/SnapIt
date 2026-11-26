@@ -99,6 +99,118 @@ public class SnapGeneratorTests
         await Assert.That(result.GeneratedSource).IsNull();
     }
 
+    // Stand-in for NUnit: [Test] and [TestCase] share no base class, only the test builder interfaces
+    private const string NUnitApi = """
+        namespace NUnit.Framework.Interfaces
+        {
+            public interface ISimpleTestBuilder { }
+            public interface ITestBuilder { }
+        }
+        namespace NUnit.Framework
+        {
+            public class TestAttribute : System.Attribute, NUnit.Framework.Interfaces.ISimpleTestBuilder { }
+            public class TestCaseAttribute(params object?[] args) : System.Attribute, NUnit.Framework.Interfaces.ITestBuilder { }
+            public class TestContext
+            {
+                public static TestContext CurrentContext => null!;
+                public TestAdapter Test => null!;
+                public class TestAdapter
+                {
+                    public object?[] Arguments => [];
+                }
+            }
+        }
+        """;
+
+    [Test]
+    public async Task ParameterizedTest_ReadsArgumentsFromNUnit()
+    {
+        var result = GeneratorHarness.Run(NUnitApi + """
+
+            public class MyTest
+            {
+                [NUnit.Framework.TestCase("a")]
+                public Task Method(string p1) => Snap(p1);
+            }
+            """);
+
+        await Assert.That(result.GeneratorDiagnostics).IsEmpty();
+        await Assert.That(result.CompilationErrors).IsEmpty();
+        await Assert.That(result.GeneratedSource!).Contains(
+            "global::NUnit.Framework.TestContext.CurrentContext?.Test?.Arguments");
+    }
+
+    // Stand-in for xUnit v3: the argument values are on IXunitTest, so TestContext.Current.Test is cast
+    private const string XunitV3Api = """
+        namespace Xunit.v3
+        {
+            public interface IFactAttribute { }
+            public interface IXunitTest : Xunit.Sdk.ITest
+            {
+                object?[] TestMethodArguments { get; }
+            }
+        }
+        namespace Xunit.Sdk
+        {
+            public interface ITest { }
+        }
+        namespace Xunit
+        {
+            public class FactAttribute : System.Attribute, Xunit.v3.IFactAttribute { }
+            public class TheoryAttribute : FactAttribute { }
+            public interface ITestContext
+            {
+                Xunit.Sdk.ITest? Test { get; }
+            }
+            public class TestContext
+            {
+                public static ITestContext Current => null!;
+            }
+        }
+        """;
+
+    [Test]
+    public async Task ParameterizedTest_ReadsArgumentsFromXunitV3()
+    {
+        var result = GeneratorHarness.Run(XunitV3Api + """
+
+            public class MyTest
+            {
+                [Xunit.Theory]
+                public Task Method(string p1) => Snap(p1);
+            }
+            """);
+
+        await Assert.That(result.GeneratorDiagnostics).IsEmpty();
+        await Assert.That(result.CompilationErrors).IsEmpty();
+        await Assert.That(result.GeneratedSource!).Contains(
+            "(global::Xunit.TestContext.Current?.Test as global::Xunit.v3.IXunitTest)?.TestMethodArguments");
+    }
+
+    [Test]
+    public async Task ParameterizedTest_WithXunitV2_ReportsSnap004()
+    {
+        // xUnit v2: FactAttribute exists, but there is no TestContext
+        var result = GeneratorHarness.Run("""
+            namespace Xunit
+            {
+                public class FactAttribute : System.Attribute { }
+                public class TheoryAttribute : FactAttribute { }
+            }
+
+            public class MyTest
+            {
+                [Xunit.Theory]
+                public Task Method(string p1) => Snap(p1);
+            }
+            """);
+
+        var diagnostic = result.GeneratorDiagnostics.Single();
+        await Assert.That(diagnostic.Id).IsEqualTo("SNAP004");
+        await Assert.That(diagnostic.GetMessage()).Contains("(TestContext.Current.Test as IXunitTest).TestMethodArguments");
+        await Assert.That(diagnostic.GetMessage()).Contains("xUnit v3 is required");
+    }
+
     [Test]
     public async Task ParameterlessTest_DoesNotNeedArgumentsApi()
     {

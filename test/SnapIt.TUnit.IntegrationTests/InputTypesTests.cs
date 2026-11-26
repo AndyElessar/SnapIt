@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace SnapIt.IntegrationTests;
+namespace SnapIt.TUnit.IntegrationTests;
 
 public record Order(int Id, string Customer, decimal Total);
 

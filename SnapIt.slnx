@@ -6,7 +6,10 @@
   <Folder Name="/test/">
     <Project Path="test/SnapIt.Tests/SnapIt.Tests.csproj" />
     <Project Path="test/SnapIt.Generator.Tests/SnapIt.Generator.Tests.csproj" />
-    <Project Path="test/SnapIt.IntegrationTests/SnapIt.IntegrationTests.csproj" />
+    <Project Path="test/SnapIt.TUnit.IntegrationTests/SnapIt.TUnit.IntegrationTests.csproj" />
     <Project Path="test/SnapIt.MSTest.IntegrationTests/SnapIt.MSTest.IntegrationTests.csproj" />
+    <Project Path="test/SnapIt.NUnit.IntegrationTests/SnapIt.NUnit.IntegrationTests.csproj" />
+    <Project Path="test/SnapIt.XUnit.IntegrationTests/SnapIt.XUnit.IntegrationTests.csproj" />
+    <Project Path="test/SnapIt.AotSmoke/SnapIt.AotSmoke.csproj" />
   </Folder>
 </Solution>

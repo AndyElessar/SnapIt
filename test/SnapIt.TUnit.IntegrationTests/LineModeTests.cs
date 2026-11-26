@@ -1,4 +1,4 @@
-namespace SnapIt.IntegrationTests;
+namespace SnapIt.TUnit.IntegrationTests;
 
 public class LineModeTests
 {

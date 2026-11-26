@@ -9,5 +9,10 @@
     <PackageVersion Include="PolySharp" Version="1.17.1" />
     <PackageVersion Include="TUnit" Version="1.87.12" />
     <!-- MSTest: version of MSTest.Sdk is in global.json (msbuild-sdks) -->
+    <!-- NUnit on MTP: NUnit3TestAdapter with EnableNUnitRunner -->
+    <PackageVersion Include="NUnit" Version="5.0.0" />
+    <PackageVersion Include="NUnit3TestAdapter" Version="6.3.1" />
+    <!-- xUnit v3 on MTP v2 -->
+    <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.3" />
   </ItemGroup>
 </Project>

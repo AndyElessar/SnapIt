@@ -5,7 +5,7 @@
     <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
   </PropertyGroup>
 
-  <!-- Simulates a NuGet consumer that uses MSTest (see SnapIt.IntegrationTests for TUnit) -->
+  <!-- Simulates a NuGet consumer that uses MSTest (see SnapIt.TUnit.IntegrationTests for TUnit) -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\SnapIt\SnapIt.csproj" />
     <ProjectReference Include="..\..\src\SnapIt.Generator\SnapIt.Generator.csproj"

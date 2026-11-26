@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>$(SnapItTestTargetFramework)</TargetFramework>
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <!-- Simulates a NuGet consumer that uses xUnit v3 on MTP (see SnapIt.TUnit.IntegrationTests for TUnit) -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SnapIt\SnapIt.csproj" />
+    <ProjectReference Include="..\..\src\SnapIt.Generator\SnapIt.Generator.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+    <PackageReference Include="xunit.v3.mtp-v2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <Import Project="..\..\src\SnapIt\build\SnapIt.targets" />
+
+</Project>

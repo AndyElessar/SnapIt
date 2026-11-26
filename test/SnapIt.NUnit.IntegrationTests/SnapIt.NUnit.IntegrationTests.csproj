@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>$(SnapItTestTargetFramework)</TargetFramework>
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <!-- Run NUnit on Microsoft.Testing.Platform -->
+    <EnableNUnitRunner>true</EnableNUnitRunner>
+  </PropertyGroup>
+
+  <!-- Simulates a NuGet consumer that uses NUnit (see SnapIt.TUnit.IntegrationTests for TUnit) -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SnapIt\SnapIt.csproj" />
+    <ProjectReference Include="..\..\src\SnapIt.Generator\SnapIt.Generator.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit3TestAdapter" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="NUnit.Framework" />
+  </ItemGroup>
+
+  <Import Project="..\..\src\SnapIt\build\SnapIt.targets" />
+
+</Project>

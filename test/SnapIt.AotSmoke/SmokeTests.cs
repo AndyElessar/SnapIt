@@ -1,0 +1,130 @@
+using System.Text;
+using System.Text.Json.Serialization;
+
+namespace SnapIt.AotSmoke;
+
+public record Order(int Id, string Customer, decimal Total);
+
+[JsonSerializable(typeof(Order))]
+public partial class OrderContext : JsonSerializerContext;
+
+/// <summary>The main inputs and modes, run under NativeAOT (see the project file for how to publish).</summary>
+public class SmokeTests
+{
+    private const string Code = """
+        using System;
+
+        #region R1
+        public class Generated
+        {
+            public string Stamp = "2026-11-26T10:00:00";
+            public int Value = 42;
+        }
+        #endregion
+        """;
+
+    private static readonly Order Sample = new(1, "Ann", 12.5m);
+
+    // Synchronous inputs, whole mode
+
+    [Test]
+    public Task PlainString() => Snap("plain string");
+
+    [Test]
+    public Task CharSpan() => Snap("char span".AsSpan());
+
+    [Test]
+    public Task Utf8Span() => Snap("utf-8 bytes: café"u8);
+
+    [Test]
+    public Task Fragments() => Snap(new List<string> { "joined ", "from ", "fragments" });
+
+    [Test]
+    public Task Utf8Fragments()
+    {
+        // "é" is two bytes; split them across fragments to exercise the stateful decoder
+        byte[] bytes = Encoding.UTF8.GetBytes("café");
+        List<ReadOnlyMemory<byte>> fragments = [bytes.AsMemory(0, 4), bytes.AsMemory(4)];
+        return Snap(fragments);
+    }
+
+    [Test]
+    public Task RecordToString() => Snap(Sample);
+
+    [Test]
+    public Task Json() => Snap(Sample, OrderContext.Default.Order);
+
+    [Test]
+    public Task IndexFilter() =>
+        Snap("<head>noise</head><body>kept</body>")
+            .From(s => s.IndexOf("<body>"))
+            .To(s => s.IndexOf("</body>") + "</body>".Length);
+
+    // Argument values are read from TUnit at run time
+
+    [Test]
+    [Arguments("a", 1)]
+    [Arguments("b", 2.5)]
+    public Task Parameterized(string text, double number) => Snap($"{text} {number}");
+
+    // Line mode
+
+    [Test]
+    public Task LineFilters() =>
+        Snap(Code)
+            .Split()
+            .Exclude(l => l.Contains("Stamp", StringComparison.Ordinal))
+            .From(l => l.Contains("#region R1", StringComparison.Ordinal))
+            .To(l => l.Contains("#endregion", StringComparison.Ordinal));
+
+    [Test]
+    public Task Lines() => SnapLines(["first", "second", "third"]).Exclude(l => l.SequenceEqual("second"));
+
+    // Asynchronous inputs
+
+    private static async IAsyncEnumerable<string> StreamTokens()
+    {
+        foreach (string token in new[] { "async ", "tokens ", "arrive" })
+        {
+            await Task.Yield();
+            yield return token;
+        }
+    }
+
+    [Test]
+    public Task AsyncFragments() => Snap(StreamTokens());
+
+    [Test]
+    public Task StreamLines() =>
+        Snap(new MemoryStream(Encoding.UTF8.GetBytes("header\r\nkeep 1\r\nnoise\r\nkeep 2\r\nfooter")))
+            .Split()
+            .Exclude(l => l.StartsWith("noise"))
+            .From(l => l.StartsWith("keep"))
+            .To(l => l.SequenceEqual("keep 2"));
+
+    [Test]
+    public async Task TextReaderSource(CancellationToken cancellationToken)
+    {
+        using StringReader reader = new("from a text reader");
+
+        await Snap(reader).WithCancellation(cancellationToken);
+    }
+
+    // Chunk mode
+
+    [Test]
+    public Task ChunkMarkers() =>
+        Snap(new MemoryStream(Encoding.UTF8.GetBytes("""{"total":2,"items":[{"id":1},{"id":2}],"next":null}""")))
+            .Buffer(8)
+            .From("\"items\"")
+            .To("]");
+
+    // Failure path: the exception must surface as a faulted Task
+
+    [Test]
+    public async Task MissingMarkerFails()
+    {
+        await Assert.ThrowsAsync<SnapshotFilterException>(
+            async () => await Snap("no marker here").Split().From(l => l.StartsWith("missing")));
+    }
+}

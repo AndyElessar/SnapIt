@@ -1,4 +1,4 @@
-namespace SnapIt.IntegrationTests;
+namespace SnapIt.TUnit.IntegrationTests;
 
 [SnapItOptions(Directory = "Snapshots")]
 public class DirectoryOptionTests

@@ -1,6 +1,6 @@
 # SnapIt Design
 
-SnapIt is a C# snapshot testing library. It runs on Microsoft.Testing.Platform (MTP), supports MSTest and TUnit, and is compatible with NativeAOT.
+SnapIt is a C# snapshot testing library. It runs on Microsoft.Testing.Platform (MTP), supports MSTest, TUnit, NUnit and xUnit v3, and is compatible with NativeAOT.
 
 ## 1. Platform and Scope
 
@@ -9,7 +9,7 @@ SnapIt is a C# snapshot testing library. It runs on Microsoft.Testing.Platform (
 | Library target frameworks | `net10.0;net11.0` |
 | Test project target framework | `net10.0` only, so test runs never write the same snapshot file concurrently |
 | .NET SDK | 11.0.100 (pinned in `global.json`) |
-| Test frameworks | MSTest ≥ 4.2 and TUnit (stable), both running on MTP |
+| Test frameworks | MSTest ≥ 4.2, TUnit (stable), NUnit (with NUnit3TestAdapter's MTP runner, `EnableNUnitRunner=true`) and xUnit v3 (`xunit.v3.mtp-v2`), all running on MTP. VSTest-based setups are not supported |
 | MTP extension | Not in the MVP (options such as `--snapit-accept` can come later) |
 | NativeAOT | The core uses no reflection and sets `IsAotCompatible=true` |
 
@@ -22,9 +22,12 @@ src/SnapIt.Generator/         Source generator (netstandard2.0), packed into the
 src/SnapIt.Tool/              CLI tool `snapit` (dotnet tool, NativeAOT), see §11
 test/SnapIt.Tests/            Core unit tests (TUnit)
 test/SnapIt.Generator.Tests/  Generator tests (TUnit; generated output is snapshot-tested with SnapIt itself)
-test/SnapIt.IntegrationTests/ End-to-end tests that consume SnapIt the way a NuGet user does
+test/SnapIt.TUnit.IntegrationTests/   End-to-end tests that consume SnapIt the way a NuGet user does, with TUnit
+test/SnapIt.MSTest.IntegrationTests/  Same, with MSTest
+test/SnapIt.NUnit.IntegrationTests/   Same, with NUnit
+test/SnapIt.XUnit.IntegrationTests/   Same, with xUnit v3
 test/SnapIt.Tool.Tests/       CLI tool tests (TUnit)
-test/SnapIt.AotSmoke/         PublishAot=true smoke test
+test/SnapIt.AotSmoke/         NativeAOT smoke test (TUnit, PublishAot=true; publish with -r <RID> and run the exe)
 ```
 
 - Users install **one package**, `SnapIt`. There are no per-framework adapter packages.
@@ -32,8 +35,10 @@ test/SnapIt.AotSmoke/         PublishAot=true smoke test
 - Parameterized tests need the argument values of the current test at run time. Generated code reads them **directly from the test framework's API** (see §4):
   - TUnit: `TestContext.Current.Metadata.TestDetails.TestMethodArguments`. TUnit does not include an injected `CancellationToken` in this array.
   - MSTest: `TestContext.Current.TestData`. `TestContext.Current` is marked `[Experimental]` (diagnostic `MSTESTEXP`, verified with MSTest 4.5.3); generated code reads the ID from the attribute and suppresses it. `[DataTestMethod]`, obsolete in MSTest 4, is recognized because it derives from `[TestMethod]`.
+  - NUnit: `TestContext.CurrentContext.Test.Arguments`.
+  - xUnit v3: `TestContext.Current.Test` is typed as `ITest`; the values are on `IXunitTest.TestMethodArguments`, so generated code casts with `as`.
 - Failing a test: the core throws an exception. Both frameworks treat it as a test failure.
-- `SnapIt.IntegrationTests` references the generator as an analyzer and imports `build/SnapIt.targets`, so it exercises the same path as a package consumer.
+- The `SnapIt.*.IntegrationTests` projects (one per framework) reference the generator as an analyzer and import `build/SnapIt.targets`, so they exercise the same path as a package consumer.
 
 ## 3. Entry Point
 
@@ -68,6 +73,12 @@ Each supported framework is described in the generator by its test attribute and
 | --- | --- | --- |
 | TUnit | `TUnit.Core.TestAttribute` | `TestContext.Current.Metadata.TestDetails.TestMethodArguments` |
 | MSTest | `Microsoft.VisualStudio.TestTools.UnitTesting.TestMethodAttribute` | `TestContext.Current.TestData` |
+| NUnit | `NUnit.Framework.Interfaces.ISimpleTestBuilder` or `ITestBuilder` | `TestContext.CurrentContext.Test.Arguments` |
+| xUnit v3 | `Xunit.v3.IFactAttribute` (also `Xunit.FactAttribute`, see below) | `(TestContext.Current.Test as IXunitTest).TestMethodArguments` |
+
+- A test attribute matches when the attribute class, a base class, or one of its interfaces has the listed name. NUnit's `[Test]`, `[TestCase]`, `[TestCaseSource]`, `[Theory]` and `[Combinatorial]` share no base class, only the test builder interfaces.
+- A path step may cast (`"Test as Xunit.v3.IXunitTest"` in `TestFramework.cs`); generated code uses `as`, so a different runtime type gives `null` values instead of an exception.
+- `Xunit.FactAttribute` also exists in xUnit v2, which has no `TestContext`. Matching it makes a parameterized xUnit v2 test report SNAP004 ("xUnit v3 is required") instead of a confusing SNAP001.
 
 - A project that uses a framework's test attribute always references that framework, so generated code can call its API directly. No runtime registration is needed, which keeps it AOT-friendly.
 - For parameterized tests, the generator checks that every property on the path exists in the referenced framework version (the first one static). If not, it reports SNAP004 with the required version instead of generating code that would not compile.
@@ -79,7 +90,7 @@ The generator references `Microsoft.CodeAnalysis.CSharp` 4.14, so consumers need
 
 ### Recognizing Test Methods
 
-- A method is a test method when it has an attribute that is, or derives from, `TUnit.Core.TestAttribute` or `Microsoft.VisualStudio.TestTools.UnitTesting.TestMethodAttribute` (which covers `[DataTestMethod]`).
+- A method is a test method when it has an attribute that matches one of the test attributes in the table above (which covers `[DataTestMethod]`, `[TestCase]`, `[Theory]`, and custom attributes derived from them).
 - A `Snap` call inside a lambda or local function belongs to the enclosing test method.
 
 ### Diagnostics
@@ -89,7 +100,7 @@ The generator references `Microsoft.CodeAnalysis.CSharp` 4.14, so consumers need
 | SNAP001 | Error | `Snap` is called outside a test method and the chain has no `WithFileName`. With `WithFileName` (for example in a shared helper) the call is intercepted normally, using the enclosing class and member name as the default base name |
 | SNAP002 | Warning | The snapshot value is a class/struct that does not override `ToString()`, and no `JsonTypeInfo` is given. Records, enums, tuples, anonymous types and BCL types override it. No warning when the static type is `object`, an interface, or a type parameter, because the runtime type is unknown |
 | SNAP003 | Error | One test method (including its lambdas and local functions) contains more than one `Snap` call without `WithFileName` or `WithParameterName`. Reported on every such call after the first |
-| SNAP004 | Error | A parameterized test calls `Snap`, but the referenced test framework version does not have the API for reading argument values (for example MSTest before 4.2) |
+| SNAP004 | Error | A parameterized test calls `Snap`, but the referenced test framework version does not have the API for reading argument values (for example MSTest before 4.2, or xUnit v2) |
 | SNAP005 | Error | User code uses a type from the `SnapIt.Internal` namespace (reported by an analyzer; generated code is not checked) |
 | SNAP006 | Error | A call to SnapIt's `Snap`/`SnapLines` cannot be resolved while the generator runs, so it would not be intercepted and would fail at run time. Typical cause: an argument type that another source generator adds. Fix: cast the argument, for example `Snap((object)value)`. The JSON overload is resolved by its shape instead (§5) |
 | SNAP007 | Error | Two intercepted calls would use the same snapshot file: same snapshot directory and same compile-time name, ignoring case. Covers classes with the same name in different namespaces, overloads with the same parameter names, and equal constant `WithFileName`/`WithParameterName` values (after making them shell-safe). Unnamed calls in one method are left to SNAP003. Not checked when a non-constant `WithFileName`/`WithParameterName` decides the name |

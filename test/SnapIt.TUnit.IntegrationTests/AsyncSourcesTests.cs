@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace SnapIt.IntegrationTests;
+namespace SnapIt.TUnit.IntegrationTests;
 
 /// <summary>Asynchronous sources, end to end through the generator.</summary>
 public class AsyncSourcesTests
