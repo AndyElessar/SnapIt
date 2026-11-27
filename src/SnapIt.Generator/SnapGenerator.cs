@@ -37,8 +37,8 @@ public sealed class SnapGenerator : IIncrementalGenerator
         // Per-call diagnostics
         context.RegisterSourceOutput(calls.Where(static c => !c.IsGenerated), static (spc, call) =>
         {
-            Diagnostic diagnostic = call.MissingFileName
-                ? Diagnostic.Create(Diagnostics.MissingFileName, LocationOf(call))
+            Diagnostic diagnostic = call.MissingName
+                ? Diagnostic.Create(Diagnostics.MissingName, LocationOf(call))
                 : Diagnostic.Create(Diagnostics.UnsupportedFramework, LocationOf(call), call.UnsupportedFramework, call.UnsupportedRequirement);
             spc.ReportDiagnostic(diagnostic);
         });
@@ -62,6 +62,11 @@ public sealed class SnapGenerator : IIncrementalGenerator
             spc.ReportDiagnostic(Diagnostic.Create(Diagnostics.JoinedCollection, LocationOf(call), call.JoinedCollectionType));
         });
 
+        context.RegisterSourceOutput(calls.Where(static c => c.IsGenerated && c.HasConstantCaseName), static (spc, call) =>
+        {
+            spc.ReportDiagnostic(Diagnostic.Create(Diagnostics.ConstantCaseName, LocationOf(call), call.MethodName));
+        });
+
         context.RegisterSourceOutput(calls.Where(static c => c.IsDiscarded), static (spc, call) =>
         {
             spc.ReportDiagnostic(Diagnostic.Create(Diagnostics.DiscardedResult, LocationOf(call)));
@@ -83,7 +88,7 @@ public sealed class SnapGenerator : IIncrementalGenerator
 
         // SNAP003 needs all calls of a method together
         IncrementalValueProvider<ImmutableArray<SnapCall>> unnamedTestCalls = calls
-            .Where(static c => c.IsTestMethod && !c.HasFileName && !c.HasParameterName)
+            .Where(static c => c.IsUnnamedTestCall)
             .Collect();
 
         context.RegisterSourceOutput(unnamedTestCalls, static (spc, calls) =>

@@ -26,7 +26,8 @@ internal static class SnapshotNameRegistry
             throw new SnapshotConfigurationException(
                 $"Two snapshots use the same file '{target.Name}': '{existing}' and '{raw}'.{Environment.NewLine}" +
                 "File names replace characters other than letters, digits and . _ - + = with '_', cut values at 50 characters, " +
-                "and ignore case. Use WithParameterName(...) or WithFileName(...) to give each snapshot its own name.");
+                "and ignore case. Use WithCaseName(...) or WithName(...) to give each snapshot its own name; " +
+                "in a parameterized test, build the case name from the parameters.");
         }
     }
 }

@@ -1,12 +1,15 @@
-using System.Collections.Immutable;
-
 namespace SnapIt.Internal;
 
-/// <summary>One string-marker step of chunk mode (design.md §6.3).</summary>
-internal sealed record ChunkMarker(bool IsFrom, string Marker);
+/// <summary>One string-marker <c>From</c>/<c>To</c> step (design.md §6.1).</summary>
+internal sealed record MarkerFilter(bool IsFrom, string Marker)
+{
+    /// <summary>The error for a marker that was never found; the same for every path.</summary>
+    public static string NotFound(bool isFrom, string marker) =>
+        $"{(isFrom ? "From" : "To")}: the marker \"{marker}\" was not found";
+}
 
 /// <summary>
-/// Runs string-marker <c>From</c>/<c>To</c> over a stream of chunks and writes what is kept to the
+/// Streams string-marker <c>From</c>/<c>To</c> over chunks and writes what is kept to the
 /// session. Each marker is a stage that sees the output of the stages before it. Markers are kept in
 /// the output (both ends inclusive). A marker can span chunks: each stage remembers the last
 /// (marker length − 1) chars it has seen.
@@ -16,7 +19,7 @@ internal sealed class ChunkPipeline
     private readonly MarkerStage[] _stages;
     private readonly SnapshotSession _session;
 
-    public ChunkPipeline(ImmutableArray<ChunkMarker> markers, SnapshotSession session)
+    public ChunkPipeline(IEnumerable<MarkerFilter> markers, SnapshotSession session)
     {
         _stages = [.. markers.Select(m => new MarkerStage(m))];
         _session = session;
@@ -31,9 +34,7 @@ internal sealed class ChunkPipeline
     public string? GetError()
     {
         MarkerStage? missing = _stages.FirstOrDefault(s => !s.Found);
-        return missing is null
-            ? null
-            : $"{(missing.Step.IsFrom ? "From" : "To")}: the marker \"{missing.Step.Marker}\" was not found";
+        return missing is null ? null : MarkerFilter.NotFound(missing.Step.IsFrom, missing.Step.Marker);
     }
 
     private void Write(int index, ReadOnlySpan<char> chunk)
@@ -110,13 +111,13 @@ internal sealed class ChunkPipeline
     }
 
     /// <summary>The state of one marker stage.</summary>
-    private sealed class MarkerStage(ChunkMarker step)
+    private sealed class MarkerStage(MarkerFilter step)
     {
         private readonly char[] _tail = new char[step.Marker.Length - 1];
         private readonly char[] _boundary = new char[2 * (step.Marker.Length - 1)];   // Tail + start of the chunk
         private int _tailLength;
 
-        public ChunkMarker Step { get; } = step;
+        public MarkerFilter Step { get; } = step;
 
         public bool Found { get; set; }
 

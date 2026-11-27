@@ -113,11 +113,11 @@ public class AsyncSourcesTests
     }
 
     [Test]
-    public async Task PipeReader_ChunkMode_StopsAtToMarker_AndIsCompleted()
+    public async Task PipeReader_StreamedMarker_StopsAtToMarker_AndIsCompleted()
     {
         TrackingPipeReader reader = new("a b c"u8.ToArray());
 
-        string received = await Received(() => SnapFactory.Create(reader, Target).Buffer(2).To("b"));
+        string received = await Received(() => SnapFactory.Create(reader, Target).To("b"));
 
         await Assert.That(received).IsEqualTo("a b");
         await Assert.That(reader.IsCompleted).IsTrue();
@@ -151,7 +151,7 @@ public class AsyncSourcesTests
     {
         TrackingReader reader = new("x");
 
-        AsyncWholeSnap snap = SnapFactory.Create(reader, Target).WithFileName("Lazy");
+        AsyncWholeSnap snap = SnapFactory.Create(reader, Target).WithName("Lazy");
 
         await Assert.That(reader.WasRead).IsFalse();
         await Assert.ThrowsAsync<SnapshotMismatchException>(async () => await snap);
@@ -162,8 +162,8 @@ public class AsyncSourcesTests
     public async Task WholeModeFilters_AreApplied()
     {
         string received = await Received(() => SnapFactory.Create(new StringReader("head [start] body [end] tail"), Target)
-            .From(s => s.IndexOf("[start]"))
-            .To(s => s.IndexOf("[end]")));
+            .FromIndex(s => s.IndexOf("[start]"))
+            .ToIndex(s => s.IndexOf("[end]")));
 
         await Assert.That(received).IsEqualTo("[start] body ");
     }
@@ -190,7 +190,7 @@ public class AsyncSourcesTests
     public async Task NamingOptions_Apply()
     {
         await Assert.ThrowsAsync<SnapshotMismatchException>(() =>
-            SnapFactory.Create(new StringReader("x"), Target).Split().WithParameterName("Case1").WithFileName("Custom"));
+            SnapFactory.Create(new StringReader("x"), Target).Split().WithCaseName("Case1").WithName("Custom"));
 
         await Assert.That(File.Exists(Path.Combine(_dir, "Custom@Case1.received.txt"))).IsTrue();
     }
@@ -211,7 +211,7 @@ public class AsyncSourcesTests
     public async Task ReusedBuilder_IsNotChangedByLaterCalls()
     {
         AsyncWholeSnap snap = SnapFactory.Create(new StringReader("a [b] c"), Target);
-        _ = snap.From(s => s.IndexOf('['));
+        _ = snap.From("[");
 
         string received = await Received(() => snap);
 

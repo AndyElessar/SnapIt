@@ -7,8 +7,8 @@ namespace SnapIt.Internal;
 /// The file name is <see cref="BaseName"/> followed by <see cref="Suffix"/>.
 /// </summary>
 /// <param name="Directory">Directory of the snapshot files. Created when it does not exist.</param>
-/// <param name="BaseName"><c>{ClassName}.{MethodName}</c>, or the value of <c>WithFileName</c>.</param>
-/// <param name="Suffix">Parameter part (<c>@p1=v1@p2=v2</c>, or <c>@name</c> from <c>WithParameterName</c>); empty when none.</param>
+/// <param name="BaseName"><c>{ClassName}.{MethodName}</c>, or the value of <c>WithName</c>.</param>
+/// <param name="Suffix">Parameter part (<c>@p1=v1@p2=v2</c>, or <c>@name</c> from <c>WithCaseName</c>); empty when none.</param>
 /// <param name="Root">
 /// Directory that must already exist (the test source or project directory). A missing root means the
 /// tests run without their source code. Defaults to <paramref name="Directory"/>.
@@ -21,24 +21,33 @@ public readonly record struct SnapshotTarget(string Directory, string BaseName, 
     /// <param name="parameterNames">Test method parameter names; null marks a parameter excluded from the name.</param>
     /// <param name="values">Argument values of the current test, read from the test framework.</param>
     public static SnapshotTarget ForTest(
-        string directory, string baseName, string?[] parameterNames, object?[]? values, string? root = null) =>
-        new(directory, baseName, SnapshotNaming.BuildSuffix(baseName, parameterNames, values), root)
-        {
-            RawSuffix = SnapshotNaming.BuildRawSuffix(baseName, parameterNames, values),
-        };
-
-    /// <summary>Implements <c>WithFileName</c> for every builder.</summary>
-    internal SnapshotTarget WithFileName(string fileName)
+        string directory, string baseName, string?[] parameterNames, object?[]? values, string? root = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
-        return this with { BaseName = SnapshotNaming.SanitizeName(fileName), RawBaseName = fileName };
+        string rawParameters = SnapshotNaming.BuildRawSuffix(baseName, parameterNames, values);
+        return new(directory, baseName, SnapshotNaming.BuildSuffix(baseName, parameterNames, values), root)
+        {
+            RawSuffix = rawParameters,
+            RawParameters = rawParameters,
+        };
     }
 
-    /// <summary>Implements <c>WithParameterName</c> for every builder.</summary>
-    internal SnapshotTarget WithParameterName(string name)
+    /// <summary>Implements <c>WithName</c> for every builder.</summary>
+    internal SnapshotTarget WithName(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        return this with { BaseName = SnapshotNaming.SanitizeName(name), RawBaseName = name };
+    }
+
+    /// <summary>
+    /// Implements <c>WithCaseName</c> for every builder. The raw suffix keeps the test's argument
+    /// values, so two cases with different values but the same case name collide (design.md §8).
+    /// </summary>
+    internal SnapshotTarget WithCaseName(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        return this with { Suffix = SnapshotNaming.ParameterNameSuffix(name), RawSuffix = name.Length == 0 ? "" : "@" + name };
+        string rawCase = name.Length == 0 ? "" : "@" + name;
+        string rawSuffix = string.IsNullOrEmpty(RawParameters) ? rawCase : $"{rawCase} ({RawParameters})";
+        return this with { Suffix = SnapshotNaming.CaseNameSuffix(name), RawSuffix = rawSuffix };
     }
 
     /// <summary>The base name before it was made shell-safe; null when it needed no change.</summary>
@@ -46,6 +55,9 @@ public readonly record struct SnapshotTarget(string Directory, string BaseName, 
 
     /// <summary>The suffix before values were made shell-safe and cut; null when it needed no change.</summary>
     internal string? RawSuffix { get; init; }
+
+    /// <summary>The test's parameter part before values were made shell-safe and cut; null when not a parameterized test.</summary>
+    internal string? RawParameters { get; init; }
 
     public string Name => BaseName + Suffix;
 

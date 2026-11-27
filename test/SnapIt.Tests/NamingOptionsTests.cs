@@ -27,25 +27,25 @@ public class NamingOptionsTests
     }
 
     [Test]
-    public async Task WithFileName_ReplacesBaseName_AndKeepsSuffix()
+    public async Task WithName_ReplacesBaseName_AndKeepsSuffix()
     {
-        string name = await ReceivedFileName(() => SnapFactory.Create("x", Target).WithFileName("Custom"));
+        string name = await ReceivedFileName(() => SnapFactory.Create("x", Target).WithName("Custom"));
 
         await Assert.That(name).IsEqualTo("Custom@p1=a.received.txt");
     }
 
     [Test]
-    public async Task WithParameterName_ReplacesSuffix()
+    public async Task WithCaseName_ReplacesSuffix()
     {
-        string name = await ReceivedFileName(() => SnapFactory.Create("x", Target).WithParameterName("Case1"));
+        string name = await ReceivedFileName(() => SnapFactory.Create("x", Target).WithCaseName("Case1"));
 
         await Assert.That(name).IsEqualTo("MyTest.Method@Case1.received.txt");
     }
 
     [Test]
-    public async Task WithParameterName_Empty_RemovesSuffix()
+    public async Task WithCaseName_Empty_RemovesSuffix()
     {
-        string name = await ReceivedFileName(() => SnapFactory.Create("x", Target).WithParameterName(""));
+        string name = await ReceivedFileName(() => SnapFactory.Create("x", Target).WithCaseName(""));
 
         await Assert.That(name).IsEqualTo("MyTest.Method.received.txt");
     }
@@ -54,7 +54,7 @@ public class NamingOptionsTests
     public async Task BothOptions_CanBeCombined()
     {
         string name = await ReceivedFileName(() =>
-            SnapFactory.Create("x", Target).WithParameterName("Case1").WithFileName("Custom"));
+            SnapFactory.Create("x", Target).WithCaseName("Case1").WithName("Custom"));
 
         await Assert.That(name).IsEqualTo("Custom@Case1.received.txt");
     }
@@ -63,7 +63,7 @@ public class NamingOptionsTests
     public async Task Names_AreMadeShellSafe()
     {
         string name = await ReceivedFileName(() =>
-            SnapFactory.Create("x", Target).WithFileName("a/b c").WithParameterName("x@y"));
+            SnapFactory.Create("x", Target).WithName("a/b c").WithCaseName("x@y"));
 
         await Assert.That(name).IsEqualTo("a_b_c@x_y.received.txt");
     }
@@ -71,8 +71,8 @@ public class NamingOptionsTests
     [Test]
     [Arguments("")]
     [Arguments("  ")]
-    public async Task WithFileName_Blank_Throws(string fileName)
+    public async Task WithName_Blank_Throws(string fileName)
     {
-        await Assert.That(() => { _ = SnapFactory.Create("x", Target).WithFileName(fileName); }).Throws<ArgumentException>();
+        await Assert.That(() => { _ = SnapFactory.Create("x", Target).WithName(fileName); }).Throws<ArgumentException>();
     }
 }

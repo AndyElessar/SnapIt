@@ -12,8 +12,11 @@ public class WholeModeFilterTests
         """;
 
     [Test]
-    public Task OnlyTheBody() =>
+    public Task OnlyTheBody() => Snap(Html).From("<body>").To("</body>");
+
+    [Test]
+    public Task FromIndexAndMarker() =>
         Snap(Html)
-            .From(s => s.IndexOf("<body>"))
-            .To(s => s.IndexOf("</body>") + "</body>".Length);
+            .FromIndex(s => s.LastIndexOf("<p>"))
+            .To("</p>");
 }

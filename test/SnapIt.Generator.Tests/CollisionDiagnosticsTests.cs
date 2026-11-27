@@ -97,8 +97,8 @@ public class CollisionDiagnosticsTests
         GeneratorHarness.Result result = GeneratorHarness.Run("""
             public class MyTest
             {
-                [TUnit.Core.Test] public Task First() => Snap("a").WithFileName("Shared");
-                [TUnit.Core.Test] public Task Second() => Snap("b").WithFileName("shared");
+                [TUnit.Core.Test] public Task First() => Snap("a").WithName("Shared");
+                [TUnit.Core.Test] public Task Second() => Snap("b").WithName("shared");
             }
             """);
 
@@ -113,8 +113,8 @@ public class CollisionDiagnosticsTests
             {
                 const string Name = "a b";
 
-                [TUnit.Core.Test] public Task First() => Snap("a").WithFileName(Name);
-                [TUnit.Core.Test] public Task Second() => Snap("b").WithFileName("a/b");
+                [TUnit.Core.Test] public Task First() => Snap("a").WithName(Name);
+                [TUnit.Core.Test] public Task Second() => Snap("b").WithName("a/b");
             }
             """);
 
@@ -146,10 +146,10 @@ public class CollisionDiagnosticsTests
             {
                 [TUnit.Core.Test, TUnit.Core.Arguments(1)] public Task Method(int a) => Snap("a");
                 [TUnit.Core.Test, TUnit.Core.Arguments(1)] public Task Method(int a, int b) => Snap("b");
-                [TUnit.Core.Test] public Task Named(string name) => Snap("c").WithFileName(name);
-                [TUnit.Core.Test] public Task Named2(string name) => Snap("d").WithFileName(name);
-                [TUnit.Core.Test] public Task Parts() => Snap("e").WithParameterName("one");
-                [TUnit.Core.Test] public Task Parts2() => Snap("f").WithFileName("MyTest.Parts").WithParameterName("two");
+                [TUnit.Core.Test] public Task Named(string name) => Snap("c").WithName(name);
+                [TUnit.Core.Test] public Task Named2(string name) => Snap("d").WithName(name);
+                [TUnit.Core.Test] public Task Parts() => Snap("e").WithCaseName("one");
+                [TUnit.Core.Test] public Task Parts2() => Snap("f").WithName("MyTest.Parts").WithCaseName("two");
             }
             """);
 
@@ -218,17 +218,32 @@ public class CollisionDiagnosticsTests
     }
 
     [Test]
-    public async Task WithParameterName_SilencesSnap008()
+    public async Task WithCaseName_SilencesSnap008()
     {
         GeneratorHarness.Result result = GeneratorHarness.Run("""
             public class Plain { public string Id = ""; }
             public class MyTest
             {
                 [TUnit.Core.Test]
-                public Task Method(Plain item) => Snap("x").WithParameterName(item.Id);
+                public Task Method(Plain item) => Snap("x").WithCaseName(item.Id);
             }
             """);
 
         await Assert.That(Ids(result, "SNAP008")).IsEmpty();
+    }
+
+    [Test]
+    public async Task Snap008_SuggestsWithCaseName()
+    {
+        GeneratorHarness.Result result = GeneratorHarness.Run("""
+            public class Plain { }
+            public class MyTest
+            {
+                [TUnit.Core.Test]
+                public Task Method(Plain item) => Snap("x");
+            }
+            """);
+
+        await Assert.That(Ids(result, "SNAP008").Single()).Contains("WithCaseName");
     }
 }

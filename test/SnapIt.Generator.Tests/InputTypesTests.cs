@@ -63,7 +63,7 @@ public class InputTypesTests
                 [TUnit.Core.Test] public Task AsyncBytes() => Snap(Bytes()).Split();
                 [TUnit.Core.Test] public Task Stream() => Snap(new MemoryStream());
                 [TUnit.Core.Test] public async Task Reader() => await Snap(new StringReader("x")).WithCancellation(default);
-                [TUnit.Core.Test] public Task Pipe() => Snap(new System.IO.Pipelines.Pipe().Reader).Buffer(8);
+                [TUnit.Core.Test] public Task Pipe() => Snap(new System.IO.Pipelines.Pipe().Reader).From("a");
             }
             """);
 
@@ -101,7 +101,7 @@ public class InputTypesTests
             public class MyTest
             {
                 [TUnit.Core.Test]
-                public Task Method(double value) => Snap($"{value,8:F2}").Split().WithParameterName("");
+                public Task Method(double value) => Snap($"{value,8:F2}").Split().WithCaseName($"v{value}");
             }
             """);
 

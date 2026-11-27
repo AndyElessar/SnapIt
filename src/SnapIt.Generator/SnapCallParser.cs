@@ -80,12 +80,15 @@ internal static class SnapCallParser
             : null;
         bool unsupported = needsArguments && argumentsExpression is null;
 
-        bool hasFileName = chain.Names.Contains("WithFileName");
-        bool hasParameterName = chain.Names.Contains("WithParameterName");
+        bool hasName = chain.Names.Contains("WithName");
+        bool hasCaseName = chain.Names.Contains("WithCaseName");
         string className = GetClassName(containingType);
 
+        // SNAP011: every case of a parameterized test would get the same constant case name
+        bool hasConstantCaseName = needsArguments && hasCaseName && chain.CaseName is not null;
+
         // SNAP008: values of these parameters would all format as their type name
-        string parametersWithoutToString = needsArguments && !hasParameterName
+        string parametersWithoutToString = needsArguments && !hasCaseName
             ? string.Join("\n", method!.Parameters
                 .Where(p => names.Contains(p.Name) && LacksToString(NamedType(p.Type)))
                 .Select(p => p.Name + "\t" + NamedType(p.Type).ToDisplayString()))
@@ -109,8 +112,9 @@ internal static class SnapCallParser
             member.Name,
             member.ToDisplayString(),
             framework is not null,
-            hasFileName,
-            hasParameterName,
+            hasName,
+            hasCaseName,
+            hasConstantCaseName,
             BuildStaticName(chain, className + "." + member.Name, needsArguments ? names : []),
             parametersWithoutToString,
             ProjectSettings.ReadClassDirectory(containingType),
@@ -270,16 +274,16 @@ internal static class SnapCallParser
         return enumerable?.TypeArguments[0] ?? type;
     }
 
-    /// <summary>The methods chained after the call, e.g. <c>Snap(x).Split().WithFileName("a")</c>.</summary>
+    /// <summary>The methods chained after the call, e.g. <c>Snap(x).Split().WithName("a")</c>.</summary>
     private sealed class Chain
     {
         public HashSet<string> Names { get; } = [];
 
-        /// <summary>Argument of the last <c>WithFileName</c>; null when it is not a constant.</summary>
-        public string? FileName { get; set; }
+        /// <summary>Argument of the last <c>WithName</c>; null when it is not a constant.</summary>
+        public string? Name { get; set; }
 
-        /// <summary>Argument of the last <c>WithParameterName</c>; null when it is not a constant.</summary>
-        public string? ParameterName { get; set; }
+        /// <summary>Argument of the last <c>WithCaseName</c>; null when it is not a constant.</summary>
+        public string? CaseName { get; set; }
 
         /// <summary>The last call of the chain, whose result is what the test uses.</summary>
         public ExpressionSyntax Outermost { get; set; } = null!;
@@ -300,13 +304,13 @@ internal static class SnapCallParser
                 && model.GetConstantValue(next.ArgumentList.Arguments[0].Expression, ct) is { HasValue: true, Value: string text }
                 ? text
                 : null;
-            if (name == "WithFileName")
+            if (name == "WithName")
             {
-                chain.FileName = constant;
+                chain.Name = constant;
             }
-            else if (name == "WithParameterName")
+            else if (name == "WithCaseName")
             {
-                chain.ParameterName = constant;
+                chain.CaseName = constant;
             }
 
             current = next;
@@ -334,17 +338,17 @@ internal static class SnapCallParser
 
     /// <summary>
     /// The snapshot file name as far as it is known at compile time, for SNAP007. Argument values are
-    /// written as <c>…</c>. Null when <c>WithFileName</c>/<c>WithParameterName</c> get a non-constant
+    /// written as <c>…</c>. Null when <c>WithName</c>/<c>WithCaseName</c> get a non-constant
     /// value, so the name is only known at run time.
     /// </summary>
     private static string? BuildStaticName(Chain chain, string defaultBaseName, string[] parameterNames)
     {
-        string? baseName = chain.Names.Contains("WithFileName")
-            ? chain.FileName is null ? null : Sanitize(chain.FileName)
+        string? baseName = chain.Names.Contains("WithName")
+            ? chain.Name is null ? null : Sanitize(chain.Name)
             : defaultBaseName;
 
-        string? suffix = chain.Names.Contains("WithParameterName")
-            ? chain.ParameterName is null ? null : chain.ParameterName.Length == 0 ? "" : "@" + Sanitize(chain.ParameterName)
+        string? suffix = chain.Names.Contains("WithCaseName")
+            ? chain.CaseName is null ? null : chain.CaseName.Length == 0 ? "" : "@" + Sanitize(chain.CaseName)
             : string.Concat(parameterNames.Where(n => n.Length > 0).Select(n => "@" + n + "=…"));
 
         return baseName is null || suffix is null ? null : baseName + suffix;

@@ -64,8 +64,8 @@ internal static class SnapshotNaming
         return sb.ToString();
     }
 
-    /// <summary>Suffix for <c>WithParameterName</c>: <c>@name</c>, or empty for an empty name.</summary>
-    public static string ParameterNameSuffix(string name) =>
+    /// <summary>Suffix for <c>WithCaseName</c>: <c>@name</c>, or empty for an empty name.</summary>
+    public static string CaseNameSuffix(string name) =>
         name.Length == 0 ? "" : Separator + SanitizeName(name);
 
     /// <summary>Replaces every character that is not shell-safe with <c>_</c>. No length limit.</summary>

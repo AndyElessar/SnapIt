@@ -2,7 +2,7 @@ using SnapIt.Internal;
 
 namespace SnapIt.Tests;
 
-/// <summary>Index-based From/To in whole mode (design.md §6.1).</summary>
+/// <summary>Whole-mode From/To (string markers) and FromIndex/ToIndex (design.md §6.1).</summary>
 public class WholeModeFilterTests
 {
     private const string Content = "head [start] body [end] tail [end]";
@@ -22,46 +22,117 @@ public class WholeModeFilterTests
     }
 
     [Test]
-    public async Task From_KeepsContentFromIndex_Inclusive()
+    public async Task From_KeepsContentFromTheMarker_Inclusive()
     {
-        string received = await Received(() => SnapFactory.Create(Content, Target).From(s => s.IndexOf("[start]")));
+        string received = await Received(() => SnapFactory.Create(Content, Target).From("[start]"));
 
         await Assert.That(received).IsEqualTo("[start] body [end] tail [end]");
     }
 
     [Test]
-    public async Task To_KeepsContentBeforeIndex_Exclusive()
+    public async Task To_KeepsContentUpToTheFirstMarker_Inclusive()
     {
-        string received = await Received(() => SnapFactory.Create(Content, Target).To(s => s.IndexOf("[end]")));
+        string received = await Received(() => SnapFactory.Create(Content, Target).To("[end]"));
 
-        await Assert.That(received).IsEqualTo("head [start] body ");
+        await Assert.That(received).IsEqualTo("head [start] body [end]");
+    }
+
+    [Test]
+    public async Task FromAndTo_KeepBothMarkers()
+    {
+        string received = await Received(() => SnapFactory.Create(Content, Target).From("[start]").To("[end]"));
+
+        await Assert.That(received).IsEqualTo("[start] body [end]");
     }
 
     [Test]
     public async Task To_AfterFrom_SearchesOnlyTheRemainingContent()
     {
-        // "[start]" appears only after "head", so To must not find an earlier match
-        string received = await Received(() => SnapFactory.Create("[x] head [start] a [x] b", Target)
-            .From(s => s.IndexOf("[start]"))
-            .To(s => s.IndexOf("[x]")));
+        string received = await Received(() => SnapFactory.Create("[x] head [start] a [x] b", Target).From("[start]").To("[x]"));
 
-        await Assert.That(received).IsEqualTo("[start] a ");
+        await Assert.That(received).IsEqualTo("[start] a [x]");
     }
 
     [Test]
     public async Task From_AfterTo_SearchesOnlyTheContentBeforeTo()
     {
-        string received = await Received(() => SnapFactory.Create(Content, Target)
-            .To(s => s.IndexOf("[end]"))
-            .From(s => s.IndexOf("body")));
+        string received = await Received(() => SnapFactory.Create(Content, Target).To("[end]").From("body"));
 
-        await Assert.That(received).IsEqualTo("body ");
+        await Assert.That(received).IsEqualTo("body [end]");
+    }
+
+    [Test]
+    public async Task Markers_AreMatchedBeforeLineEndingsAreNormalized()
+    {
+        string received = await Received(() => SnapFactory.Create("a\r\nb\r\nc", Target).From("\r\nb"));
+
+        await Assert.That(received).IsEqualTo("\nb\nc");
+    }
+
+    [Test]
+    [Arguments(true, "From: the marker \"missing\" was not found")]
+    [Arguments(false, "To: the marker \"missing\" was not found")]
+    public async Task MissingMarker_FailsWithFilterException(bool isFrom, string message)
+    {
+        SnapshotFilterException? ex = await Assert.ThrowsAsync<SnapshotFilterException>(() =>
+            isFrom ? SnapFactory.Create(Content, Target).From("missing") : SnapFactory.Create(Content, Target).To("missing"));
+
+        await Assert.That(ex!.Message).Contains(message);
+        await Assert.That(ex.Message).Contains("MyTest.Method");
+        await Assert.That(Directory.GetFiles(_dir)).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("")]
+    public async Task NullOrEmptyMarker_Throws(string? marker)
+    {
+        await Assert.That(() => { _ = SnapFactory.Create(Content, Target).From(marker!); }).Throws<ArgumentException>();
+        await Assert.That(() => { _ = SnapFactory.Create(Content, Target).To(marker!); }).Throws<ArgumentException>();
+    }
+
+    [Test]
+    public async Task FromIndex_KeepsContentFromIndex_Inclusive()
+    {
+        string received = await Received(() => SnapFactory.Create(Content, Target).FromIndex(s => s.IndexOf("[start]")));
+
+        await Assert.That(received).IsEqualTo("[start] body [end] tail [end]");
+    }
+
+    [Test]
+    public async Task ToIndex_KeepsContentBeforeIndex_Exclusive()
+    {
+        string received = await Received(() => SnapFactory.Create(Content, Target).ToIndex(s => s.LastIndexOf("[end]")));
+
+        await Assert.That(received).IsEqualTo("head [start] body [end] tail ");
+    }
+
+    [Test]
+    public async Task ToIndex_AfterFromIndex_SearchesOnlyTheRemainingContent()
+    {
+        // "[start]" appears only after "head", so ToIndex must not find an earlier match
+        string received = await Received(() => SnapFactory.Create("[x] head [start] a [x] b", Target)
+            .FromIndex(s => s.IndexOf("[start]"))
+            .ToIndex(s => s.IndexOf("[x]")));
+
+        await Assert.That(received).IsEqualTo("[start] a ");
+    }
+
+    [Test]
+    public async Task MarkersAndIndexes_RunInCallOrder()
+    {
+        string received = await Received(() => SnapFactory.Create(Content, Target)
+            .ToIndex(s => s.LastIndexOf("[end]"))
+            .From("body")
+            .To("[end]"));
+
+        await Assert.That(received).IsEqualTo("body [end]");
     }
 
     [Test]
     public async Task IndexAtLength_IsValid()
     {
-        string received = await Received(() => SnapFactory.Create("abc", Target).From(s => s.Length));
+        string received = await Received(() => SnapFactory.Create("abc", Target).FromIndex(s => s.Length));
 
         await Assert.That(received).IsEqualTo("");
     }
@@ -73,9 +144,9 @@ public class WholeModeFilterTests
     public async Task InvalidFromIndex_FailsWithFilterException(int index, string message)
     {
         SnapshotFilterException? ex = await Assert.ThrowsAsync<SnapshotFilterException>(
-            () => SnapFactory.Create(Content, Target).From(_ => index));
+            () => SnapFactory.Create(Content, Target).FromIndex(_ => index));
 
-        await Assert.That(ex!.Message).Contains("From:");
+        await Assert.That(ex!.Message).Contains("FromIndex:");
         await Assert.That(ex.Message).Contains(message);
         await Assert.That(ex.Message).Contains("MyTest.Method");
     }
@@ -84,9 +155,9 @@ public class WholeModeFilterTests
     public async Task InvalidToIndex_FailsWithFilterException()
     {
         SnapshotFilterException? ex = await Assert.ThrowsAsync<SnapshotFilterException>(
-            () => SnapFactory.Create(Content, Target).To(s => s.IndexOf("missing")));
+            () => SnapFactory.Create(Content, Target).ToIndex(s => s.IndexOf("missing")));
 
-        await Assert.That(ex!.Message).Contains("To:");
+        await Assert.That(ex!.Message).Contains("ToIndex:");
     }
 
     [Test]
@@ -95,9 +166,9 @@ public class WholeModeFilterTests
         int laterCalls = 0;
 
         await Assert.ThrowsAsync<SnapshotFilterException>(() => SnapFactory.Create(Content, Target)
-            .From(_ => -1)
-            .To(_ => { laterCalls++; return 0; })
-            .WithFileName("Renamed"));
+            .From("missing")
+            .ToIndex(_ => { laterCalls++; return 0; })
+            .WithName("Renamed"));
 
         await Assert.That(laterCalls).IsEqualTo(0);
         await Assert.That(Directory.GetFiles(_dir)).IsEmpty();

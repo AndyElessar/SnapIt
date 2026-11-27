@@ -22,10 +22,48 @@ public readonly ref struct WholeSnap
     }
 
     /// <summary>
-    /// Keeps the content from the returned index (inclusive). The callback receives the content as
-    /// narrowed by earlier <c>From</c>/<c>To</c> calls (design.md §6.1).
+    /// Drops everything before the first occurrence of <paramref name="marker"/>. The marker is kept.
+    /// Searches only the content kept by earlier filters; matching is ordinal. If the marker is not
+    /// found, the snapshot fails with <see cref="SnapshotFilterException"/> (design.md §6.1).
     /// </summary>
-    public WholeSnap From(IndexSelector selector)
+    public WholeSnap From(string marker)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(marker);
+        if (_filterError is not null)
+        {
+            return this;
+        }
+
+        int index = _content.IndexOf(marker);
+        return index >= 0
+            ? new(_content[index..], _target)
+            : new(_content, _target, MarkerFilter.NotFound(isFrom: true, marker));
+    }
+
+    /// <summary>
+    /// Drops everything after the first occurrence of <paramref name="marker"/>. The marker is kept.
+    /// Searches only the content kept by earlier filters; matching is ordinal. If the marker is not
+    /// found, the snapshot fails with <see cref="SnapshotFilterException"/>.
+    /// </summary>
+    public WholeSnap To(string marker)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(marker);
+        if (_filterError is not null)
+        {
+            return this;
+        }
+
+        int index = _content.IndexOf(marker);
+        return index >= 0
+            ? new(_content[..(index + marker.Length)], _target)
+            : new(_content, _target, MarkerFilter.NotFound(isFrom: false, marker));
+    }
+
+    /// <summary>
+    /// Keeps the content from the returned index (inclusive). The callback receives the content as
+    /// narrowed by earlier filters. Returning -1 fails the snapshot (design.md §6.1).
+    /// </summary>
+    public WholeSnap FromIndex(IndexSelector selector)
     {
         ArgumentNullException.ThrowIfNull(selector);
         if (_filterError is not null)
@@ -36,14 +74,15 @@ public readonly ref struct WholeSnap
         int index = selector(_content);
         return IsValid(index, out string? error)
             ? new(_content[index..], _target)
-            : new(_content, _target, $"From: {error}");
+            : new(_content, _target, $"FromIndex: {error}");
     }
 
     /// <summary>
     /// Keeps the content before the returned index (exclusive). The callback receives the content as
-    /// narrowed by earlier <c>From</c>/<c>To</c> calls, so after <c>From</c> it only sees what follows.
+    /// narrowed by earlier filters, so after <c>FromIndex</c> it only sees what follows. Returning -1
+    /// fails the snapshot.
     /// </summary>
-    public WholeSnap To(IndexSelector selector)
+    public WholeSnap ToIndex(IndexSelector selector)
     {
         ArgumentNullException.ThrowIfNull(selector);
         if (_filterError is not null)
@@ -54,20 +93,20 @@ public readonly ref struct WholeSnap
         int index = selector(_content);
         return IsValid(index, out string? error)
             ? new(_content[..index], _target)
-            : new(_content, _target, $"To: {error}");
+            : new(_content, _target, $"ToIndex: {error}");
     }
 
     /// <summary>
     /// Replaces the <c>{ClassName}.{MethodName}</c> part of the file name. The parameter part is kept
     /// (design.md §7.1). Characters that are not shell-safe become <c>_</c>.
     /// </summary>
-    public WholeSnap WithFileName(string fileName) => new(_content, _target.WithFileName(fileName), _filterError);
+    public WholeSnap WithName(string name) => new(_content, _target.WithName(name), _filterError);
 
     /// <summary>
-    /// Replaces the parameter part of the file name with <c>@{name}</c>. An empty string removes the
-    /// parameter part.
+    /// Replaces the parameter part of the file name with <c>@{name}</c>; an empty string removes it.
+    /// In a parameterized test, build the name from the parameters so each case keeps its own file.
     /// </summary>
-    public WholeSnap WithParameterName(string name) => new(_content, _target.WithParameterName(name), _filterError);
+    public WholeSnap WithCaseName(string name) => new(_content, _target.WithCaseName(name), _filterError);
 
     /// <summary>Switches to line mode, splitting on <c>\r\n</c>, <c>\n</c> and <c>\r</c> (design.md §6.2).</summary>
     public LineSnap Split() => ToLines(LineSplitter.DefaultSeparators, []);

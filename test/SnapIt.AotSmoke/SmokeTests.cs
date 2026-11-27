@@ -93,8 +93,8 @@ public class SmokeTests
     [Test]
     public Task IndexFilter() =>
         Snap("<head>noise</head><body>kept</body>")
-            .From(s => s.IndexOf("<body>"))
-            .To(s => s.IndexOf("</body>") + "</body>".Length);
+            .FromIndex(s => s.IndexOf("<body>"))
+            .To("</body>");
 
     // Argument values are read from TUnit at run time
 
@@ -142,9 +142,8 @@ public class SmokeTests
             .To(l => l.SequenceEqual("keep 2"));
 
     [Test]
-    public Task PipeReaderChunks() =>
+    public Task PipeReaderMarkers() =>
         Snap(PipeReader.Create(new ReadOnlySequence<byte>("""{"total":2,"items":[{"id":1}],"next":null}"""u8.ToArray())))
-            .Buffer(8)
             .From("\"items\"")
             .To("]");
 
@@ -156,12 +155,11 @@ public class SmokeTests
         await Snap(reader).WithCancellation(cancellationToken);
     }
 
-    // Chunk mode
+    // String markers on a streamed source
 
     [Test]
-    public Task ChunkMarkers() =>
+    public Task StreamedMarkers() =>
         Snap(new MemoryStream(Encoding.UTF8.GetBytes("""{"total":2,"items":[{"id":1},{"id":2}],"next":null}""")))
-            .Buffer(8)
             .From("\"items\"")
             .To("]");
 

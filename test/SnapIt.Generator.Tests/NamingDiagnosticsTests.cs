@@ -18,17 +18,18 @@ public class NamingDiagnosticsTests
 
         Diagnostic diagnostic = result.GeneratorDiagnostics.Single();
         await Assert.That(diagnostic.Id).IsEqualTo("SNAP001");
+        await Assert.That(diagnostic.GetMessage()).Contains("WithName");
         await Assert.That(diagnostic.Location.GetLineSpan().StartLinePosition.Line).IsEqualTo(2);
         await Assert.That(result.GeneratedSource).IsNull();
     }
 
     [Test]
-    public async Task NonTestMethod_WithFileName_IsIntercepted()
+    public async Task NonTestMethod_WithName_IsIntercepted()
     {
         GeneratorHarness.Result result = GeneratorHarness.Run("""
             public static class Helper
             {
-                public static Task Check(string value) => Snap(value).WithFileName("Shared");
+                public static Task Check(string value) => Snap(value).WithName("Shared");
             }
             """);
 
@@ -57,6 +58,7 @@ public class NamingDiagnosticsTests
         Diagnostic diagnostic = result.GeneratorDiagnostics.Single();
         await Assert.That(diagnostic.Id).IsEqualTo("SNAP003");
         await Assert.That(diagnostic.GetMessage()).Contains("'Method'");
+        await Assert.That(diagnostic.GetMessage()).Contains(".WithCaseName(\"...\")");
         await Assert.That(diagnostic.Location.GetLineSpan().StartLinePosition.Line).IsEqualTo(6);
     }
 
@@ -80,8 +82,8 @@ public class NamingDiagnosticsTests
     }
 
     [Test]
-    [Arguments(".WithFileName(\"Second\")")]
-    [Arguments(".WithParameterName(\"Second\")")]
+    [Arguments(".WithName(\"Second\")")]
+    [Arguments(".WithCaseName(\"Second\")")]
     public async Task NamedSecondCall_DoesNotReportSnap003(string naming)
     {
         GeneratorHarness.Result result = GeneratorHarness.Run($$"""

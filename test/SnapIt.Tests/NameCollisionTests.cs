@@ -46,10 +46,35 @@ public class NameCollisionTests
     }
 
     [Test]
-    public async Task WithParameterName_GivesEachSnapshotItsOwnFile()
+    public async Task WithCaseName_GivesEachSnapshotItsOwnFile()
     {
-        await Assert.ThrowsAsync<SnapshotMismatchException>(() => SnapFactory.Create("content", For("a b")).WithParameterName("space"));
-        await Assert.ThrowsAsync<SnapshotMismatchException>(() => SnapFactory.Create("content", For("a/b")).WithParameterName("slash"));
+        await Assert.ThrowsAsync<SnapshotMismatchException>(() => SnapFactory.Create("content", For("a b")).WithCaseName("space"));
+        await Assert.ThrowsAsync<SnapshotMismatchException>(() => SnapFactory.Create("content", For("a/b")).WithCaseName("slash"));
+    }
+
+    [Test]
+    public async Task SameCaseName_ForDifferentValues_Fails()
+    {
+        await Assert.ThrowsAsync<SnapshotMismatchException>(() => SnapFactory.Create("content", For("a")).WithCaseName("x"));
+
+        SnapshotConfigurationException? error = await Assert.ThrowsAsync<SnapshotConfigurationException>(
+            () => SnapFactory.Create("content", For("b")).WithCaseName("x"));
+
+        await Assert.That(error!.Message).Contains("'MyTest.Method@x (@value=a)' and 'MyTest.Method@x (@value=b)'");
+    }
+
+    [Test]
+    public async Task SameCaseName_ForTheSameValue_IsARetry_NotACollision()
+    {
+        await Assert.ThrowsAsync<SnapshotMismatchException>(() => SnapFactory.Create("content", For("a")).WithCaseName("x"));
+        await Assert.ThrowsAsync<SnapshotMismatchException>(() => SnapFactory.Create("content", For("a")).WithCaseName("x"));
+    }
+
+    [Test]
+    public async Task CaseNameCalledTwice_OnlyTheLastCounts()
+    {
+        await Assert.ThrowsAsync<SnapshotMismatchException>(() => SnapFactory.Create("content", For("a")).WithCaseName("x"));
+        await Assert.ThrowsAsync<SnapshotMismatchException>(() => SnapFactory.Create("content", For("a")).WithCaseName("y").WithCaseName("x"));
     }
 
     [Test]

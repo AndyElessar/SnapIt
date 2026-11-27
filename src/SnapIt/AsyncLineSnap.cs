@@ -25,11 +25,11 @@ public readonly struct AsyncLineSnap
     /// <inheritdoc cref="LineSnap.To"/>
     public AsyncLineSnap To(LinePredicate predicate) => AddFilter(LineFilterKind.To, predicate);
 
-    /// <inheritdoc cref="WholeSnap.WithFileName"/>
-    public AsyncLineSnap WithFileName(string fileName) => new(State with { Target = State.Target.WithFileName(fileName) });
+    /// <inheritdoc cref="WholeSnap.WithName"/>
+    public AsyncLineSnap WithName(string name) => new(State with { Target = State.Target.WithName(name) });
 
-    /// <inheritdoc cref="WholeSnap.WithParameterName"/>
-    public AsyncLineSnap WithParameterName(string name) => new(State with { Target = State.Target.WithParameterName(name) });
+    /// <inheritdoc cref="WholeSnap.WithCaseName"/>
+    public AsyncLineSnap WithCaseName(string name) => new(State with { Target = State.Target.WithCaseName(name) });
 
     /// <inheritdoc cref="AsyncWholeSnap.WithCancellation"/>
     public AsyncLineSnap WithCancellation(CancellationToken cancellationToken) =>

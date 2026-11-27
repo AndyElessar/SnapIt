@@ -110,7 +110,7 @@ public class LineModeTests
     public async Task WholeModeFiltersBeforeSplit_AreApplied()
     {
         string received = await Received(() => Snap(Code)
-            .From(s => s.IndexOf("#region R2"))
+            .From("#region R2")
             .Split()
             .Exclude(l => l.StartsWith("#")));
 

@@ -10,49 +10,44 @@ namespace SnapIt.Internal;
 internal delegate IAsyncEnumerable<ReadOnlyMemory<char>> ChunkSource(int bufferSize, CancellationToken cancellationToken);
 
 /// <summary>
-/// Settings recorded by <see cref="AsyncWholeSnap"/>, <see cref="AsyncLineSnap"/> and
-/// <see cref="AsyncChunkSnap"/>. The source is only read when the snapshot runs.
+/// Settings recorded by <see cref="AsyncWholeSnap"/> and <see cref="AsyncLineSnap"/>. The source is
+/// only read when the snapshot runs.
 /// </summary>
-/// <param name="WholeFilters">Whole-mode <c>From</c>/<c>To</c>, in call order.</param>
+/// <param name="WholeFilters">Whole-mode <c>From</c>/<c>To</c>/<c>FromIndex</c>/<c>ToIndex</c>, in call order.</param>
 /// <param name="Separators">Set by <c>Split</c>; default (uninitialized) otherwise.</param>
 /// <param name="LineFilters">Line-mode filters, in call order.</param>
-/// <param name="BufferSize">Set by <c>Buffer</c>; 0 otherwise.</param>
-/// <param name="Markers">Chunk-mode string markers, in call order.</param>
 internal sealed record AsyncSnapState(
     ChunkSource Source,
     SnapshotTarget Target,
     ImmutableArray<WholeFilter> WholeFilters,
     ImmutableArray<string> Separators,
     ImmutableArray<LineFilter> LineFilters,
-    int BufferSize,
-    ImmutableArray<ChunkMarker> Markers,
     CancellationToken CancellationToken)
 {
-    /// <summary>Chunk size when <c>Buffer</c> is not called.</summary>
-    private const int DefaultBufferSize = 4096;
+    /// <summary>Chunk size of buffered sources (design.md §6.1). Not public.</summary>
+    private const int BufferSize = 4096;
 
     public AsyncSnapState(ChunkSource source, SnapshotTarget target)
-        : this(source, target, [], default, [], 0, [], CancellationToken.None)
+        : this(source, target, [], default, [], CancellationToken.None)
     {
     }
 
     /// <summary>For a default-initialized builder, which has no recorded settings.</summary>
     public static InvalidOperationException NotCreatedBySnap() =>
-        new("This snapshot was not created by Snap(...). Do not use default(AsyncWholeSnap), default(AsyncLineSnap) or default(AsyncChunkSnap).");
+        new("This snapshot was not created by Snap(...). Do not use default(AsyncWholeSnap) or default(AsyncLineSnap).");
 
     public Task RunAsync() =>
-        // Index-based From/To and Split need the whole content; everything else is streamed
-        WholeFilters.IsEmpty && Separators.IsDefaultOrEmpty ? StreamAsync() : ReadAllThenCompareAsync();
+        // FromIndex/ToIndex and Split need the whole content; string markers alone are streamed
+        WholeFilters.All(f => f.Marker is not null) && Separators.IsDefaultOrEmpty ? StreamAsync() : ReadAllThenCompareAsync();
 
-    /// <summary>Chunk mode, and whole mode without filters: compares chunk by chunk with bounded memory.</summary>
+    /// <summary>Compares chunk by chunk with bounded memory, running string markers on the way.</summary>
     private async Task StreamAsync()
     {
         using SnapshotSession session = SnapshotSession.Open(Target);
-        ChunkPipeline pipeline = new(Markers, session);
+        ChunkPipeline pipeline = new(WholeFilters.Select(f => f.Marker!), session);
         try
         {
-            int bufferSize = BufferSize > 0 ? BufferSize : DefaultBufferSize;
-            await foreach (ReadOnlyMemory<char> chunk in Source(bufferSize, CancellationToken).ConfigureAwait(false))
+            await foreach (ReadOnlyMemory<char> chunk in Source(BufferSize, CancellationToken).ConfigureAwait(false))
             {
                 CancellationToken.ThrowIfCancellationRequested();
                 pipeline.Write(chunk.Span);
@@ -81,7 +76,7 @@ internal sealed record AsyncSnapState(
     private async Task ReadAllThenCompareAsync()
     {
         StringBuilder content = new();
-        await foreach (ReadOnlyMemory<char> chunk in Source(DefaultBufferSize, CancellationToken).ConfigureAwait(false))
+        await foreach (ReadOnlyMemory<char> chunk in Source(BufferSize, CancellationToken).ConfigureAwait(false))
         {
             CancellationToken.ThrowIfCancellationRequested();
             content.Append(chunk.Span);
@@ -99,7 +94,7 @@ internal sealed record AsyncSnapState(
         WholeSnap whole = SnapFactory.Create(content, Target);
         foreach (WholeFilter filter in WholeFilters)
         {
-            whole = filter.IsFrom ? whole.From(filter.Selector) : whole.To(filter.Selector);
+            whole = filter.ApplyTo(whole);
         }
 
         // Split always sets at least one separator, so default or empty means whole mode
@@ -107,5 +102,18 @@ internal sealed record AsyncSnapState(
     }
 }
 
-/// <summary>A recorded whole-mode <c>From</c> or <c>To</c>.</summary>
-internal sealed record WholeFilter(bool IsFrom, IndexSelector Selector);
+/// <summary>A recorded whole-mode filter: a string marker, or an index selector.</summary>
+internal sealed record WholeFilter(MarkerFilter? Marker, bool IsFrom, IndexSelector? Selector)
+{
+    public static WholeFilter ForMarker(bool isFrom, string marker) => new(new MarkerFilter(isFrom, marker), isFrom, null);
+
+    public static WholeFilter ForIndex(bool isFrom, IndexSelector selector) => new(null, isFrom, selector);
+
+    public WholeSnap ApplyTo(WholeSnap snap) => (Marker, IsFrom) switch
+    {
+        ({ } m, true) => snap.From(m.Marker),
+        ({ } m, false) => snap.To(m.Marker),
+        (null, true) => snap.FromIndex(Selector!),
+        (null, false) => snap.ToIndex(Selector!),
+    };
+}

@@ -11,11 +11,12 @@ namespace SnapIt.Generator;
 /// <param name="JoinedCollectionType">For <c>Snap(IEnumerable&lt;string&gt;)</c>: the argument type when it is a collection whose elements are joined (SNAP010).</param>
 /// <param name="MethodKey">Identifies the enclosing method, to find several calls in one method (SNAP003).</param>
 /// <param name="IsTestMethod">Whether the enclosing method is a test method.</param>
-/// <param name="HasFileName">Whether the call chain contains <c>WithFileName</c>.</param>
-/// <param name="HasParameterName">Whether the call chain contains <c>WithParameterName</c>.</param>
+/// <param name="HasName">Whether the call chain contains <c>WithName</c>.</param>
+/// <param name="HasCaseName">Whether the call chain contains <c>WithCaseName</c>.</param>
+/// <param name="HasConstantCaseName">A parameterized test whose last <c>WithCaseName</c> gets a constant (SNAP011).</param>
 /// <param name="StaticName">
 /// The file name as far as it is known at compile time (argument values written as <c>…</c>), for
-/// SNAP007; null when a non-constant <c>WithFileName</c>/<c>WithParameterName</c> decides it.
+/// SNAP007; null when a non-constant <c>WithName</c>/<c>WithCaseName</c> decides it.
 /// </param>
 /// <param name="ParametersWithoutToString">
 /// SNAP008: one <c>name\ttype</c> line per test parameter whose type does not override ToString; empty when none.
@@ -47,8 +48,9 @@ internal sealed record SnapCall(
     string MethodName,
     string MethodKey,
     bool IsTestMethod,
-    bool HasFileName,
-    bool HasParameterName,
+    bool HasName,
+    bool HasCaseName,
+    bool HasConstantCaseName,
     string? StaticName,
     string ParametersWithoutToString,
     string? ClassDirectory,
@@ -62,14 +64,14 @@ internal sealed record SnapCall(
     TextSpan Span,
     LinePositionSpan LineSpan)
 {
-    /// <summary>SNAP001: outside a test method there is no name to use unless <c>WithFileName</c> gives one.</summary>
-    public bool MissingFileName => !IsTestMethod && !HasFileName;
+    /// <summary>SNAP001: outside a test method there is no name to use unless <c>WithName</c> gives one.</summary>
+    public bool MissingName => !IsTestMethod && !HasName;
 
     /// <summary>Calls that get an interceptor; calls with a SNAP001/SNAP004 error do not.</summary>
-    public bool IsGenerated => !MissingFileName && UnsupportedFramework.Length == 0;
+    public bool IsGenerated => !MissingName && UnsupportedFramework.Length == 0;
 
     /// <summary>A test-method call that keeps the default name (SNAP003 checks these per method).</summary>
-    public bool IsUnnamedTestCall => IsTestMethod && !HasFileName && !HasParameterName;
+    public bool IsUnnamedTestCall => IsTestMethod && !HasName && !HasCaseName;
 }
 
 /// <summary>A call to SnapIt's <c>Snap</c> that cannot be resolved while generating code (SNAP006).</summary>

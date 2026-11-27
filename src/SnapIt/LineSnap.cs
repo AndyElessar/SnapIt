@@ -47,13 +47,13 @@ public readonly ref struct LineSnap
     /// </summary>
     public LineSnap To(LinePredicate predicate) => Add(LineFilterKind.To, predicate);
 
-    /// <inheritdoc cref="WholeSnap.WithFileName"/>
-    public LineSnap WithFileName(string fileName) =>
-        new(_content, _target.WithFileName(fileName), _separators, _filters, _filterError);
+    /// <inheritdoc cref="WholeSnap.WithName"/>
+    public LineSnap WithName(string name) =>
+        new(_content, _target.WithName(name), _separators, _filters, _filterError);
 
-    /// <inheritdoc cref="WholeSnap.WithParameterName"/>
-    public LineSnap WithParameterName(string name) =>
-        new(_content, _target.WithParameterName(name), _separators, _filters, _filterError);
+    /// <inheritdoc cref="WholeSnap.WithCaseName"/>
+    public LineSnap WithCaseName(string name) =>
+        new(_content, _target.WithCaseName(name), _separators, _filters, _filterError);
 
     /// <summary>Allows <c>await Snap(...)</c> in async test methods.</summary>
     public TaskAwaiter GetAwaiter() => ((Task)this).GetAwaiter();

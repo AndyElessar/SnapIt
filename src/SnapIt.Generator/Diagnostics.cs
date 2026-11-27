@@ -6,10 +6,10 @@ internal static class Diagnostics
 {
     private const string Category = "SnapIt";
 
-    public static readonly DiagnosticDescriptor MissingFileName = new(
+    public static readonly DiagnosticDescriptor MissingName = new(
         id: "SNAP001",
         title: "Snap is called outside a test method",
-        messageFormat: "Snap is called outside a test method, so there is no test name for the snapshot file. Call WithFileName to name it.",
+        messageFormat: "Snap is called outside a test method, so there is no test name for the snapshot file. Call WithName to name it.",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -27,7 +27,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor DuplicateSnap = new(
         id: "SNAP003",
         title: "Several Snap calls share one snapshot file",
-        messageFormat: "'{0}' calls Snap more than once without WithFileName or WithParameterName, so the calls would use the same snapshot file. Give each call its own name.",
+        messageFormat: "'{0}' calls Snap more than once without WithName or WithCaseName, so the calls would use the same snapshot file. Give each call its own name, for example .WithCaseName(\"...\").",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -63,7 +63,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor NameCollision = new(
         id: "SNAP007",
         title: "Two Snap calls use the same snapshot file",
-        messageFormat: "The snapshot file '{0}' is also used by the Snap call at {1}, so the two snapshots would overwrite each other. Rename one of the tests, or call WithFileName or WithParameterName to give each its own name.",
+        messageFormat: "The snapshot file '{0}' is also used by the Snap call at {1}, so the two snapshots would overwrite each other. Rename one of the tests, or call WithName or WithCaseName to give each its own name.",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -72,7 +72,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor ParameterWithoutToString = new(
         id: "SNAP008",
         title: "Test parameter type does not override ToString",
-        messageFormat: "Parameter '{0}' of type '{1}' does not override ToString(), so every test case would get the same snapshot file name. Override ToString, or call WithParameterName to name each case.",
+        messageFormat: "Parameter '{0}' of type '{1}' does not override ToString(), so every test case would get the same snapshot file name. Override ToString, or call WithCaseName with a name built from the parameters.",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
@@ -90,6 +90,15 @@ internal static class Diagnostics
         id: "SNAP010",
         title: "String collection is joined without separators",
         messageFormat: "The elements of '{0}' are joined without separators, so lines would run together. If each element is a line, use SnapLines(...). To join them on purpose, cast to IEnumerable<string> or use string.Concat.",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    /// <summary>{0}: method name.</summary>
+    public static readonly DiagnosticDescriptor ConstantCaseName = new(
+        id: "SNAP011",
+        title: "Case name of a parameterized test is a constant",
+        messageFormat: "'{0}' is a parameterized test, but WithCaseName gets a constant, so every case would use the same snapshot file. Build the name from the parameters, for example WithCaseName($\"after_{{id}}\").",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);

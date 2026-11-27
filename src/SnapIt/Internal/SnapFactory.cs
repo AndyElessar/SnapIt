@@ -128,7 +128,7 @@ public static class SnapFactory
 
     // Asynchronous sources (design.md §5): read when the snapshot runs
 
-    // Each fragment is one chunk; Buffer(n) does not split or join fragments.
+    // Each fragment is one chunk; the buffer size does not split or join fragments.
 
     public static AsyncWholeSnap Create(IAsyncEnumerable<string> fragments, SnapshotTarget target)
     {

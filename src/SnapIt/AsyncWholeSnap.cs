@@ -23,10 +23,36 @@ public readonly struct AsyncWholeSnap
     private AsyncSnapState State => _state ?? throw AsyncSnapState.NotCreatedBySnap();
 
     /// <inheritdoc cref="WholeSnap.From"/>
-    public AsyncWholeSnap From(IndexSelector selector) => AddFilter(isFrom: true, selector);
+    /// <remarks>Without <c>FromIndex</c>/<c>ToIndex</c> and <c>Split</c>, the source is streamed.</remarks>
+    public AsyncWholeSnap From(string marker)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(marker);
+        return Add(WholeFilter.ForMarker(isFrom: true, marker));
+    }
 
     /// <inheritdoc cref="WholeSnap.To"/>
-    public AsyncWholeSnap To(IndexSelector selector) => AddFilter(isFrom: false, selector);
+    /// <remarks>When streamed, reading stops once the marker is found.</remarks>
+    public AsyncWholeSnap To(string marker)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(marker);
+        return Add(WholeFilter.ForMarker(isFrom: false, marker));
+    }
+
+    /// <inheritdoc cref="WholeSnap.FromIndex"/>
+    /// <remarks>The source is read whole.</remarks>
+    public AsyncWholeSnap FromIndex(IndexSelector selector)
+    {
+        ArgumentNullException.ThrowIfNull(selector);
+        return Add(WholeFilter.ForIndex(isFrom: true, selector));
+    }
+
+    /// <inheritdoc cref="WholeSnap.ToIndex"/>
+    /// <remarks>The source is read whole.</remarks>
+    public AsyncWholeSnap ToIndex(IndexSelector selector)
+    {
+        ArgumentNullException.ThrowIfNull(selector);
+        return Add(WholeFilter.ForIndex(isFrom: false, selector));
+    }
 
     /// <inheritdoc cref="WholeSnap.Split()"/>
     public AsyncLineSnap Split() => new(State with { Separators = LineSplitter.DefaultSeparators });
@@ -35,31 +61,11 @@ public readonly struct AsyncWholeSnap
     public AsyncLineSnap Split(params ReadOnlySpan<string> separators) =>
         new(State with { Separators = LineSplitter.ValidateSeparators(separators) });
 
-    /// <summary>
-    /// Switches to chunk mode: the source is read and compared <paramref name="size"/> chars at a
-    /// time, so memory use does not grow with the content. Fragment sources
-    /// (<see cref="IAsyncEnumerable{T}"/>) use each fragment as one chunk.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">
-    /// Index-based <c>From</c>/<c>To</c> were called before: they need the whole content.
-    /// </exception>
-    public AsyncChunkSnap Buffer(int size)
-    {
-        ArgumentOutOfRangeException.ThrowIfLessThan(size, 1);
-        if (!State.WholeFilters.IsEmpty)
-        {
-            throw new InvalidOperationException(
-                "Buffer cannot follow index-based From/To, because they need the whole content. Use the string-marker From/To after Buffer instead.");
-        }
+    /// <inheritdoc cref="WholeSnap.WithName"/>
+    public AsyncWholeSnap WithName(string name) => new(State with { Target = State.Target.WithName(name) });
 
-        return new(State with { BufferSize = size });
-    }
-
-    /// <inheritdoc cref="WholeSnap.WithFileName"/>
-    public AsyncWholeSnap WithFileName(string fileName) => new(State with { Target = State.Target.WithFileName(fileName) });
-
-    /// <inheritdoc cref="WholeSnap.WithParameterName"/>
-    public AsyncWholeSnap WithParameterName(string name) => new(State with { Target = State.Target.WithParameterName(name) });
+    /// <inheritdoc cref="WholeSnap.WithCaseName"/>
+    public AsyncWholeSnap WithCaseName(string name) => new(State with { Target = State.Target.WithCaseName(name) });
 
     /// <summary>Cancels reading the source.</summary>
     public AsyncWholeSnap WithCancellation(CancellationToken cancellationToken) =>
@@ -70,9 +76,5 @@ public readonly struct AsyncWholeSnap
 
     public static implicit operator Task(AsyncWholeSnap snap) => snap.State.RunAsync();
 
-    private AsyncWholeSnap AddFilter(bool isFrom, IndexSelector selector)
-    {
-        ArgumentNullException.ThrowIfNull(selector);
-        return new(State with { WholeFilters = State.WholeFilters.Add(new WholeFilter(isFrom, selector)) });
-    }
+    private AsyncWholeSnap Add(WholeFilter filter) => new(State with { WholeFilters = State.WholeFilters.Add(filter) });
 }
