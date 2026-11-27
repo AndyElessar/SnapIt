@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using SnapIt.Internal;
 
 namespace SnapIt;
@@ -25,6 +26,12 @@ public readonly struct AsyncLineSnap
     /// <inheritdoc cref="LineSnap.To"/>
     public AsyncLineSnap To(LinePredicate predicate) => AddFilter(LineFilterKind.To, predicate);
 
+    /// <inheritdoc cref="LineSnap.Replace(Regex, string)"/>
+    public AsyncLineSnap Replace(Regex regex, string replacement) => Add(LineFilter.ForReplace(regex, replacement));
+
+    /// <inheritdoc cref="LineSnap.Replace(string, string)"/>
+    public AsyncLineSnap Replace(string oldValue, string newValue) => Add(LineFilter.ForReplace(oldValue, newValue));
+
     /// <inheritdoc cref="WholeSnap.WithName"/>
     public AsyncLineSnap WithName(string name) => new(State with { Target = State.Target.WithName(name) });
 
@@ -43,6 +50,8 @@ public readonly struct AsyncLineSnap
     private AsyncLineSnap AddFilter(LineFilterKind kind, LinePredicate predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
-        return new(State with { LineFilters = State.LineFilters.Add(new LineFilter(kind, predicate)) });
+        return Add(new LineFilter(kind, predicate));
     }
+
+    private AsyncLineSnap Add(LineFilter filter) => new(State with { LineFilters = State.LineFilters.Add(filter) });
 }

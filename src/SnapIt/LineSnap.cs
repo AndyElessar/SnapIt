@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using SnapIt.Internal;
 
 namespace SnapIt;
@@ -47,6 +48,16 @@ public readonly ref struct LineSnap
     /// </summary>
     public LineSnap To(LinePredicate predicate) => Add(LineFilterKind.To, predicate);
 
+    /// <summary>
+    /// Replaces every match of <paramref name="regex"/> in each line, with the same semantics as
+    /// <see cref="Regex.Replace(string, string)"/>. A match never spans lines, and a replacement that
+    /// contains <c>\n</c> is not split again. Later steps see the replaced line (design.md §6.3).
+    /// </summary>
+    public LineSnap Replace(Regex regex, string replacement) => Add(LineFilter.ForReplace(regex, replacement));
+
+    /// <summary>Replaces every occurrence of <paramref name="oldValue"/> (ordinal) in each line.</summary>
+    public LineSnap Replace(string oldValue, string newValue) => Add(LineFilter.ForReplace(oldValue, newValue));
+
     /// <inheritdoc cref="WholeSnap.WithName"/>
     public LineSnap WithName(string name) =>
         new(_content, _target.WithName(name), _separators, _filters, _filterError);
@@ -74,10 +85,11 @@ public readonly ref struct LineSnap
     private LineSnap Add(LineFilterKind kind, LinePredicate predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
-
-        // A new array per call, so a builder that is reused for two chains is not changed by either
-        return new(_content, _target, _separators, _filters.Add(new LineFilter(kind, predicate)), _filterError);
+        return Add(new LineFilter(kind, predicate));
     }
+
+    // A new array per call, so a builder that is reused for two chains is not changed by either
+    private LineSnap Add(LineFilter filter) => new(_content, _target, _separators, _filters.Add(filter), _filterError);
 
     private void Run()
     {
@@ -95,7 +107,7 @@ public readonly ref struct LineSnap
         bool first = true;
         while (!pipeline.IsFinished && splitter.TryNext(out ReadOnlySpan<char> line))
         {
-            if (!pipeline.Pass(line))
+            if (!pipeline.Pass(ref line))
             {
                 continue;
             }

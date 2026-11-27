@@ -103,6 +103,28 @@ public class NamingDiagnosticsTests
     }
 
     [Test]
+    public async Task ReplaceInTheChain_IsInterceptedAndDoesNotNameTheCall()
+    {
+        GeneratorHarness.Result result = GeneratorHarness.Run("""
+            public class MyTest
+            {
+                [TUnit.Core.Test]
+                public async Task Method()
+                {
+                    await Snap("a 1").Replace(new System.Text.RegularExpressions.Regex(@"\d+"), "#");
+                    await Snap(new System.IO.StringReader("b")).Split().Replace("b", "c");
+                    Snap("c").Replace("c", "d");
+                }
+            }
+            """);
+
+        // Replace is not a name: the second and third calls collide with the first, and the third is discarded
+        await Assert.That(result.CompilationErrors).IsEmpty();
+        await Assert.That(result.GeneratorDiagnostics.Select(d => d.Id)).IsEquivalentTo(["SNAP003", "SNAP003", "SNAP009"]);
+        await Assert.That(result.GeneratedSource!).Contains("Snap0(string arg0)");
+    }
+
+    [Test]
     public async Task UnnamedCallsInDifferentTests_DoNotReportSnap003()
     {
         GeneratorHarness.Result result = GeneratorHarness.Run("""

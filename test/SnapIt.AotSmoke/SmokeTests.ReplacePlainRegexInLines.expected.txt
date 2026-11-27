@@ -1,0 +1,9 @@
+using System;
+
+#region R#
+public class G
+{
+    public string Stamp = "#-#-#T#:#:#";
+    public int Value = #;
+}
+#endregion

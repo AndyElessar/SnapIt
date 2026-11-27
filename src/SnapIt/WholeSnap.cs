@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using SnapIt.Internal;
 
 namespace SnapIt;
@@ -94,6 +95,38 @@ public readonly ref struct WholeSnap
         return IsValid(index, out string? error)
             ? new(_content[..index], _target)
             : new(_content, _target, $"ToIndex: {error}");
+    }
+
+    /// <summary>
+    /// Replaces every match of <paramref name="regex"/>, with the same semantics as
+    /// <see cref="Regex.Replace(string, string)"/> (<c>$1</c>, <c>${name}</c>, <c>$$</c>). Line endings
+    /// are normalized to <c>\n</c> first, so matches may span lines. No match is not an error
+    /// (design.md §6.3).
+    /// </summary>
+    public WholeSnap Replace(Regex regex, string replacement)
+    {
+        ArgumentNullException.ThrowIfNull(regex);
+        ArgumentNullException.ThrowIfNull(replacement);
+        return _filterError is not null
+            ? this
+            : new(regex.Replace(InMemoryComparison.NormalizeToString(_content), replacement), _target);
+    }
+
+    /// <summary>
+    /// Replaces every occurrence of <paramref name="oldValue"/> (ordinal). Line endings in both the
+    /// content and <paramref name="oldValue"/> are normalized to <c>\n</c> first.
+    /// </summary>
+    public WholeSnap Replace(string oldValue, string newValue)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(oldValue);
+        ArgumentNullException.ThrowIfNull(newValue);
+        if (_filterError is not null)
+        {
+            return this;
+        }
+
+        string content = InMemoryComparison.NormalizeToString(_content);
+        return new(content.Replace(InMemoryComparison.NormalizeToString(oldValue), newValue, StringComparison.Ordinal), _target);
     }
 
     /// <summary>

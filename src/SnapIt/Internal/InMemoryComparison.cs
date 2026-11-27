@@ -35,7 +35,11 @@ internal static class InMemoryComparison
 
     /// <summary>\r\n and \r become \n. Text without \r is returned as is, without a copy.</summary>
     private static ReadOnlySpan<char> Normalize(ReadOnlySpan<char> text) =>
-        text.Contains('\r') ? text.ToString().Replace("\r\n", "\n").Replace('\r', '\n') : text;
+        text.Contains('\r') ? NormalizeToString(text) : text;
+
+    /// <summary>\r\n and \r become \n, as a new string (for <c>Replace</c>, design.md §6.3).</summary>
+    public static string NormalizeToString(ReadOnlySpan<char> text) =>
+        text.Contains('\r') ? text.ToString().Replace("\r\n", "\n").Replace('\r', '\n') : text.ToString();
 
     private static ReadOnlySpan<char> WithoutFinalNewline(ReadOnlySpan<char> text) =>
         text.EndsWith('\n') ? text[..^1] : text;

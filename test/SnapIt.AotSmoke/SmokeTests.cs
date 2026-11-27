@@ -12,8 +12,20 @@ public record Order(int Id, string Customer, decimal Total);
 public partial class OrderContext : JsonSerializerContext;
 
 /// <summary>The main inputs and modes, run under NativeAOT (see the project file for how to publish).</summary>
-public class SmokeTests
+public partial class SmokeTests
 {
+    // Replace: a source-generated regex, and a plain one that runs on the interpreter under NativeAOT
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\d{4}-\d{2}-\d{2}T[\d:]+")]
+    private static partial System.Text.RegularExpressions.Regex Stamp { get; }
+
+    [Test]
+    public Task ReplaceGenerated() => Snap(Code).Replace(Stamp, "<stamp>");
+
+    [Test]
+    public Task ReplacePlainRegexInLines() =>
+        Snap(Code).Split().Replace(new System.Text.RegularExpressions.Regex(@"\d+"), "#").Replace("Generated", "G");
+
     private const string Code = """
         using System;
 

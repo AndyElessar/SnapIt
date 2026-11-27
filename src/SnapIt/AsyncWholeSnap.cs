@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using SnapIt.Internal;
 
 namespace SnapIt;
@@ -60,6 +61,24 @@ public readonly struct AsyncWholeSnap
     /// <inheritdoc cref="WholeSnap.Split(ReadOnlySpan{string})"/>
     public AsyncLineSnap Split(params ReadOnlySpan<string> separators) =>
         new(State with { Separators = LineSplitter.ValidateSeparators(separators) });
+
+    /// <inheritdoc cref="WholeSnap.Replace(Regex, string)"/>
+    /// <remarks>The source is read whole: a match may span chunks.</remarks>
+    public AsyncWholeSnap Replace(Regex regex, string replacement)
+    {
+        ArgumentNullException.ThrowIfNull(regex);
+        ArgumentNullException.ThrowIfNull(replacement);
+        return Add(WholeFilter.ForStep(s => s.Replace(regex, replacement)));
+    }
+
+    /// <inheritdoc cref="WholeSnap.Replace(string, string)"/>
+    /// <remarks>The source is read whole: a match may span chunks.</remarks>
+    public AsyncWholeSnap Replace(string oldValue, string newValue)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(oldValue);
+        ArgumentNullException.ThrowIfNull(newValue);
+        return Add(WholeFilter.ForStep(s => s.Replace(oldValue, newValue)));
+    }
 
     /// <inheritdoc cref="WholeSnap.WithName"/>
     public AsyncWholeSnap WithName(string name) => new(State with { Target = State.Target.WithName(name) });

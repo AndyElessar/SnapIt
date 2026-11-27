@@ -13,7 +13,7 @@ internal delegate IAsyncEnumerable<ReadOnlyMemory<char>> ChunkSource(int bufferS
 /// Settings recorded by <see cref="AsyncWholeSnap"/> and <see cref="AsyncLineSnap"/>. The source is
 /// only read when the snapshot runs.
 /// </summary>
-/// <param name="WholeFilters">Whole-mode <c>From</c>/<c>To</c>/<c>FromIndex</c>/<c>ToIndex</c>, in call order.</param>
+/// <param name="WholeFilters">Whole-mode <c>From</c>/<c>To</c>/<c>FromIndex</c>/<c>ToIndex</c>/<c>Replace</c>, in call order.</param>
 /// <param name="Separators">Set by <c>Split</c>; default (uninitialized) otherwise.</param>
 /// <param name="LineFilters">Line-mode filters, in call order.</param>
 internal sealed record AsyncSnapState(
@@ -37,7 +37,7 @@ internal sealed record AsyncSnapState(
         new("This snapshot was not created by Snap(...). Do not use default(AsyncWholeSnap) or default(AsyncLineSnap).");
 
     public Task RunAsync() =>
-        // FromIndex/ToIndex and Split need the whole content; string markers alone are streamed
+        // FromIndex/ToIndex, Replace and Split need the whole content; string markers alone are streamed
         WholeFilters.All(f => f.Marker is not null) && Separators.IsDefaultOrEmpty ? StreamAsync() : ReadAllThenCompareAsync();
 
     /// <summary>Compares chunk by chunk with bounded memory, running string markers on the way.</summary>
@@ -102,18 +102,17 @@ internal sealed record AsyncSnapState(
     }
 }
 
-/// <summary>A recorded whole-mode filter: a string marker, or an index selector.</summary>
-internal sealed record WholeFilter(MarkerFilter? Marker, bool IsFrom, IndexSelector? Selector)
+/// <summary>
+/// A recorded whole-mode step. <see cref="Marker"/> is set for string markers, which can be streamed;
+/// every other step (FromIndex/ToIndex, Replace) needs the whole content.
+/// </summary>
+internal sealed record WholeFilter(MarkerFilter? Marker, Func<WholeSnap, WholeSnap> ApplyTo)
 {
-    public static WholeFilter ForMarker(bool isFrom, string marker) => new(new MarkerFilter(isFrom, marker), isFrom, null);
+    public static WholeFilter ForMarker(bool isFrom, string marker) =>
+        new(new MarkerFilter(isFrom, marker), s => isFrom ? s.From(marker) : s.To(marker));
 
-    public static WholeFilter ForIndex(bool isFrom, IndexSelector selector) => new(null, isFrom, selector);
+    public static WholeFilter ForIndex(bool isFrom, IndexSelector selector) =>
+        new(null, s => isFrom ? s.FromIndex(selector) : s.ToIndex(selector));
 
-    public WholeSnap ApplyTo(WholeSnap snap) => (Marker, IsFrom) switch
-    {
-        ({ } m, true) => snap.From(m.Marker),
-        ({ } m, false) => snap.To(m.Marker),
-        (null, true) => snap.FromIndex(Selector!),
-        (null, false) => snap.ToIndex(Selector!),
-    };
+    public static WholeFilter ForStep(Func<WholeSnap, WholeSnap> step) => new(null, step);
 }

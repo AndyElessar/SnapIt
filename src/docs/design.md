@@ -137,7 +137,7 @@ Diagnostic rules are tracked in `AnalyzerReleases.Shipped.md` / `AnalyzerRelease
 - `IEnumerable<ReadOnlySpan<...>>` is not supported. Iterators cannot yield ref structs (CS9267), so such sources are rarely practical. Use the `ReadOnlyMemory` versions instead.
 - The `ToString()` overload takes `object?`, not a generic `T`. A generic `Snap<T>(T)` would win overload resolution for every argument (identity conversion), so a `List<string>` would print its type name instead of using the `IEnumerable<string>` overload.
 - Synchronous sources are read into memory before comparing: whole mode needs the full content for `FromIndex`/`ToIndex`. Asynchronous sources are streamed chunk by chunk, unless `FromIndex`/`ToIndex` or `Split` need the full content (§6.1).
-- Synchronous sources are read **when `Snap()` is called**, not when the snapshot runs: an `IEnumerable` is enumerated, `ToString()` is called, JSON is serialized, and UTF-8 is decoded right away. Only the comparison is lazy (§3). So an exception while reading (an iterator that throws, invalid JSON) is thrown by the `Snap()` call itself, not returned as a faulted `Task` as for asynchronous sources. A test fails either way, and `Assert.ThrowsAsync(() => Snap(...))` catches both, because it runs the call inside the lambda.
+- Synchronous sources are read **when `Snap()` is called**, not when the snapshot runs: an `IEnumerable` is enumerated, `ToString()` is called, JSON is serialized, and UTF-8 is decoded right away. Only the comparison is lazy (§3). The same holds for `FromIndex`/`ToIndex` callbacks and `Replace` (for example a `RegexMatchTimeoutException`), which also run at once. So an exception while reading (an iterator that throws, invalid JSON) is thrown by the `Snap()` call itself, not returned as a faulted `Task` as for asynchronous sources. A test fails either way, and `Assert.ThrowsAsync(() => Snap(...))` catches both, because it runs the call inside the lambda.
   - Making `WholeSnap` lazy was considered and rejected. It must stay a ref struct to hold span sources, and a lambda cannot capture a ref struct, so it would need a separate field for each kind of source (`Func<string>`, `Utf8JsonReader`, `ReadOnlySpan<byte>`, ...). `From`/`To`/`FromIndex`/`ToIndex` would also have to change from running at once to being recorded. The only gain is the same exception timing as asynchronous sources; there is no speed or memory gain, because the content is read whole either way.
 - `Stream` and `TextReader` sources are owned by the snapshot: they are disposed after reading, so `Snap(File.OpenRead(path))` needs no `using`. A `Stream` is read as UTF-8 unless it starts with a byte order mark of another encoding.
 - Generators do not see each other's output: `MyContext.Default.Type` from the System.Text.Json source generator does not exist while SnapIt's generator runs, so `Snap(value, MyContext.Default.Type)` does not bind yet. The generator then picks the JSON overload by its shape and takes `T` from the first argument; in the final compilation the call binds to the same method.
@@ -186,9 +186,9 @@ Snapshot content must not depend on the culture of the machine that runs the tes
 The builder has two states. The type system limits which operations each state allows, so misuse fails at compile time:
 
 ```text
-Snap(x)         → whole mode  WholeSnap / AsyncWholeSnap : .Split() / From/To (string) / FromIndex/ToIndex / With*
+Snap(x)         → whole mode  WholeSnap / AsyncWholeSnap : .Split() / From/To (string) / FromIndex/ToIndex / Replace / With*
                                                            (async only) .WithCancellation
-  .Split(...)   → line mode   LineSnap / AsyncLineSnap   : Exclude / From/To (LinePredicate) / With*
+  .Split(...)   → line mode   LineSnap / AsyncLineSnap   : Exclude / From/To (LinePredicate) / Replace / With*
 ```
 
 All operations form a pipeline **in call order**. `From`/`To` always keep their markers (both ends inclusive) in both modes; only `ToIndex` has an exclusive end, and its name says it works on an index.
@@ -209,8 +209,8 @@ All operations form a pipeline **in call order**. `From`/`To` always keep their 
   - Why not overloads of `From`/`To`: the old index-based `To(s => s.IndexOf("x") + "x".Length)` silently cut the content when the marker was missing (`-1 + length` is a valid index), and IntelliSense would list both forms side by side with different end semantics. The string-marker form covers the common case and fails clearly.
 - Synchronous sources: the whole content is already in memory, so `From`/`To`/`FromIndex`/`ToIndex` run immediately. A failure (marker not found, bad index) is reported when the snapshot runs (as a faulted `Task`, like every other failure). Later filters are skipped and no received file is written.
 - Asynchronous sources:
-  - Only string markers, no `FromIndex`/`ToIndex`, no `Split`: **streamed** in chunks of 4096 chars (`IAsyncEnumerable` sources use each fragment as one chunk), so memory does not grow with the content. Each marker is a stage that remembers the last (marker length − 1) chars it has seen, so markers that span chunks (even several short chunks) are found. `To` stops reading the source once its marker is found. If a marker is not found, the received file is deleted.
-  - With `FromIndex`/`ToIndex` or `Split`: the source is read whole, then all filters run in call order with the same in-memory implementation as synchronous sources. There is no ordering restriction between string markers and index filters.
+  - Only string markers, no `FromIndex`/`ToIndex`, no `Replace`, no `Split`: **streamed** in chunks of 4096 chars (`IAsyncEnumerable` sources use each fragment as one chunk), so memory does not grow with the content. Each marker is a stage that remembers the last (marker length − 1) chars it has seen, so markers that span chunks (even several short chunks) are found. `To` stops reading the source once its marker is found. If a marker is not found, the received file is deleted.
+  - With `FromIndex`/`ToIndex`, `Replace` or `Split`: the source is read whole, then all steps run in call order with the same in-memory implementation as synchronous sources. There is no ordering restriction between string markers, index filters and `Replace`. (`Replace` cannot stream: a match may span chunks.)
   - The two string-marker implementations (streamed and in memory) must give the same result; equivalence tests check this, like `ComparisonPathsTests`.
   - The chunk size is not public. Text is always handled as chars; there is no byte-based `AsBytes()` (it would need a second, byte-based comparison path for little gain).
 - `Exclude` is not available in whole mode.
@@ -235,6 +235,39 @@ All operations form a pipeline **in call order**. `From`/`To` always keep their 
   - `ReadOnlySpan<char>` has no `Contains(string)` overload in .NET, and SnapIt does not add one. Use the existing APIs: `l.Contains("x", StringComparison.Ordinal)`, `l.StartsWith("x")`, `l.EndsWith("x")`, `l.IndexOf("x") >= 0`, or `l.SequenceEqual("x")`.
 - Processing is streamed and holds one line at a time. Reading stops as soon as a `To` marker is found.
 - Each filter call returns a new builder, so a builder that is reused for two chains is not changed by either.
+- `Replace` (§6.3) is a step of the same pipeline: it changes each line, and later filters see the changed line.
+
+### 6.3 Replace (Scrubbing)
+
+Masks volatile data such as IDs, dates and machine paths, so the snapshot stays stable. Available on all four builders.
+
+- `Replace(Regex regex, string replacement)`: same semantics as `Regex.Replace`, including `$1`, `${name}` and `$$` in the replacement.
+  - It takes a `Regex`, not a pattern string, so `[GeneratedRegex]` and `RegexOptions` work, and the pattern is not parsed again on every call. `[GeneratedRegex]` on a partial property (C# 13) is recommended; a plain `Regex` also works under NativeAOT, where it falls back to the interpreter.
+- `Replace(string oldValue, string newValue)`: plain text, ordinal.
+- Argument checks: a `null` `regex`, `replacement` or `newValue` throws `ArgumentNullException`; an empty or `null` `oldValue` throws `ArgumentException`. (`string.Replace` treats a `null` new value as empty; SnapIt rejects `null` everywhere.)
+- No match is not an error: content without a GUID is normal for a GUID scrubber. (Missing `From`/`To` markers fail because the output would be wrong.)
+- Runs **in call order** with the other steps; later steps see the replaced content. `.Replace(...).From("x")` searches the replaced content, and `.From("x").Replace(...)` only replaces inside what `From` kept.
+- Whole mode:
+  - Line endings are normalized to `\n` before matching, so `(?m)\d+$` and a plain `"a\nb"` also match CRLF content. A plain `oldValue` is normalized too, so `"a\r\nb"` matches as well. Snapshots are compared after normalization anyway (§7.3), so this changes no result. String markers after a `Replace` therefore see `\n` only.
+  - Matches may span lines. A whole-mode `Replace` before `Split()` is applied first.
+  - Synchronous sources replace at once, like `From`/`To`. Asynchronous sources are read whole (§6.1).
+- Line mode: applied to each line, so a match never spans lines. A replacement that contains `\n` is written as is; the line is not split again.
+- Exceptions from the regex (for example `RegexMatchTimeoutException`) are not wrapped. They follow the same timing as a `FromIndex` callback (§5).
+- Sharing scrubbers: write an extension method per builder type that is used, for example:
+
+  ```csharp
+  static partial class Scrubbers
+  {
+      [GeneratedRegex(@"\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b")]
+      private static partial Regex Guid { get; }
+
+      public static WholeSnap ScrubIds(this WholeSnap snap) => snap.Replace(Guid, "<guid>");
+      public static LineSnap ScrubIds(this LineSnap snap) => snap.Replace(Guid, "<guid>");
+  }
+  ```
+
+  The builders are different types (two of them ref structs), so one extension method cannot cover all of them. There is no global setting: parallel tests could affect each other. A reusable value such as `Replacement(Regex, string)` with a `Replace(params ReadOnlySpan<Replacement>)` overload can be added later without a breaking change (§12).
+- "Ignore whitespace" and similar comparison options are not separate flags; use `Replace`.
 
 ## 7. Snapshot Files
 
@@ -385,6 +418,12 @@ public class MyTest
     // MyTest.TwoSnapshots@before_1.expected.txt, MyTest.TwoSnapshots@after_1.expected.txt
 
     [Test]
+    public Task Scrubbed() =>
+        Snap(log)
+            .Replace(Timestamp, "<time>")       // [GeneratedRegex(@"\d{2}:\d{2}:\d{2}")] on a partial property
+            .Replace(Environment.MachineName, "<machine>");
+
+    [Test]
     public Task Json() => Snap(person, MyJsonContext.Default.Person);
 
     [Test]
@@ -452,3 +491,5 @@ Reads `*.received.txt` and `*.expected.txt` and shows the differences to users o
 - JSON output options: sorted keys, for APIs whose property order is not stable
 - A token dump of `Utf8JsonReader` (one token per line) under a separate name, for example `SnapTokens`
 - `LinePredicate` helpers, for example `From(Line.Contains("x"))` (§6.2)
+- Reusable replacements for every mode: a `Replacement(Regex, string)` value and `Replace(params ReadOnlySpan<Replacement>)` (§6.3)
+- Built-in scrubbers `ScrubGuids()`, `ScrubDates()`, which give the same value the same numbered placeholder (`Guid_1`, `Guid_2`), so the snapshot still shows that two places hold the same ID. Needs a `MatchEvaluator` with numbering state

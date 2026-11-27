@@ -1,0 +1,9 @@
+using System;
+
+#region R1
+public class Generated
+{
+    public string Stamp = "<stamp>";
+    public int Value = 42;
+}
+#endregion

@@ -1,0 +1,260 @@
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
+using SnapIt.Internal;
+
+namespace SnapIt.Tests;
+
+/// <summary>Replace in whole and line mode, for synchronous and asynchronous sources (design.md §6.3).</summary>
+public partial class ReplaceTests
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("snapit-").FullName;
+
+    [After(Test)]
+    public void Cleanup() => Directory.Delete(_dir, recursive: true);
+
+    private SnapshotTarget Target => new(_dir, "MyTest.Method");
+
+    private async Task<string> Received(Func<Task> snap)
+    {
+        await Assert.ThrowsAsync<SnapshotMismatchException>(snap);
+        return File.ReadAllText(Target.ReceivedPath);
+    }
+
+    [GeneratedRegex(@"\d+")]
+    private static partial Regex Digits { get; }
+
+    [GeneratedRegex(@"(?<y>\d{4})-\d{2}-\d{2}")]
+    private static partial Regex Date { get; }
+
+    [GeneratedRegex(@"(?m)\d$")]
+    private static partial Regex DigitAtLineEnd { get; }
+
+    [GeneratedRegex(@"(?m)\d+$")]
+    private static partial Regex NumberAtLineEnd { get; }
+
+    [GeneratedRegex(@"start\n.*\nend")]
+    private static partial Regex Block { get; }
+
+    [GeneratedRegex(@"a\nb")]
+    private static partial Regex TwoLines { get; }
+
+    /// <summary>Catastrophic backtracking with a 1 ms timeout: matching "aaa…b" times out.</summary>
+    [GeneratedRegex("(a+)+$", RegexOptions.None, matchTimeoutMilliseconds: 1)]
+    private static partial Regex Slow { get; }
+
+    private static readonly string SlowInput = new string('a', 40) + "b";
+
+    // Whole mode
+
+    [Test]
+    public async Task Regex_ReplacesEveryMatch()
+    {
+        string received = await Received(() => SnapFactory.Create("id 12, id 345", Target).Replace(Digits, "<n>"));
+
+        await Assert.That(received).IsEqualTo("id <n>, id <n>");
+    }
+
+    [Test]
+    public async Task Regex_SupportsSubstitutions()
+    {
+        string received = await Received(() =>
+            SnapFactory.Create("2026-11-28", Target).Replace(Date,"${y}-XX-XX $$"));
+
+        await Assert.That(received).IsEqualTo("2026-XX-XX $");
+    }
+
+    [Test]
+    public async Task Text_ReplacesOrdinally()
+    {
+        string received = await Received(() => SnapFactory.Create(@"C:\Users\Me\a, c:\users\me\b", Target).Replace(@"C:\Users\Me", "<home>"));
+
+        await Assert.That(received).IsEqualTo(@"<home>\a, c:\users\me\b");
+    }
+
+    [Test]
+    public async Task NoMatch_IsNotAnError()
+    {
+        string received = await Received(() => SnapFactory.Create("no digits", Target).Replace(Digits, "<n>").Replace("x", "y"));
+
+        await Assert.That(received).IsEqualTo("no digits");
+    }
+
+    [Test]
+    public async Task LineEndings_AreNormalizedBeforeMatching()
+    {
+        string received = await Received(() => SnapFactory.Create("a 1\r\nb 2\rc 3", Target)
+            .Replace(DigitAtLineEnd, "<n>")
+            .Replace("b <n>\nc", "B\nC")
+            .Replace("\r\n", "|"));   // The text is normalized too, so it matches the \n left by the normalization
+
+        await Assert.That(received).IsEqualTo("a <n>|B|C <n>");
+    }
+
+    [Test]
+    public async Task Matches_MaySpanLines()
+    {
+        string received = await Received(() => SnapFactory.Create("start\nnoise\nend", Target).Replace(Block, "<block>"));
+
+        await Assert.That(received).IsEqualTo("<block>");
+    }
+
+    [Test]
+    public async Task MarkersAfterReplace_SeeTheReplacedContent()
+    {
+        string received = await Received(() => SnapFactory.Create("x 1 [a 2] y", Target).Replace(Digits, "#").From("[a #").To("]"));
+
+        await Assert.That(received).IsEqualTo("[a #]");
+    }
+
+    [Test]
+    public async Task ReplaceAfterMarkers_OnlyChangesWhatIsKept()
+    {
+        string received = await Received(() => SnapFactory.Create("1 [2] 3", Target).From("[").To("]").Replace(Digits, "#"));
+
+        await Assert.That(received).IsEqualTo("[#]");
+    }
+
+    [Test]
+    public async Task ReplaceAfterAFilterError_IsSkipped()
+    {
+        // The slow regex would time out if it ran
+        await Assert.ThrowsAsync<SnapshotFilterException>(() =>
+            SnapFactory.Create(SlowInput, Target).From("missing").Replace(Slow, "x"));
+    }
+
+    [Test]
+    public async Task RegexExceptions_AreNotWrapped_AndThrownAtOnceForSynchronousSources()
+    {
+        await Assert.That(() => { _ = SnapFactory.Create(SlowInput, Target).Replace(Slow, "x"); })
+            .Throws<RegexMatchTimeoutException>();
+    }
+
+    [Test]
+    public async Task InvalidArguments_Throw()
+    {
+        await Assert.That(() => { _ = SnapFactory.Create("x", Target).Replace((Regex)null!, "x"); }).Throws<ArgumentNullException>();
+        await Assert.That(() => { _ = SnapFactory.Create("x", Target).Replace(Digits, null!); }).Throws<ArgumentNullException>();
+        await Assert.That(() => { _ = SnapFactory.Create("x", Target).Replace("", "y"); }).Throws<ArgumentException>();
+        await Assert.That(() => { _ = SnapFactory.Create("x", Target).Replace((string)null!, "y"); }).Throws<ArgumentException>();
+        await Assert.That(() => { _ = SnapFactory.Create("x", Target).Replace("x", null!); }).Throws<ArgumentNullException>();
+    }
+
+    // Line mode
+
+    [Test]
+    public async Task LineMode_ReplacesEachLine_AndLaterFiltersSeeTheResult()
+    {
+        string received = await Received(() => SnapFactory.Create("a 1\nb 2\nc 3", Target)
+            .Split()
+            .Replace(Digits, "#")
+            .Exclude(l => l.SequenceEqual("b #")));
+
+        await Assert.That(received).IsEqualTo("a #\nc #");
+    }
+
+    [Test]
+    public async Task LineMode_FiltersBeforeReplace_SeeTheOriginalLine()
+    {
+        string received = await Received(() => SnapFactory.Create("a 1\nb 2\nc 3", Target)
+            .Split()
+            .From(l => l.EndsWith("2"))
+            .Replace("b", "B"));
+
+        await Assert.That(received).IsEqualTo("B 2\nc 3");
+    }
+
+    [Test]
+    public async Task LineMode_NeverMatchesAcrossLines()
+    {
+        string received = await Received(() => SnapFactory.Create("a\nb", Target).Split().Replace(TwoLines, "x").Replace("a\nb", "y"));
+
+        await Assert.That(received).IsEqualTo("a\nb");
+    }
+
+    [Test]
+    public async Task LineMode_ReplacementWithNewline_IsNotSplitAgain()
+    {
+        string received = await Received(() => SnapFactory.Create("a\nb", Target)
+            .Split()
+            .Replace("a", "x\ny")
+            .Exclude(l => l.SequenceEqual("y")));   // "x\ny" is still one line
+
+        await Assert.That(received).IsEqualTo("x\ny\nb");
+    }
+
+    [Test]
+    public async Task WholeModeReplaceBeforeSplit_IsAppliedFirst()
+    {
+        string received = await Received(() => SnapFactory.Create("a\nb\nc", Target).Replace("a\nb", "ab").Split().Exclude(l => l.SequenceEqual("c")));
+
+        await Assert.That(received).IsEqualTo("ab");
+    }
+
+    [Test]
+    public async Task LineMode_InvalidArguments_Throw()
+    {
+        await Assert.That(() => { _ = SnapFactory.Create("x", Target).Split().Replace((Regex)null!, "x"); }).Throws<ArgumentNullException>();
+        await Assert.That(() => { _ = SnapFactory.Create("x", Target).Split().Replace("", "y"); }).Throws<ArgumentException>();
+    }
+
+    // Asynchronous sources
+
+    [Test]
+    public async Task Async_WholeMode_GivesTheSameResultAsSynchronous()
+    {
+        const string content = "a 1\r\nb 22 [3]\r\nc";
+
+        string sync = await Received(() => SnapFactory.Create(content, Target)
+            .Replace(NumberAtLineEnd, "<end>").Replace(Digits, "#").From("b").To("]"));
+        File.Delete(Target.ReceivedPath);
+
+        string async = await Received(() => SnapFactory.Create(Produce(content), Target)
+            .Replace(NumberAtLineEnd, "<end>").Replace(Digits, "#").From("b").To("]"));
+
+        await Assert.That(async).IsEqualTo(sync);
+        await Assert.That(async).IsEqualTo("b # [#]");
+    }
+
+    [Test]
+    public async Task Async_MarkersBeforeReplace_RunInCallOrder()
+    {
+        string received = await Received(() => SnapFactory.Create(Produce("1 [2] 3"), Target).From("[").Replace(Digits, "#").To("]"));
+
+        await Assert.That(received).IsEqualTo("[#]");
+    }
+
+    [Test]
+    public async Task Async_LineMode_ReplacesEachLine()
+    {
+        string received = await Received(() => SnapFactory.Create(new StringReader("a 1\r\nb 2"), Target)
+            .Split()
+            .Replace(Digits, "#")
+            .Replace("b", "B"));
+
+        await Assert.That(received).IsEqualTo("a #\nB #");
+    }
+
+    [Test]
+    public async Task Async_RegexExceptions_FaultTheTask()
+    {
+        Task snap = SnapFactory.Create(new StringReader(SlowInput), Target).Replace(Slow, "x");
+
+        await Assert.ThrowsAsync<RegexMatchTimeoutException>(() => snap);
+    }
+
+    [Test]
+    public async Task Async_InvalidArguments_Throw()
+    {
+        await Assert.That(() => SnapFactory.Create(new StringReader("x"), Target).Replace((Regex)null!, "x")).Throws<ArgumentNullException>();
+        await Assert.That(() => SnapFactory.Create(new StringReader("x"), Target).Split().Replace("", "y")).Throws<ArgumentException>();
+    }
+
+    private static async IAsyncEnumerable<string> Produce(string text, [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        foreach (char[] chunk in text.Chunk(2))
+        {
+            await Task.Yield();
+            yield return new string(chunk);
+        }
+    }
+}
