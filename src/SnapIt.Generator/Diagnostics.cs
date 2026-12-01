@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
 
 namespace SnapIt.Generator;
@@ -5,6 +6,46 @@ namespace SnapIt.Generator;
 internal static class Diagnostics
 {
     private const string Category = "SnapIt";
+
+    /// <summary>The diagnostics that depend on one call only.</summary>
+    public static IEnumerable<DiagnosticInfo> ForCall(SnapCall call)
+    {
+        if (call.MissingName)
+        {
+            yield return new DiagnosticInfo(MissingName, call.Source);
+        }
+        else if (!call.IsGenerated)
+        {
+            yield return new DiagnosticInfo(UnsupportedFramework, call.Source, call.UnsupportedFramework, call.UnsupportedRequirement);
+        }
+        else
+        {
+            if (call.TypeWithoutToString is not null)
+            {
+                yield return new DiagnosticInfo(MissingToString, call.Source, call.TypeWithoutToString);
+            }
+
+            foreach (ParameterWithoutToString parameter in call.ParametersWithoutToString)
+            {
+                yield return new DiagnosticInfo(ParameterWithoutToString, call.Source, parameter.Name, parameter.Type);
+            }
+
+            if (call.JoinedCollectionType is not null)
+            {
+                yield return new DiagnosticInfo(JoinedCollection, call.Source, call.JoinedCollectionType);
+            }
+
+            if (call.HasConstantCaseName)
+            {
+                yield return new DiagnosticInfo(ConstantCaseName, call.Source, call.MethodName);
+            }
+        }
+
+        if (call.IsDiscarded)
+        {
+            yield return new DiagnosticInfo(DiscardedResult, call.Source);
+        }
+    }
 
     public static readonly DiagnosticDescriptor MissingName = new(
         id: "SNAP001",

@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using PolyType.Roslyn;
 
 namespace SnapIt.Generator;
 
@@ -23,15 +24,31 @@ internal static class SnapCallParser
         _ => null,
     };
 
-    public static SnapCall? TryParse(GeneratorSyntaxContext context, CancellationToken ct)
+    /// <summary>
+    /// Parses a candidate once: an interceptable call, a SnapIt call that cannot be resolved (SNAP006),
+    /// or null for every other call.
+    /// </summary>
+    public static ParsedSnap? Parse(GeneratorSyntaxContext context, CancellationToken ct)
     {
         InvocationExpressionSyntax invocation = (InvocationExpressionSyntax)context.Node;
         SemanticModel model = context.SemanticModel;
 
         IInvocationOperation? operation = model.GetOperation(invocation, ct) as IInvocationOperation;
         IMethodSymbol? target = operation?.TargetMethod ?? ResolveJsonOverload(invocation, model, ct);
-        if (target is null
-            || target.Name is not ("Snap" or "SnapLines")
+        if (target is null)
+        {
+            UnresolvedSnap? unresolved = FindUnresolved(invocation, model, ct);
+            return unresolved is null ? null : new ParsedSnap(null, unresolved);
+        }
+
+        SnapCall? call = TryParse(invocation, model, operation, target, ct);
+        return call is null ? null : new ParsedSnap(call, null);
+    }
+
+    private static SnapCall? TryParse(
+        InvocationExpressionSyntax invocation, SemanticModel model, IInvocationOperation? operation, IMethodSymbol target, CancellationToken ct)
+    {
+        if (target.Name is not ("Snap" or "SnapLines")
             || target.ContainingType?.ToDisplayString() != SnapshotType)
         {
             return null;
@@ -88,11 +105,11 @@ internal static class SnapCallParser
         bool hasConstantCaseName = needsArguments && hasCaseName && chain.CaseName is not null;
 
         // SNAP008: values of these parameters would all format as their type name
-        string parametersWithoutToString = needsArguments && !hasCaseName
-            ? string.Join("\n", method!.Parameters
+        ImmutableEquatableArray<ParameterWithoutToString> parametersWithoutToString = needsArguments && !hasCaseName
+            ? [.. method!.Parameters
                 .Where(p => names.Contains(p.Name) && LacksToString(NamedType(p.Type)))
-                .Select(p => p.Name + "\t" + NamedType(p.Type).ToDisplayString()))
-            : "";
+                .Select(p => new ParameterWithoutToString(p.Name, NamedType(p.Type).ToDisplayString()))]
+            : [];
 
         ExpressionSyntax nameSyntax = GetNameSyntax(invocation);
         FileLinePositionSpan lineSpan = nameSyntax.GetLocation().GetLineSpan();
@@ -365,15 +382,8 @@ internal static class SnapCallParser
     /// SNAP006: a call to SnapIt's <c>Snap</c> that cannot be resolved while generating code, so it
     /// would not be intercepted. Returns null for every other call.
     /// </summary>
-    public static UnresolvedSnap? TryFindUnresolved(GeneratorSyntaxContext context, CancellationToken ct)
+    private static UnresolvedSnap? FindUnresolved(InvocationExpressionSyntax invocation, SemanticModel model, CancellationToken ct)
     {
-        InvocationExpressionSyntax invocation = (InvocationExpressionSyntax)context.Node;
-        SemanticModel model = context.SemanticModel;
-        if (model.GetOperation(invocation, ct) is IInvocationOperation || ResolveJsonOverload(invocation, model, ct) is not null)
-        {
-            return null;
-        }
-
         SymbolInfo info = model.GetSymbolInfo(invocation.Expression, ct);
         bool isSnapIt = info.CandidateSymbols
             .OfType<IMethodSymbol>()
@@ -385,7 +395,7 @@ internal static class SnapCallParser
 
         ExpressionSyntax nameSyntax = GetNameSyntax(invocation);
         FileLinePositionSpan lineSpan = nameSyntax.GetLocation().GetLineSpan();
-        return new UnresolvedSnap(GetName(invocation.Expression)!, invocation.SyntaxTree.FilePath, nameSyntax.Span, lineSpan.Span);
+        return new UnresolvedSnap(GetName(invocation.Expression)!, new SourceSpan(invocation.SyntaxTree.FilePath, nameSyntax.Span, lineSpan.Span));
     }
 
     /// <summary>Nested types are joined with '.'; generic types drop their type arguments.</summary>

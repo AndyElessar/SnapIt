@@ -62,4 +62,46 @@ public class CacheabilityTests
         await Assert.That(callReasons).All().Satisfy(r => r.IsIn(IncrementalStepRunReason.Cached, IncrementalStepRunReason.Unchanged));
         await Assert.That(outputReasons).All().Satisfy(r => r.IsIn(IncrementalStepRunReason.Cached, IncrementalStepRunReason.Unchanged));
     }
+
+    [Test]
+    public async Task EditInOneSnapFile_ReemitsOnlyThatFile()
+    {
+        SyntaxTree first = CSharpSyntaxTree.ParseText(Tests, ParseOptions, @"C:\repo\tests\FirstTests.cs");
+        SyntaxTree second = CSharpSyntaxTree.ParseText(
+            "public class SecondTest { [TUnit.Core.Test] public Task Method() => Snap(\"y\"); }",
+            ParseOptions,
+            @"C:\repo\tests\SecondTests.cs");
+        CSharpCompilation compilation = CSharpCompilation.Create(
+            "TestAssembly",
+            [first, second],
+            [.. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+                .Append(typeof(Snapshot).Assembly.Location)
+                .Append(typeof(TestAttribute).Assembly.Location)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(path => MetadataReference.CreateFromFile(path))],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            [new SnapGenerator().AsSourceGenerator()],
+            parseOptions: ParseOptions,
+            driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
+
+        driver = driver.RunGenerators(compilation);
+
+        // A comment changes the file's checksum, so the interceptable locations of its calls change
+        CSharpCompilation edited = compilation.ReplaceSyntaxTree(
+            first, CSharpSyntaxTree.ParseText(Tests + "\n// edited", ParseOptions, @"C:\repo\tests\FirstTests.cs"));
+        GeneratorRunResult result = driver.RunGenerators(edited).GetRunResult().Results.Single();
+
+        IncrementalStepRunReason[] fileReasons =
+        [
+            .. result.TrackedSteps["InterceptorFiles"].SelectMany(s => s.Outputs).Select(o => o.Reason),
+        ];
+
+        Console.WriteLine("InterceptorFiles: " + string.Join(", ", fileReasons));
+
+        await Assert.That(result.GeneratedSources.Length).IsEqualTo(2);
+        await Assert.That(fileReasons.Count(r => r == IncrementalStepRunReason.Modified)).IsEqualTo(1);
+        await Assert.That(fileReasons.Count(r => r is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged)).IsEqualTo(1);
+    }
 }

@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis.Text;
+using PolyType.Roslyn;
 
 namespace SnapIt.Generator;
 
@@ -18,9 +19,7 @@ namespace SnapIt.Generator;
 /// The file name as far as it is known at compile time (argument values written as <c>…</c>), for
 /// SNAP007; null when a non-constant <c>WithName</c>/<c>WithCaseName</c> decides it.
 /// </param>
-/// <param name="ParametersWithoutToString">
-/// SNAP008: one <c>name\ttype</c> line per test parameter whose type does not override ToString; empty when none.
-/// </param>
+/// <param name="ParametersWithoutToString">SNAP008: test parameters whose type does not override ToString; empty when none.</param>
 /// <param name="ClassDirectory"><c>[SnapItOptions(Directory = ...)]</c> of the test class; null when not set.</param>
 /// <param name="ParameterNames">
 /// Comma-separated test method parameter names. An empty entry marks an excluded parameter
@@ -52,7 +51,7 @@ internal sealed record SnapCall(
     bool HasCaseName,
     bool HasConstantCaseName,
     string? StaticName,
-    string ParametersWithoutToString,
+    ImmutableEquatableArray<ParameterWithoutToString> ParametersWithoutToString,
     string? ClassDirectory,
     string ParameterNames,
     string ArgumentsExpression,
@@ -72,7 +71,19 @@ internal sealed record SnapCall(
 
     /// <summary>A test-method call that keeps the default name (SNAP003 checks these per method).</summary>
     public bool IsUnnamedTestCall => IsTestMethod && !HasName && !HasCaseName;
+
+    /// <summary>Where diagnostics about this call are reported: the <c>Snap</c> name.</summary>
+    public SourceSpan Source => new(FilePath, Span, LineSpan);
 }
 
+/// <summary>SNAP008: a test parameter whose type does not override ToString.</summary>
+internal readonly record struct ParameterWithoutToString(string Name, string Type);
+
 /// <summary>A call to SnapIt's <c>Snap</c> that cannot be resolved while generating code (SNAP006).</summary>
-internal sealed record UnresolvedSnap(string MethodName, string FilePath, TextSpan Span, LinePositionSpan LineSpan);
+internal sealed record UnresolvedSnap(string MethodName, SourceSpan Source);
+
+/// <summary>What a <c>Snap</c> candidate turned out to be: exactly one of the two is set.</summary>
+internal sealed record ParsedSnap(SnapCall? Call, UnresolvedSnap? Unresolved);
+
+/// <summary>The intercepted calls of one source file, emitted as one generated file.</summary>
+internal sealed record InterceptorFile(string FilePath, ImmutableEquatableArray<SnapCall> Calls, ProjectSettings Settings);
