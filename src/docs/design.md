@@ -220,9 +220,9 @@ Snap(order, Writers.MsgPackJson);   // a static field or method, to share one wr
 The builder has two states. The type system limits which operations each state allows, so misuse fails at compile time:
 
 ```text
-Snap(x)         → whole mode  WholeSnap / AsyncWholeSnap : .Split() / From/To (string) / FromIndex/ToIndex / Replace / With*
+Snap(x)         → whole mode  WholeSnap / AsyncWholeSnap : .Split() / From/To (string) / FromIndex/ToIndex / Replace / ScrubGuids / With*
                                                            (async only) .WithCancellation
-  .Split(...)   → line mode   LineSnap / AsyncLineSnap   : Exclude / From/To (LinePredicate) / Replace / With*
+  .Split(...)   → line mode   LineSnap / AsyncLineSnap   : Exclude / From/To (LinePredicate) / Replace / ScrubGuids / With*
 ```
 
 All operations form a pipeline **in call order**. `From`/`To` always keep their markers (both ends inclusive) in both modes; only `ToIndex` has an exclusive end, and its name says it works on an index.
@@ -264,9 +264,22 @@ All operations form a pipeline **in call order**. `From`/`To` always keep their 
   - If a marker is not found, the snapshot fails with `SnapshotFilterException` when it runs, and the partly written received file is deleted.
 - Filters run **in call order**; each filter only sees the lines that earlier filters kept. For example, `Exclude` before `From` can hide a marker line, and `Exclude` after `From`/`To` filters inside the block.
 - Whole-mode `From`/`To`/`FromIndex`/`ToIndex` before `Split()` are applied first.
-- Line mode has no string-marker `From`/`To` overload: "the line that contains `x`" is a different meaning from whole mode's "starting at `x`", and the same name with two meanings is what this design avoids. A `LinePredicate` helper such as `Line.Contains("x")` may come later (§12).
+- Line mode has no string-marker `From`/`To` overload: "the line that contains `x`" is a different meaning from whole mode's "starting at `x`", and the same name with two meanings is what this design avoids. `From(Line.Contains("x"))` says which meaning is used.
 - Line predicates use the `LinePredicate` delegate: `bool (ReadOnlySpan<char> line)`.
-  - `ReadOnlySpan<char>` has no `Contains(string)` overload in .NET, and SnapIt does not add one. Use the existing APIs: `l.Contains("x", StringComparison.Ordinal)`, `l.StartsWith("x")`, `l.EndsWith("x")`, `l.IndexOf("x") >= 0`, or `l.SequenceEqual("x")`.
+  - `ReadOnlySpan<char>` has no `Contains(string)` overload in .NET, and SnapIt does not add one. In a lambda, use the existing APIs: `l.Contains("x", StringComparison.Ordinal)`, `l.StartsWith("x")`, `l.EndsWith("x")`, `l.IndexOf("x") >= 0`, or `l.SequenceEqual("x")`.
+- The static class `Line` has ready-made predicates for the common cases, so most filters need no lambda:
+
+  | Predicate | Matches a line that |
+  | --- | --- |
+  | `Line.Contains("x")` | contains `x` |
+  | `Line.StartsWith("x")` / `Line.EndsWith("x")` | starts / ends with `x` |
+  | `Line.Is("x")` | is exactly `x` (not named `Equals`, which would sit next to the static `object.Equals`) |
+  | `Line.Matches(regex)` | has a match of the regex |
+  | `Line.IsBlank` | is empty or only white space |
+
+  - Text is compared ordinally. `Contains`/`StartsWith`/`EndsWith` reject an empty or `null` value with `ArgumentException`; `Is("")` matches an empty line; a `null` argument throws `ArgumentNullException`.
+  - Each call returns a `LinePredicate`, so the builders need no new overloads. Other cases (ignoring case, combining conditions) stay lambdas; there is no `Not`/`And`/`Or`.
+  - `Line` is in the `SnapIt` namespace, which is not imported automatically (only `SnapIt.Snapshot` is, as a static using, §3), so it needs `using SnapIt;`. The same holds for `Replacement` and the builder types.
 - Processing is streamed and holds one line at a time. Reading stops as soon as a `To` marker is found.
 - Each filter call returns a new builder, so a builder that is reused for two chains is not changed by either.
 - `Replace` (§6.3) is a step of the same pipeline: it changes each line, and later filters see the changed line.
@@ -278,7 +291,10 @@ Masks volatile data such as IDs, dates and machine paths, so the snapshot stays 
 - `Replace(Regex regex, string replacement)`: same semantics as `Regex.Replace`, including `$1`, `${name}` and `$$` in the replacement.
   - It takes a `Regex`, not a pattern string, so `[GeneratedRegex]` and `RegexOptions` work, and the pattern is not parsed again on every call. `[GeneratedRegex]` on a partial property (C# 13) is recommended; a plain `Regex` also works under NativeAOT, where it falls back to the interpreter.
 - `Replace(string oldValue, string newValue)`: plain text, ordinal.
-- Argument checks: a `null` `regex`, `replacement` or `newValue` throws `ArgumentNullException`; an empty or `null` `oldValue` throws `ArgumentException`. (`string.Replace` treats a `null` new value as empty; SnapIt rejects `null` everywhere.)
+- `Replace(Regex regex, MatchEvaluator evaluator)`: same semantics as `Regex.Replace(string, MatchEvaluator)`, for replacements that are computed from the match. State kept by the evaluator is the caller's: in line mode it is called for the matches of every line, and a builder that runs twice calls it twice.
+- `Replace(params ReadOnlySpan<Replacement> replacements)`: applies reusable replacements in order (see "Sharing scrubbers" below). The same as calling `Replace` once for each.
+- `ScrubGuids()`: replaces GUIDs with numbered placeholders (see "Built-in scrubbers" below).
+- Argument checks: a `null` `regex`, `replacement`, `newValue`, `evaluator` or `Replacement` throws `ArgumentNullException`; an empty or `null` `oldValue` throws `ArgumentException`. (`string.Replace` treats a `null` new value as empty; SnapIt rejects `null` everywhere.)
 - No match is not an error: content without a GUID is normal for a GUID scrubber. (Missing `From`/`To` markers fail because the output would be wrong.)
 - Runs **in call order** with the other steps; later steps see the replaced content. `.Replace(...).From("x")` searches the replaced content, and `.From("x").Replace(...)` only replaces inside what `From` kept.
 - Whole mode:
@@ -287,20 +303,35 @@ Masks volatile data such as IDs, dates and machine paths, so the snapshot stays 
   - Synchronous sources replace at once, like `From`/`To`. Asynchronous sources are read whole (§6.1).
 - Line mode: applied to each line, so a match never spans lines. A replacement that contains `\n` is written as is; the line is not split again.
 - Exceptions from the regex (for example `RegexMatchTimeoutException`) are not wrapped. They follow the same timing as a `FromIndex` callback (§5).
-- Sharing scrubbers: write an extension method per builder type that is used, for example:
+- Sharing scrubbers: a `Replacement` holds one replacement and works on all four builders, so a set of scrubbers is one array:
 
   ```csharp
   static partial class Scrubbers
   {
-      [GeneratedRegex(@"\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b")]
-      private static partial Regex Guid { get; }
+      [GeneratedRegex(@"\d{2}:\d{2}:\d{2}")]
+      private static partial Regex Time { get; }
 
-      public static WholeSnap ScrubIds(this WholeSnap snap) => snap.Replace(Guid, "<guid>");
-      public static LineSnap ScrubIds(this LineSnap snap) => snap.Replace(Guid, "<guid>");
+      public static readonly Replacement[] All =
+      [
+          Replacement.Guids,
+          new(Time, "<time>"),
+          new(Environment.MachineName, "<machine>"),
+      ];
   }
+
+  Snap(log).Replace(Scrubbers.All);
+  Snap(stream).Split().Replace(Scrubbers.All);
   ```
 
-  The builders are different types (two of them ref structs), so one extension method cannot cover all of them. There is no global setting: parallel tests could affect each other. A reusable value such as `Replacement(Regex, string)` with a `Replace(params ReadOnlySpan<Replacement>)` overload can be added later without a breaking change (§12).
+  - The builders are different types (two of them ref structs), so one extension method cannot cover all of them; that is why `Replacement` exists. There is no global setting: parallel tests could affect each other.
+  - `Replacement` is a sealed class with one constructor per `Replace` overload (`(Regex, string)`, `(string, string)`, `(Regex, MatchEvaluator)`) and the same argument checks, which run when it is created. It is immutable and can be shared by tests that run in parallel.
+  - A class, not a struct: it lives in `static readonly` fields, so allocation does not matter, and the built-in scrubbers are instances with their own behaviour.
+  - On each builder a `Replacement` does exactly what the matching `Replace` overload does there (whole mode normalizes line endings first, line mode works line by line).
+- Built-in scrubbers: `ScrubGuids()` on all four builders, and `Replacement.Guids` for a shared array.
+  - Each GUID becomes `Guid_1`, `Guid_2`, ... in order of first appearance. The same GUID always gets the same number (ignoring case), so the snapshot still shows that two places hold the same ID. The format follows Verify, and needs no quoting anywhere.
+  - Only the hyphenated form is matched (`3f2a8c1e-...`, 8-4-4-4-12 hex digits), and only when it is not part of a longer run of letters or digits. An underscore may touch it (`id_3f2a8c1e-...`), which `\b` would not allow. The 32-digit form without hyphens is not matched: it cannot be told from a hash. Braces around a GUID stay.
+  - Numbering starts again for each call and each run: it covers the whole content in whole mode and all lines in line mode, and a builder that is reused does not continue the numbers of an earlier run. `Replacement.Guids` is one shared instance; its numbering state is created per run.
+  - Dates are not scrubbed: there are too many formats, and they depend on culture. Use `Replace(regex, "<date>")` (§12).
 - "Ignore whitespace" and similar comparison options are not separate flags; use `Replace`.
 
 ### 6.4 Binary Mode (`SnapBinary`)
@@ -468,9 +499,9 @@ public class MyTest
     public Task Lines() =>
         Snap(code)
             .Split()
-            .Exclude(l => l.StartsWith("using "))
-            .From(l => l.Contains("#region R1", StringComparison.Ordinal))
-            .To(l => l.Contains("#endregion", StringComparison.Ordinal));
+            .Exclude(Line.StartsWith("using "))
+            .From(Line.Contains("#region R1"))
+            .To(l => l.Contains("#endregion", StringComparison.OrdinalIgnoreCase));   // a lambda for other cases
 
     [Test]
     public Task Markers() =>
@@ -492,6 +523,7 @@ public class MyTest
     [Test]
     public Task Scrubbed() =>
         Snap(log)
+            .ScrubGuids()                       // Guid_1, Guid_2, ...
             .Replace(Timestamp, "<time>")       // [GeneratedRegex(@"\d{2}:\d{2}:\d{2}")] on a partial property
             .Replace(Environment.MachineName, "<machine>");
 
@@ -563,8 +595,6 @@ Reads `*.received.txt` and `*.expected.txt` and shows the differences to users o
 - JSON DOM inputs: `JsonDocument`, `JsonElement`, `JsonNode` (they interact with `Snap(object?)` overload resolution and SNAP002)
 - JSON output options: sorted keys, for APIs whose property order is not stable
 - A token dump of `Utf8JsonReader` (one token per line) under a separate name, for example `SnapTokens`
-- `LinePredicate` helpers, for example `From(Line.Contains("x"))` (§6.2)
-- Reusable replacements for every mode: a `Replacement(Regex, string)` value and `Replace(params ReadOnlySpan<Replacement>)` (§6.3)
 - Asynchronous writers, and more binary inputs (`PipeReader`, `IAsyncEnumerable<ReadOnlyMemory<byte>>`) (§5.4, §6.4)
 - A custom file extension, for example `WithExtension("msgpack")` (§6.4)
-- Built-in scrubbers `ScrubGuids()`, `ScrubDates()`, which give the same value the same numbered placeholder (`Guid_1`, `Guid_2`), so the snapshot still shows that two places hold the same ID. Needs a `MatchEvaluator` with numbering state
+- `ScrubDates()`, numbered like `ScrubGuids()` (§6.3). Probably ISO 8601 only

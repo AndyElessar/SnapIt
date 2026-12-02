@@ -1,0 +1,3 @@
+10:15:03 order Guid_2 created
+
+10:15:04 order Guid_1 shipped

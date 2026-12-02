@@ -1,0 +1,4 @@
+<time> order Guid_1 created
+<time> order Guid_2 created
+
+<time> order Guid_1 shipped

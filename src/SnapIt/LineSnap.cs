@@ -58,6 +58,32 @@ public readonly ref struct LineSnap
     /// <summary>Replaces every occurrence of <paramref name="oldValue"/> (ordinal) in each line.</summary>
     public LineSnap Replace(string oldValue, string newValue) => Add(LineFilter.ForReplace(oldValue, newValue));
 
+    /// <summary>
+    /// Replaces every match of <paramref name="regex"/> in each line with the text
+    /// <paramref name="evaluator"/> returns for it. The evaluator is called for the matches of every
+    /// line; state it keeps is the caller's.
+    /// </summary>
+    public LineSnap Replace(Regex regex, MatchEvaluator evaluator) => Add(LineFilter.ForReplace(regex, evaluator));
+
+    /// <inheritdoc cref="WholeSnap.Replace(ReadOnlySpan{Replacement})"/>
+    public LineSnap Replace(params ReadOnlySpan<Replacement> replacements)
+    {
+        LineSnap snap = this;
+        foreach (Replacement replacement in replacements)
+        {
+            ArgumentNullException.ThrowIfNull(replacement);
+            snap = snap.Add(replacement.Line);
+        }
+
+        return snap;
+    }
+
+    /// <summary>
+    /// Replaces each GUID (the hyphenated form) with <c>Guid_1</c>, <c>Guid_2</c>, ... in order of
+    /// first appearance. The numbers are shared by all lines (design.md §6.3).
+    /// </summary>
+    public LineSnap ScrubGuids() => Add(LineFilter.ForNumbered(Numbering.Guid, "Guid"));
+
     /// <inheritdoc cref="WholeSnap.WithName"/>
     public LineSnap WithName(string name) =>
         new(_content, _target.WithName(name), _separators, _filters, _filterError);

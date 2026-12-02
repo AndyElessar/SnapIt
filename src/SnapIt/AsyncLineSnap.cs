@@ -32,6 +32,25 @@ public readonly struct AsyncLineSnap
     /// <inheritdoc cref="LineSnap.Replace(string, string)"/>
     public AsyncLineSnap Replace(string oldValue, string newValue) => Add(LineFilter.ForReplace(oldValue, newValue));
 
+    /// <inheritdoc cref="LineSnap.Replace(Regex, MatchEvaluator)"/>
+    public AsyncLineSnap Replace(Regex regex, MatchEvaluator evaluator) => Add(LineFilter.ForReplace(regex, evaluator));
+
+    /// <inheritdoc cref="WholeSnap.Replace(ReadOnlySpan{Replacement})"/>
+    public AsyncLineSnap Replace(params ReadOnlySpan<Replacement> replacements)
+    {
+        AsyncLineSnap snap = this;
+        foreach (Replacement replacement in replacements)
+        {
+            ArgumentNullException.ThrowIfNull(replacement);
+            snap = snap.Add(replacement.Line);
+        }
+
+        return snap;
+    }
+
+    /// <inheritdoc cref="LineSnap.ScrubGuids"/>
+    public AsyncLineSnap ScrubGuids() => Add(LineFilter.ForNumbered(Numbering.Guid, "Guid"));
+
     /// <inheritdoc cref="WholeSnap.WithName"/>
     public AsyncLineSnap WithName(string name) => new(State with { Target = State.Target.WithName(name) });
 

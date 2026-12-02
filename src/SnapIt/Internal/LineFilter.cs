@@ -8,9 +8,10 @@ internal delegate ReadOnlySpan<char> LineReplacer(ReadOnlySpan<char> line);
 
 /// <summary>
 /// One step of the line-mode pipeline (design.md §6.2): a filter with a <see cref="Predicate"/>, or a
-/// <c>Replace</c> with a <see cref="Replacer"/>.
+/// <c>Replace</c> with a replacer. <see cref="CreateReplacer"/> is called once per run, so a replacer
+/// with state (numbered placeholders) starts again each time.
 /// </summary>
-internal sealed record LineFilter(LineFilterKind Kind, LinePredicate? Predicate, LineReplacer? Replacer = null)
+internal sealed record LineFilter(LineFilterKind Kind, LinePredicate? Predicate, Func<LineReplacer>? CreateReplacer = null)
 {
     public static LineFilter ForReplace(Regex regex, string replacement)
     {
@@ -18,16 +19,33 @@ internal sealed record LineFilter(LineFilterKind Kind, LinePredicate? Predicate,
         ArgumentNullException.ThrowIfNull(replacement);
 
         // Most lines do not match, so they are not copied
-        return new(LineFilterKind.Replace, null, line => regex.IsMatch(line) ? regex.Replace(line.ToString(), replacement) : line);
+        return Stateless(line => regex.IsMatch(line) ? regex.Replace(line.ToString(), replacement) : line);
+    }
+
+    public static LineFilter ForReplace(Regex regex, MatchEvaluator evaluator)
+    {
+        ArgumentNullException.ThrowIfNull(regex);
+        ArgumentNullException.ThrowIfNull(evaluator);
+        return Stateless(line => regex.IsMatch(line) ? regex.Replace(line.ToString(), evaluator) : line);
     }
 
     public static LineFilter ForReplace(string oldValue, string newValue)
     {
         ArgumentException.ThrowIfNullOrEmpty(oldValue);
         ArgumentNullException.ThrowIfNull(newValue);
-        return new(LineFilterKind.Replace, null, line =>
+        return Stateless(line =>
             line.Contains(oldValue, StringComparison.Ordinal) ? line.ToString().Replace(oldValue, newValue, StringComparison.Ordinal) : line);
     }
+
+    /// <summary>Replaces each match with a numbered placeholder; the numbers are shared by the lines of one run.</summary>
+    public static LineFilter ForNumbered(Regex regex, string name) =>
+        new(LineFilterKind.Replace, null, () =>
+        {
+            MatchEvaluator next = new Numbering(name).Next;
+            return line => regex.IsMatch(line) ? regex.Replace(line.ToString(), next) : line;
+        });
+
+    private static LineFilter Stateless(LineReplacer replacer) => new(LineFilterKind.Replace, null, () => replacer);
 }
 
 internal enum LineFilterKind
@@ -51,6 +69,9 @@ internal sealed class LinePipeline(ImmutableArray<LineFilter> filters)
     // From: the marker was found. To: the marker was found, so every later line is dropped.
     private readonly bool[] _matched = new bool[filters.Length];
 
+    // Created for this run; null for steps that are not a Replace
+    private readonly LineReplacer?[] _replacers = [.. filters.Select(f => f.CreateReplacer?.Invoke())];
+
     /// <summary>True once a To filter has matched: no later line can pass, so reading can stop.</summary>
     public bool IsFinished { get; private set; }
 
@@ -66,7 +87,7 @@ internal sealed class LinePipeline(ImmutableArray<LineFilter> filters)
             switch (filter.Kind)
             {
                 case LineFilterKind.Replace:
-                    line = filter.Replacer!(line);
+                    line = _replacers[i]!(line);
                     break;
 
                 case LineFilterKind.Exclude when filter.Predicate!(line):

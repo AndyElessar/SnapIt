@@ -130,6 +130,42 @@ public readonly ref struct WholeSnap
     }
 
     /// <summary>
+    /// Replaces every match of <paramref name="regex"/> with the text <paramref name="evaluator"/>
+    /// returns for it, with the same semantics as <see cref="Regex.Replace(string, MatchEvaluator)"/>.
+    /// Line endings are normalized to <c>\n</c> first. State kept by the evaluator is the caller's.
+    /// </summary>
+    public WholeSnap Replace(Regex regex, MatchEvaluator evaluator)
+    {
+        ArgumentNullException.ThrowIfNull(regex);
+        ArgumentNullException.ThrowIfNull(evaluator);
+        return _filterError is not null
+            ? this
+            : new(regex.Replace(InMemoryComparison.NormalizeToString(_content), evaluator), _target);
+    }
+
+    /// <summary>
+    /// Applies reusable replacements in order; the same as calling <c>Replace</c> for each
+    /// (design.md §6.3).
+    /// </summary>
+    public WholeSnap Replace(params ReadOnlySpan<Replacement> replacements)
+    {
+        WholeSnap snap = this;
+        foreach (Replacement replacement in replacements)
+        {
+            ArgumentNullException.ThrowIfNull(replacement);
+            snap = replacement.Whole(snap);
+        }
+
+        return snap;
+    }
+
+    /// <summary>
+    /// Replaces each GUID (the hyphenated form) with <c>Guid_1</c>, <c>Guid_2</c>, ... in order of
+    /// first appearance. The same GUID always gets the same number, ignoring case (design.md §6.3).
+    /// </summary>
+    public WholeSnap ScrubGuids() => Replace(Numbering.Guid, new Numbering("Guid").Next);
+
+    /// <summary>
     /// Replaces the <c>{ClassName}.{MethodName}</c> part of the file name. The parameter part is kept
     /// (design.md §7.1). Characters that are not shell-safe become <c>_</c>.
     /// </summary>

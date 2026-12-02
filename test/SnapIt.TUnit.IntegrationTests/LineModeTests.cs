@@ -25,7 +25,7 @@ public class LineModeTests
     public Task RegionWithoutVolatileLines() =>
         Snap(Code)
             .Split()
-            .Exclude(l => l.Contains("Stamp", StringComparison.Ordinal))
+            .Exclude(Line.Contains("Stamp"))
             .From(l => l.Contains("#region R1", StringComparison.Ordinal))
             .To(l => l.Contains("#endregion", StringComparison.Ordinal));
 }

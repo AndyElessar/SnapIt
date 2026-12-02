@@ -76,16 +76,8 @@ public static class SnapFactory
     /// <summary>Calls ToString with the invariant culture, so nested formatting is invariant too (design.md §5.3).</summary>
     public static WholeSnap Create(object? value, SnapshotTarget target)
     {
-        CultureInfo culture = CultureInfo.CurrentCulture;
-        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-        try
-        {
-            return new(value?.ToString() ?? "null", target);
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = culture;
-        }
+        using InvariantCultureScope scope = InvariantCultureScope.Enter();
+        return new(value?.ToString() ?? "null", target);
     }
 
     public static WholeSnap Create<T>(T value, JsonTypeInfo<T> typeInfo, SnapshotTarget target)
@@ -113,15 +105,9 @@ public static class SnapFactory
         ArgumentNullException.ThrowIfNull(writer);
 
         using StringWriter text = new(CultureInfo.InvariantCulture);
-        CultureInfo culture = CultureInfo.CurrentCulture;
-        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-        try
+        using (InvariantCultureScope.Enter())
         {
             writer(text, value);
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = culture;
         }
 
         return new(text.ToString(), target);

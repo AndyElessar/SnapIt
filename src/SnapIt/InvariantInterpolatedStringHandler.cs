@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using SnapIt.Internal;
 
 namespace SnapIt;
 
@@ -35,15 +36,8 @@ public ref struct InvariantInterpolatedStringHandler
 
     public void AppendFormatted<T>(T value, int alignment, string? format)
     {
-        CultureInfo culture = UseInvariantCulture();
-        try
-        {
-            _handler.AppendFormatted(value, alignment, format);
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = culture;
-        }
+        using InvariantCultureScope scope = InvariantCultureScope.Enter();
+        _handler.AppendFormatted(value, alignment, format);
     }
 
     public void AppendFormatted(object? value, int alignment = 0, string? format = null) =>
@@ -61,12 +55,4 @@ public ref struct InvariantInterpolatedStringHandler
 
     /// <summary>Returns the formatted text and returns the pooled buffer.</summary>
     internal string ToStringAndClear() => _handler.ToStringAndClear();
-
-    /// <summary>Sets the invariant culture and returns the previous one, to restore afterwards.</summary>
-    private static CultureInfo UseInvariantCulture()
-    {
-        CultureInfo culture = CultureInfo.CurrentCulture;
-        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-        return culture;
-    }
 }

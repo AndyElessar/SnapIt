@@ -80,6 +80,33 @@ public readonly struct AsyncWholeSnap
         return Add(WholeFilter.ForStep(s => s.Replace(oldValue, newValue)));
     }
 
+    /// <inheritdoc cref="WholeSnap.Replace(Regex, MatchEvaluator)"/>
+    /// <remarks>The source is read whole: a match may span chunks.</remarks>
+    public AsyncWholeSnap Replace(Regex regex, MatchEvaluator evaluator)
+    {
+        ArgumentNullException.ThrowIfNull(regex);
+        ArgumentNullException.ThrowIfNull(evaluator);
+        return Add(WholeFilter.ForStep(s => s.Replace(regex, evaluator)));
+    }
+
+    /// <inheritdoc cref="WholeSnap.Replace(ReadOnlySpan{Replacement})"/>
+    /// <remarks>The source is read whole: a match may span chunks.</remarks>
+    public AsyncWholeSnap Replace(params ReadOnlySpan<Replacement> replacements)
+    {
+        AsyncWholeSnap snap = this;
+        foreach (Replacement replacement in replacements)
+        {
+            ArgumentNullException.ThrowIfNull(replacement);
+            snap = snap.Add(WholeFilter.ForStep(replacement.Whole));
+        }
+
+        return snap;
+    }
+
+    /// <inheritdoc cref="WholeSnap.ScrubGuids"/>
+    /// <remarks>The source is read whole: a match may span chunks.</remarks>
+    public AsyncWholeSnap ScrubGuids() => Add(WholeFilter.ForStep(s => s.ScrubGuids()));
+
     /// <inheritdoc cref="WholeSnap.WithName"/>
     public AsyncWholeSnap WithName(string name) => new(State with { Target = State.Target.WithName(name) });
 

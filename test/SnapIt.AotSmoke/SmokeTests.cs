@@ -135,7 +135,15 @@ public partial class SmokeTests
             .To(l => l.Contains("#endregion", StringComparison.Ordinal));
 
     [Test]
-    public Task Lines() => SnapLines(["first", "second", "third"]).Exclude(l => l.SequenceEqual("second"));
+    public Task Lines() => SnapLines(["first", "second", "third"]).Exclude(Line.Is("second"));
+
+    // The GUID regex is source-generated in SnapIt itself
+    [Test]
+    public Task ScrubGuids() =>
+        Snap("a 3f2504e0-4f89-11d3-9a0c-0305e82c3301\nb 9b2e1c7a-0000-4000-8000-0305e82c3302\nc 3F2504E0-4F89-11D3-9A0C-0305E82C3301")
+            .Split()
+            .Replace(Replacement.Guids, new Replacement("a", "A"))
+            .Exclude(Line.StartsWith("b"));
 
     // Asynchronous inputs
 

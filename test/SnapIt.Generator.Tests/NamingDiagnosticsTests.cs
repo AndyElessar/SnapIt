@@ -125,6 +125,29 @@ public class NamingDiagnosticsTests
     }
 
     [Test]
+    public async Task ScrubbersAndLinePredicatesInTheChain_CompileAndDoNotNameTheCall()
+    {
+        GeneratorHarness.Result result = GeneratorHarness.Run("""
+            using SnapIt;
+
+            public class MyTest
+            {
+                static readonly Replacement[] Scrub = [Replacement.Guids, new("a", "b"), new(new System.Text.RegularExpressions.Regex("x"), m => "y")];
+
+                [TUnit.Core.Test]
+                public async Task Method()
+                {
+                    await Snap("a").ScrubGuids().Replace(Scrub);
+                    await Snap(new System.IO.StringReader("b")).Split().Exclude(Line.IsBlank).From(Line.Contains("b")).ScrubGuids().Replace(Scrub);
+                }
+            }
+            """);
+
+        await Assert.That(result.CompilationErrors).IsEmpty();
+        await Assert.That(result.GeneratorDiagnostics.Select(d => d.Id)).IsEquivalentTo(["SNAP003"]);
+    }
+
+    [Test]
     public async Task UnnamedCallsInDifferentTests_DoNotReportSnap003()
     {
         GeneratorHarness.Result result = GeneratorHarness.Run("""

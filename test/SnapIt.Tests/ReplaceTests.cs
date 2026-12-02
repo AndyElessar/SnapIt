@@ -133,7 +133,8 @@ public partial class ReplaceTests
     public async Task InvalidArguments_Throw()
     {
         await Assert.That(() => { _ = SnapFactory.Create("x", Target).Replace((Regex)null!, "x"); }).Throws<ArgumentNullException>();
-        await Assert.That(() => { _ = SnapFactory.Create("x", Target).Replace(Digits, null!); }).Throws<ArgumentNullException>();
+        await Assert.That(() => { _ = SnapFactory.Create("x", Target).Replace(Digits, (string)null!); }).Throws<ArgumentNullException>();
+        await Assert.That(() => { _ = SnapFactory.Create("x", Target).Replace(Digits, (MatchEvaluator)null!); }).Throws<ArgumentNullException>();
         await Assert.That(() => { _ = SnapFactory.Create("x", Target).Replace("", "y"); }).Throws<ArgumentException>();
         await Assert.That(() => { _ = SnapFactory.Create("x", Target).Replace((string)null!, "y"); }).Throws<ArgumentException>();
         await Assert.That(() => { _ = SnapFactory.Create("x", Target).Replace("x", null!); }).Throws<ArgumentNullException>();
@@ -247,6 +248,105 @@ public partial class ReplaceTests
     {
         await Assert.That(() => SnapFactory.Create(new StringReader("x"), Target).Replace((Regex)null!, "x")).Throws<ArgumentNullException>();
         await Assert.That(() => SnapFactory.Create(new StringReader("x"), Target).Split().Replace("", "y")).Throws<ArgumentException>();
+    }
+
+    // MatchEvaluator
+
+    private static string Doubled(Match match) => (int.Parse(match.Value) * 2).ToString();
+
+    [Test]
+    public async Task Evaluator_ComputesEachReplacement_InEveryMode()
+    {
+        const string content = "a 1\r\nb 21";
+
+        string whole = await Received(() => SnapFactory.Create(content, Target).Replace(Digits, Doubled));
+        string lines = await Received(() => SnapFactory.Create(content, Target).Split().Replace(Digits, Doubled));
+        string asyncWhole = await Received(() => SnapFactory.Create(Produce(content), Target).Replace(Digits, Doubled));
+        string asyncLines = await Received(() => SnapFactory.Create(Produce(content), Target).Split().Replace(Digits, Doubled));
+
+        await Assert.That(whole).IsEqualTo("a 2\nb 42");
+        await Assert.That(lines).IsEqualTo(whole);
+        await Assert.That(asyncWhole).IsEqualTo(whole);
+        await Assert.That(asyncLines).IsEqualTo(whole);
+    }
+
+    [Test]
+    public async Task Evaluator_Null_Throws_InEveryMode()
+    {
+        MatchEvaluator evaluator = null!;
+
+        await Assert.That(() => { _ = SnapFactory.Create("x", Target).Split().Replace(Digits, evaluator); }).Throws<ArgumentNullException>();
+        await Assert.That(() => SnapFactory.Create(new StringReader("x"), Target).Replace(Digits, evaluator)).Throws<ArgumentNullException>();
+        await Assert.That(() => SnapFactory.Create(new StringReader("x"), Target).Split().Replace(Digits, evaluator)).Throws<ArgumentNullException>();
+    }
+
+    // Replacement: one set of scrubbers for every builder
+
+    private static readonly Replacement[] Scrub = [new(Digits, "#"), new("b", "B"), new(DigitAtLineEnd, m => $"<{m.Value}>")];
+
+    [Test]
+    public async Task Replacements_GiveTheSameResultAsSeparateCalls_InEveryMode()
+    {
+        const string content = "a 1\r\nb 21";
+
+        string chained = await Received(() =>
+            SnapFactory.Create(content, Target).Replace(Digits, "#").Replace("b", "B").Replace(DigitAtLineEnd, m => $"<{m.Value}>"));
+        string whole = await Received(() => SnapFactory.Create(content, Target).Replace(Scrub));
+        string lines = await Received(() => SnapFactory.Create(content, Target).Split().Replace(Scrub));
+        string asyncWhole = await Received(() => SnapFactory.Create(Produce(content), Target).Replace(Scrub));
+        string asyncLines = await Received(() => SnapFactory.Create(Produce(content), Target).Split().Replace(Scrub));
+
+        await Assert.That(chained).IsEqualTo("a #\nB #");
+        await Assert.That(whole).IsEqualTo(chained);
+        await Assert.That(lines).IsEqualTo(chained);
+        await Assert.That(asyncWhole).IsEqualTo(chained);
+        await Assert.That(asyncLines).IsEqualTo(chained);
+    }
+
+    [Test]
+    public async Task Replacements_RunInOrder_AndCanBeListedInline()
+    {
+        string received = await Received(() =>
+            SnapFactory.Create("a 1", Target).Replace(new Replacement("a", "1"), new Replacement(Digits, "#")));
+
+        await Assert.That(received).IsEqualTo("# #");
+    }
+
+    [Test]
+    public async Task Replacement_InWholeMode_NormalizesLineEndingsLikeReplace()
+    {
+        string received = await Received(() => SnapFactory.Create("a\r\nb", Target).Replace(new Replacement("a\r\nb", "x")));
+
+        await Assert.That(received).IsEqualTo("x");
+    }
+
+    [Test]
+    public async Task Replacements_Empty_ChangeNothing()
+    {
+        string received = await Received(() => SnapFactory.Create("a 1", Target).Replace(ReadOnlySpan<Replacement>.Empty));
+
+        await Assert.That(received).IsEqualTo("a 1");
+    }
+
+    [Test]
+    public async Task Replacement_InvalidArguments_Throw()
+    {
+        await Assert.That(() => new Replacement((Regex)null!, "x")).Throws<ArgumentNullException>();
+        await Assert.That(() => new Replacement(Digits, (string)null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => new Replacement(Digits, (MatchEvaluator)null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => new Replacement("", "y")).Throws<ArgumentException>();
+        await Assert.That(() => new Replacement("x", null!)).Throws<ArgumentNullException>();
+    }
+
+    [Test]
+    public async Task Replacements_WithANullElement_Throw_InEveryMode()
+    {
+        Replacement[] withNull = [new("a", "b"), null!];
+
+        await Assert.That(() => { _ = SnapFactory.Create("x", Target).Replace(withNull); }).Throws<ArgumentNullException>();
+        await Assert.That(() => { _ = SnapFactory.Create("x", Target).Split().Replace(withNull); }).Throws<ArgumentNullException>();
+        await Assert.That(() => SnapFactory.Create(new StringReader("x"), Target).Replace(withNull)).Throws<ArgumentNullException>();
+        await Assert.That(() => SnapFactory.Create(new StringReader("x"), Target).Split().Replace(withNull)).Throws<ArgumentNullException>();
     }
 
     private static async IAsyncEnumerable<string> Produce(string text, [EnumeratorCancellation] CancellationToken ct = default)
