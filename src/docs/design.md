@@ -111,7 +111,7 @@ The generator references `Microsoft.CodeAnalysis.CSharp` 4.14, so consumers need
 | SNAP010 | Warning | A synchronous `Snap` gets a string collection whose static type is not exactly `IEnumerable<string>` (`string[]`, `List<string>`, `IReadOnlyList<string>`, ...). Its elements are joined without separators, which is rarely what `Snap(File.ReadAllLines(path))` means. The message suggests `SnapLines(...)`. To join on purpose, cast to `IEnumerable<string>` (`Snap((IEnumerable<string>)lines)`) or use `string.Concat`. Not reported when the static type is `IEnumerable<string>`, as for iterators and LINQ that stream tokens, nor for `ReadOnlyMemory` fragments |
 | SNAP011 | Warning | A parameterized test (parameters other than `CancellationToken`) gives `WithCaseName` a compile-time constant, so every case gets the same file name. The message suggests building the name from the parameters, for example `WithCaseName($"after_{id}")`. Only checks whether the argument is constant; no flow analysis. The run-time registry (§8) also catches non-constant names that turn out equal |
 
-- Every rule that names `Snap` also covers `SnapLines` and `SnapBinary`; the message shows the method that was called.
+- Every rule that names `Snap` also covers `SnapLines` and `SnapBinary`. The messages of SNAP001, SNAP003, SNAP006, SNAP007 and SNAP009 name the method that was called.
 - SNAP002 and SNAP010 only look at the one-argument `Snap(object?)` and `Snap(IEnumerable<string>)` overloads, so they never fire for a writer overload (§5.4, §6.4).
 - A text snapshot and a binary snapshot with the same name count as the same snapshot for SNAP003, SNAP007 and the run-time registry (§8), although their files differ in extension. Use `WithCaseName` to keep both in one test. This keeps one rule: a name belongs to one snapshot.
 
@@ -325,6 +325,7 @@ SnapBinary(order, (w, v) => MessagePackSerializer.Serialize(w, v));
 - The builders only have `WithName` and `WithCaseName` (and `WithCancellation` on `AsyncBinarySnap`). There is no `From`/`To`/`Split`/`Replace`: they work on text.
 - Writer arguments follow §5.4: a `null` writer throws at once, a `null` value is passed on, and writing nothing gives a valid empty snapshot. Culture is not changed.
 - Files are `*.expected.bin` / `*.received.bin` (§7.1), compared byte by byte without any normalization (§7.3).
+- Git: a repository that normalizes line endings (`* text=auto`) decides by content whether a file is text, so a `.bin` file without NUL bytes can have its `\r\n` bytes changed. Mark the files as binary in `.gitattributes`: `*.expected.bin binary`. The README must say this, next to ignoring `*.received.txt` and `*.received.bin`.
 - Not provided for now: `PipeReader` and `IAsyncEnumerable` inputs, an asynchronous writer, and a custom file extension (`WithExtension("msgpack")`). All can be added later without a breaking change.
 
 ## 7. Snapshot Files

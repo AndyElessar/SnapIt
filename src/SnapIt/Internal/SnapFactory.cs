@@ -146,6 +146,31 @@ public static class SnapFactory
         return new(string.Join('\n', lines), target, LineSeparator, [], null);
     }
 
+    // Binary inputs (design.md §6.4)
+
+    public static BinarySnap CreateBinary(ReadOnlySpan<byte> bytes, SnapshotTarget target) =>
+        new(bytes, target with { IsBinary = true });
+
+    public static BinarySnap CreateBinary(ReadOnlySequence<byte> bytes, SnapshotTarget target) =>
+        new(bytes.ToArray(), target with { IsBinary = true });
+
+    /// <summary>Runs the writer at once.</summary>
+    public static BinarySnap CreateBinary<T>(T value, SnapBinaryWriter<T> writer, SnapshotTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+
+        ArrayBufferWriter<byte> buffer = new();
+        writer(buffer, value);
+        return new(buffer.WrittenSpan, target with { IsBinary = true });
+    }
+
+    /// <summary>Reads the stream when the snapshot runs and disposes it.</summary>
+    public static AsyncBinarySnap CreateBinary(Stream stream, SnapshotTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        return new(new AsyncBinaryState(stream, target with { IsBinary = true }, CancellationToken.None));
+    }
+
     // Asynchronous sources (design.md §5): read when the snapshot runs
 
     // Each fragment is one chunk; the buffer size does not split or join fragments.

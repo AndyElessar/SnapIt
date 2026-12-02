@@ -14,13 +14,21 @@ namespace SnapIt.Internal;
 internal static class SnapshotNameRegistry
 {
     // Case-insensitive on every OS, so a collision on Windows is also found on Linux
-    private static readonly ConcurrentDictionary<string, string> RawNames = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, (string RawName, bool IsBinary)> Snapshots = new(StringComparer.OrdinalIgnoreCase);
 
     public static void Register(SnapshotTarget target)
     {
-        string path = Path.GetFullPath(target.ExpectedPath);
+        // Without the extension: a name belongs to one snapshot, text or binary (design.md §4)
+        string path = Path.GetFullPath(Path.Combine(target.Directory, target.Name));
         string raw = target.RawName;
-        string existing = RawNames.GetOrAdd(path, raw);
+        (string existing, bool existingIsBinary) = Snapshots.GetOrAdd(path, (raw, target.IsBinary));
+        if (existing == raw && existingIsBinary != target.IsBinary)
+        {
+            throw new SnapshotConfigurationException(
+                $"The name '{target.Name}' is used by both a text snapshot and a binary snapshot. " +
+                "Use WithCaseName(...) or WithName(...) to give each snapshot its own name.");
+        }
+
         if (existing != raw)
         {
             throw new SnapshotConfigurationException(

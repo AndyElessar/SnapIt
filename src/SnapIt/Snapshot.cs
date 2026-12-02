@@ -105,6 +105,27 @@ public static class Snapshot
     /// </summary>
     public static AsyncLineSnap SnapLines(IAsyncEnumerable<string> lines) => throw NotIntercepted();
 
+    /// <summary>
+    /// Creates a binary snapshot: the bytes are compared with the expected <c>.bin</c> file as they
+    /// are, without decoding or newline handling.
+    /// </summary>
+    public static BinarySnap SnapBinary(ReadOnlySpan<byte> bytes) => throw NotIntercepted();
+
+    /// <inheritdoc cref="SnapBinary(ReadOnlySpan{byte})"/>
+    public static BinarySnap SnapBinary(ReadOnlySequence<byte> bytes) => throw NotIntercepted();
+
+    /// <summary>
+    /// Creates a binary snapshot of the bytes that <paramref name="writer"/> writes for the value, for
+    /// example with a binary serializer. The writer runs at once.
+    /// </summary>
+    public static BinarySnap SnapBinary<T>(T value, SnapBinaryWriter<T> writer) => throw NotIntercepted();
+
+    /// <summary>
+    /// Creates a binary snapshot of a stream, read asynchronously when the snapshot runs. The stream is
+    /// disposed after reading.
+    /// </summary>
+    public static AsyncBinarySnap SnapBinary(Stream stream) => throw NotIntercepted();
+
     private static InvalidOperationException NotIntercepted() =>
         new("Snap() was not intercepted. Make sure the SnapIt source generator is enabled for this project.");
 }

@@ -8,6 +8,7 @@ namespace SnapIt.Generator;
 /// and can be cached by the incremental pipeline.
 /// </summary>
 /// <param name="FactoryMethod">The <c>SnapFactory</c> method the interceptor calls.</param>
+/// <param name="EntryName">The method that was called (<c>Snap</c>, <c>SnapLines</c> or <c>SnapBinary</c>), for messages.</param>
 /// <param name="TypeWithoutToString">For <c>Snap(object)</c>: the argument type when it does not override ToString (SNAP002).</param>
 /// <param name="JoinedCollectionType">For <c>Snap(IEnumerable&lt;string&gt;)</c>: the argument type when it is a collection whose elements are joined (SNAP010).</param>
 /// <param name="MethodKey">Identifies the enclosing method, to find several calls in one method (SNAP003).</param>
@@ -38,6 +39,7 @@ internal sealed record SnapCall(
     string DisplayLocation,
     string ReturnType,
     string FactoryMethod,
+    string EntryName,
     string ParameterList,
     string ArgumentList,
     string? TypeWithoutToString,

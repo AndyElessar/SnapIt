@@ -63,7 +63,7 @@ public sealed class SnapGenerator : IIncrementalGenerator
                 .Where(static g => g.Count() > 1)
                 // The first call keeps the default name; every later one is reported
                 .SelectMany(static g => g.OrderBy(static c => c.FilePath, System.StringComparer.Ordinal).ThenBy(static c => c.Span.Start).Skip(1))
-                .Select(static c => new DiagnosticInfo(Diagnostics.DuplicateSnap, c.Source, c.MethodName))));
+                .Select(static c => new DiagnosticInfo(Diagnostics.DuplicateSnap, c.Source, c.MethodName, c.EntryName))));
 
         IncrementalValueProvider<(ImmutableArray<SnapCall> Left, ProjectSettings Right)> generated = calls
             .Where(static c => c.IsGenerated)
@@ -91,7 +91,7 @@ public sealed class SnapGenerator : IIncrementalGenerator
                 Diagnostics.NameCollision,
                 pair.Call.Source,
                 pair.Other.Source,
-                [pair.Call.StaticName!, pair.Other.DisplayLocation]))));
+                [pair.Call.StaticName!, pair.Other.DisplayLocation, pair.Other.EntryName]))));
     }
 
     /// <summary>

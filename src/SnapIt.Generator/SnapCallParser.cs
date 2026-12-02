@@ -12,10 +12,10 @@ namespace SnapIt.Generator;
 internal static class SnapCallParser
 {
     private const string SnapshotType = "SnapIt.Snapshot";
-    /// <summary>Cheap syntax-only filter: the invoked name is <c>Snap</c> or <c>SnapLines</c> (generic or not).</summary>
+    /// <summary>Cheap syntax-only filter: the invoked name is one of the entry points (generic or not).</summary>
     public static bool IsCandidate(SyntaxNode node) =>
         node is InvocationExpressionSyntax invocation
-        && GetName(invocation.Expression) is "Snap" or "SnapLines";
+        && GetName(invocation.Expression) is "Snap" or "SnapLines" or "SnapBinary";
 
     private static string? GetName(ExpressionSyntax expression) => expression switch
     {
@@ -48,7 +48,7 @@ internal static class SnapCallParser
     private static SnapCall? TryParse(
         InvocationExpressionSyntax invocation, SemanticModel model, IInvocationOperation? operation, IMethodSymbol target, CancellationToken ct)
     {
-        if (target.Name is not ("Snap" or "SnapLines")
+        if (target.Name is not ("Snap" or "SnapLines" or "SnapBinary")
             || target.ContainingType?.ToDisplayString() != SnapshotType)
         {
             return null;
@@ -119,7 +119,13 @@ internal static class SnapCallParser
             location.Data,
             location.GetDisplayLocation(),
             target.ReturnType.ToDisplayString(fq),
-            target.Name == "SnapLines" ? "CreateLines" : "Create",
+            target.Name switch
+            {
+                "SnapLines" => "CreateLines",
+                "SnapBinary" => "CreateBinary",
+                _ => "Create",
+            },
+            target.Name,
             parameterList,
             argumentList,
             operation is null ? null : GetTypeWithoutToString(target, operation),
@@ -155,8 +161,8 @@ internal static class SnapCallParser
     };
 
     /// <summary>
-    /// Resolves <c>Snap(value, jsonTypeInfo)</c> or <c>Snap(value, writer)</c> when the call does not
-    /// bind yet. Generators do not see each other's output, so <c>MyContext.Default.Type</c> from the
+    /// Resolves <c>Snap(value, jsonTypeInfo)</c>, <c>Snap(value, writer)</c> or
+    /// <c>SnapBinary(value, writer)</c> when the call does not bind yet. Generators do not see each other's output, so <c>MyContext.Default.Type</c> from the
     /// System.Text.Json source generator (or code that a writer lambda calls) does not exist while this
     /// generator runs. <c>T</c> is taken from the first argument, and the overload is the one whose
     /// second parameter the second argument converts to (design.md §5). An argument of an unknown type
@@ -183,9 +189,9 @@ internal static class SnapCallParser
             return null;
         }
 
-        // The JSON overload comes first, so it is also the fallback
+        // The JSON overload comes first, so it is also the fallback. SnapBinary has one candidate.
         IMethodSymbol[] candidates = [.. methods
-            .Where(m => m.Name == "Snap"
+            .Where(m => m.Name is "Snap" or "SnapBinary"
                 && m.ContainingType?.ToDisplayString() == SnapshotType
                 && m.TypeParameters.Length == 1
                 && m.Parameters.Length == 2)

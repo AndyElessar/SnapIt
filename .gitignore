@@ -5,6 +5,7 @@ TestResults/
 
 # SnapIt received files
 *.received.txt
+*.received.bin
 
 # Temporary files
 temp/

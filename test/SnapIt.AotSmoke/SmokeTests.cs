@@ -74,6 +74,12 @@ public partial class SmokeTests
     public Task Writer() => Snap(Sample, (w, v) => w.Write($"#{v.Id} {v.Customer}: {v.Total}"));
 
     [Test]
+    public Task BinaryWriter() => SnapBinary(Sample, (w, v) => w.Write(Encoding.UTF8.GetBytes($"{v.Id}\0{v.Customer}")));
+
+    [Test]
+    public Task BinaryStream() => SnapBinary(new MemoryStream([0, 1, 2, 255]));
+
+    [Test]
     public Task Interpolated()
     {
         decimal total = 12.5m;

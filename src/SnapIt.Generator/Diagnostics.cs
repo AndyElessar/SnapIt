@@ -12,7 +12,7 @@ internal static class Diagnostics
     {
         if (call.MissingName)
         {
-            yield return new DiagnosticInfo(MissingName, call.Source);
+            yield return new DiagnosticInfo(MissingName, call.Source, call.EntryName);
         }
         else if (!call.IsGenerated)
         {
@@ -43,14 +43,15 @@ internal static class Diagnostics
 
         if (call.IsDiscarded)
         {
-            yield return new DiagnosticInfo(DiscardedResult, call.Source);
+            yield return new DiagnosticInfo(DiscardedResult, call.Source, call.EntryName);
         }
     }
 
+    /// <summary>{0}: Snap, SnapLines or SnapBinary.</summary>
     public static readonly DiagnosticDescriptor MissingName = new(
         id: "SNAP001",
         title: "Snap is called outside a test method",
-        messageFormat: "Snap is called outside a test method, so there is no test name for the snapshot file. Call WithName to name it.",
+        messageFormat: "{0} is called outside a test method, so there is no test name for the snapshot file. Call WithName to name it.",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -64,11 +65,11 @@ internal static class Diagnostics
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
-    /// <summary>{0}: method name.</summary>
+    /// <summary>{0}: method name, {1}: Snap, SnapLines or SnapBinary.</summary>
     public static readonly DiagnosticDescriptor DuplicateSnap = new(
         id: "SNAP003",
         title: "Several Snap calls share one snapshot file",
-        messageFormat: "'{0}' calls Snap more than once without WithName or WithCaseName, so the calls would use the same snapshot file. Give each call its own name, for example .WithCaseName(\"...\").",
+        messageFormat: "'{0}' has more than one snapshot without WithName or WithCaseName, so this {1} call would use the same snapshot file as an earlier call. Give each call its own name, for example .WithCaseName(\"...\").",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -91,7 +92,7 @@ internal static class Diagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    /// <summary>{0}: Snap or SnapLines.</summary>
+    /// <summary>{0}: Snap, SnapLines or SnapBinary.</summary>
     public static readonly DiagnosticDescriptor UnresolvedSnap = new(
         id: "SNAP006",
         title: "Snap call cannot be intercepted",
@@ -100,11 +101,11 @@ internal static class Diagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    /// <summary>{0}: snapshot file name, {1}: location of the other call.</summary>
+    /// <summary>{0}: snapshot file name, {1}: location of the other call, {2}: the method it calls.</summary>
     public static readonly DiagnosticDescriptor NameCollision = new(
         id: "SNAP007",
         title: "Two Snap calls use the same snapshot file",
-        messageFormat: "The snapshot file '{0}' is also used by the Snap call at {1}, so the two snapshots would overwrite each other. Rename one of the tests, or call WithName or WithCaseName to give each its own name.",
+        messageFormat: "The snapshot file '{0}' is also used by the {2} call at {1}, so the two snapshots would overwrite each other. Rename one of the tests, or call WithName or WithCaseName to give each its own name.",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -118,10 +119,11 @@ internal static class Diagnostics
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
+    /// <summary>{0}: Snap, SnapLines or SnapBinary.</summary>
     public static readonly DiagnosticDescriptor DiscardedResult = new(
         id: "SNAP009",
         title: "Snap result is not used",
-        messageFormat: "The result of this Snap call is thrown away, so the comparison never runs and the test passes without checking anything. Return it, or await it in an async method.",
+        messageFormat: "The result of this {0} call is thrown away, so the comparison never runs and the test passes without checking anything. Return it, or await it in an async method.",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);

@@ -69,7 +69,12 @@ public readonly record struct SnapshotTarget(string Directory, string BaseName, 
 
     public string RootDirectory => Root ?? Directory;
 
-    public string ExpectedPath => Path.Combine(Directory, Name + ".expected.txt");
+    /// <summary>A binary snapshot (design.md §6.4): its files end in <c>.bin</c> instead of <c>.txt</c>.</summary>
+    internal bool IsBinary { get; init; }
 
-    public string ReceivedPath => Path.Combine(Directory, Name + ".received.txt");
+    private string Extension => IsBinary ? ".bin" : ".txt";
+
+    public string ExpectedPath => Path.Combine(Directory, Name + ".expected" + Extension);
+
+    public string ReceivedPath => Path.Combine(Directory, Name + ".received" + Extension);
 }

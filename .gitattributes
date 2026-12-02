@@ -2,6 +2,9 @@
 # This overrides core.autocrlf, so Windows checkouts also get LF.
 * text=auto eol=lf
 
+# Binary snapshots (design.md §6.4) must never be normalized, even when they look like text
+*.bin binary
+
 # Windows batch files need CRLF
 *.cmd text eol=crlf
 *.bat text eol=crlf
