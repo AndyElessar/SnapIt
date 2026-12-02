@@ -71,6 +71,9 @@ public partial class SmokeTests
     public Task Json() => Snap(Sample, OrderContext.Default.Order);
 
     [Test]
+    public Task Writer() => Snap(Sample, (w, v) => w.Write($"#{v.Id} {v.Customer}: {v.Total}"));
+
+    [Test]
     public Task Interpolated()
     {
         decimal total = 12.5m;

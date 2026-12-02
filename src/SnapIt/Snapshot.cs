@@ -63,6 +63,12 @@ public static class Snapshot
     /// </summary>
     public static WholeSnap Snap(Utf8JsonReader reader) => throw NotIntercepted();
 
+    /// <summary>
+    /// Creates a snapshot of the text that <paramref name="writer"/> writes for the value, for example
+    /// with a serializer SnapIt does not know. The writer runs at once, with the invariant culture.
+    /// </summary>
+    public static WholeSnap Snap<T>(T value, SnapWriter<T> writer) => throw NotIntercepted();
+
     /// <summary>Creates a snapshot of asynchronously produced text fragments, which are concatenated.</summary>
     public static AsyncWholeSnap Snap(IAsyncEnumerable<string> fragments) => throw NotIntercepted();
 

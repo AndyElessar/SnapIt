@@ -195,6 +195,94 @@ public class InputTypesTests
             """.ReplaceLineEndings("\n"));
     }
 
+    // Custom writers (design.md §5.4)
+
+    [Test]
+    public async Task Writer_WritesTheValue()
+    {
+        string received = await Received(() =>
+            SnapFactory.Create(new Person("Ann", 30), (w, p) => w.Write($"{p.Name}:{p.Age}"), Target));
+
+        await Assert.That(received).IsEqualTo("Ann:30");
+    }
+
+    [Test]
+    public async Task Writer_UsesInvariantCulture_AndRestoresTheCulture()
+    {
+        CultureInfo.CurrentCulture = German;
+
+        // Write(double) uses the writer's FormatProvider; ToString() and the record read CurrentCulture
+        string received = await Received(() => SnapFactory.Create(
+            12.5,
+            (w, v) =>
+            {
+                w.Write(v);
+                w.Write(' ');
+                w.Write(v.ToString());
+                w.Write(' ');
+                w.Write(new Price(1.5m));
+            },
+            Target));
+
+        await Assert.That(received).IsEqualTo("12.5 12.5 Price { Amount = 1.5 }");
+        await Assert.That(CultureInfo.CurrentCulture).IsEqualTo(German);
+    }
+
+    [Test]
+    public async Task Writer_Exception_IsThrownBySnap_Unwrapped_AndTheCultureIsRestored()
+    {
+        CultureInfo.CurrentCulture = German;
+        InvalidOperationException error = new("boom");
+        Exception? thrown = null;
+
+        try
+        {
+            _ = SnapFactory.Create(1, (_, _) => throw error, Target);
+        }
+        catch (Exception ex)
+        {
+            thrown = ex;
+        }
+
+        await Assert.That(thrown).IsSameReferenceAs(error);
+        await Assert.That(CultureInfo.CurrentCulture).IsEqualTo(German);
+    }
+
+    [Test]
+    public async Task Writer_Null_ThrowsAtOnce()
+    {
+        await Assert.That(() => { _ = SnapFactory.Create(1, (SnapWriter<int>)null!, Target); }).Throws<ArgumentNullException>();
+    }
+
+    [Test]
+    public async Task Writer_GetsANullValueAsIs()
+    {
+        string received = await Received(() =>
+            SnapFactory.Create((Person?)null, (w, p) => w.Write(p is null ? "no person" : p.Name), Target));
+
+        await Assert.That(received).IsEqualTo("no person");
+    }
+
+    [Test]
+    public async Task Writer_ThatWritesNothing_IsAnEmptySnapshot()
+    {
+        string received = await Received(() => SnapFactory.Create(1, (_, _) => { }, Target));
+
+        await Assert.That(received).IsEqualTo("");
+    }
+
+    [Test]
+    public async Task Writer_Result_SupportsLineModeAndReplace()
+    {
+        string received = await Received(() =>
+            SnapFactory.Create(new Person("Ann", 30), (w, p) => w.Write($"name={p.Name}\r\nskip\r\nage={p.Age}"), Target)
+                .Replace("Ann", "<name>")
+                .Split()
+                .Exclude(l => l.SequenceEqual("skip")));
+
+        await Assert.That(received).IsEqualTo("name=<name>\nage=30");
+    }
+
     // Utf8JsonReader (design.md §5.1)
 
     private static readonly byte[] SmallJson = """{"id":1,"items":[1,2],"name":"x"}"""u8.ToArray();

@@ -10,6 +10,8 @@
     <!-- Source-only package compiled into the generator; nothing extra is packed -->
     <PackageVersion Include="PolyType.Roslyn" Version="2.0.0-rc.4" />
     <PackageVersion Include="TUnit" Version="1.87.12" />
+    <!-- Only in the TUnit integration tests, as the example for custom writers (design.md §5.4) -->
+    <PackageVersion Include="MessagePack" Version="3.1.12" />
     <!-- MSTest: version of MSTest.Sdk is in global.json (msbuild-sdks) -->
     <!-- NUnit on MTP: NUnit3TestAdapter with EnableNUnitRunner -->
     <PackageVersion Include="NUnit" Version="5.0.0" />

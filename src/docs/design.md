@@ -51,12 +51,13 @@ return Snap(result);
 - `Snap()` returns a **lazy builder**. Methods on the chain only record settings. The comparison runs when the builder is **implicitly converted to `Task`**, so test methods do not need `async`. Builders also expose `GetAwaiter()`, so `await Snap(...)` works in async test methods.
   - Synchronous sources (`string`, spans, `ReadOnlySequence<byte>`, `Utf8JsonReader`): the builder is a ref struct, uses synchronous IO, and returns a completed `Task`.
   - Asynchronous sources (`IAsyncEnumerable`, `Stream`, `TextReader`, `PipeReader`): the builder (`AsyncWholeSnap`, and `AsyncLineSnap` after `Split`) is a `readonly struct`, not a ref struct, and runs a real async flow. It wraps one reference to the recorded settings, so a builder step allocates only the new settings record. `default(AsyncWholeSnap)` has no settings and throws `InvalidOperationException` when used. It records `From`/`To`/`FromIndex`/`ToIndex`/`Split`/line filters/`With*`; the source is only read when the snapshot runs. `.WithCancellation(ct)` cancels reading. After reading, the same whole/line mode logic as for synchronous sources runs, so the results are identical.
+- `SnapBinary(...)` is the entry point for binary snapshots (§6.4). It follows the same rules: a lazy builder (`BinarySnap`, or `AsyncBinarySnap` for a `Stream`) that compares when it is converted to `Task` or awaited.
 - If a `Snap()` call is not intercepted, its body throws `InvalidOperationException` explaining that the generator is not enabled.
 - Because the builder is lazy, a builder that is never converted to `Task` or awaited never compares anything, and the test passes. SNAP009 (§4) reports the common forms of this mistake at compile time.
 
 ## 4. Source Generator
 
-The generator uses **C# interceptors** to intercept every `Snap(...)` call and bake the following into generated code at compile time:
+The generator uses **C# interceptors** to intercept every `Snap(...)`, `SnapLines(...)` and `SnapBinary(...)` call and bake the following into generated code at compile time:
 
 - The class name, method name, and parameter names
 - The snapshot directory, after applying `SnapItGlobalOptions` and `SnapItOptions`
@@ -110,6 +111,10 @@ The generator references `Microsoft.CodeAnalysis.CSharp` 4.14, so consumers need
 | SNAP010 | Warning | A synchronous `Snap` gets a string collection whose static type is not exactly `IEnumerable<string>` (`string[]`, `List<string>`, `IReadOnlyList<string>`, ...). Its elements are joined without separators, which is rarely what `Snap(File.ReadAllLines(path))` means. The message suggests `SnapLines(...)`. To join on purpose, cast to `IEnumerable<string>` (`Snap((IEnumerable<string>)lines)`) or use `string.Concat`. Not reported when the static type is `IEnumerable<string>`, as for iterators and LINQ that stream tokens, nor for `ReadOnlyMemory` fragments |
 | SNAP011 | Warning | A parameterized test (parameters other than `CancellationToken`) gives `WithCaseName` a compile-time constant, so every case gets the same file name. The message suggests building the name from the parameters, for example `WithCaseName($"after_{id}")`. Only checks whether the argument is constant; no flow analysis. The run-time registry (§8) also catches non-constant names that turn out equal |
 
+- Every rule that names `Snap` also covers `SnapLines` and `SnapBinary`; the message shows the method that was called.
+- SNAP002 and SNAP010 only look at the one-argument `Snap(object?)` and `Snap(IEnumerable<string>)` overloads, so they never fire for a writer overload (§5.4, §6.4).
+- A text snapshot and a binary snapshot with the same name count as the same snapshot for SNAP003, SNAP007 and the run-time registry (§8), although their files differ in extension. Use `WithCaseName` to keep both in one test. This keeps one rule: a name belongs to one snapshot.
+
 ### Generated-Code-Only APIs
 
 Generated code lives in the user's assembly, so the APIs it calls must be public. All of them live in the `SnapIt.Internal` namespace (`SnapFactory`, `SnapshotTarget`, ...) and are marked `[EditorBrowsable(EditorBrowsableState.Never)]`. `[Experimental]` is not used: its meaning ("preview API, may change") is wrong here, and generated code would need `#pragma` to suppress it. SNAP005 enforces the rule at compile time instead.
@@ -133,6 +138,9 @@ Diagnostic rules are tracked in `AnalyzerReleases.Shipped.md` / `AnalyzerRelease
 | class / struct / record: `Snap(object? value)` | Whole | Uses `ToString()` with `CultureInfo.CurrentCulture` set to `InvariantCulture` during the call (§5.3); `null` becomes the text `null`. SNAP002 warns when the type does not override `ToString()` |
 | `Snap<T>(T value, JsonTypeInfo<T>)` | Whole | Serialized with `Utf8JsonWriter` using indented output; the indentation setting of the `JsonTypeInfo` is ignored. Non-ASCII text is kept as is (`UnsafeRelaxedJsonEscaping`) unless the context sets its own encoder |
 | `Utf8JsonReader` | Whole | One JSON value, rewritten as indented JSON (§5.1) |
+| `Snap<T>(T value, SnapWriter<T> writer)` | Whole | The writer turns the value into text (§5.4) |
+
+Binary inputs use `SnapBinary` and are listed in §6.4.
 
 - `IEnumerable<ReadOnlySpan<...>>` is not supported. Iterators cannot yield ref structs (CS9267), so such sources are rarely practical. Use the `ReadOnlyMemory` versions instead.
 - The `ToString()` overload takes `object?`, not a generic `T`. A generic `Snap<T>(T)` would win overload resolution for every argument (identity conversion), so a `List<string>` would print its type name instead of using the `IEnumerable<string>` overload.
@@ -140,7 +148,12 @@ Diagnostic rules are tracked in `AnalyzerReleases.Shipped.md` / `AnalyzerRelease
 - Synchronous sources are read **when `Snap()` is called**, not when the snapshot runs: an `IEnumerable` is enumerated, `ToString()` is called, JSON is serialized, and UTF-8 is decoded right away. Only the comparison is lazy (§3). The same holds for `FromIndex`/`ToIndex` callbacks and `Replace` (for example a `RegexMatchTimeoutException`), which also run at once. So an exception while reading (an iterator that throws, invalid JSON) is thrown by the `Snap()` call itself, not returned as a faulted `Task` as for asynchronous sources. A test fails either way, and `Assert.ThrowsAsync(() => Snap(...))` catches both, because it runs the call inside the lambda.
   - Making `WholeSnap` lazy was considered and rejected. It must stay a ref struct to hold span sources, and a lambda cannot capture a ref struct, so it would need a separate field for each kind of source (`Func<string>`, `Utf8JsonReader`, `ReadOnlySpan<byte>`, ...). `From`/`To`/`FromIndex`/`ToIndex` would also have to change from running at once to being recorded. The only gain is the same exception timing as asynchronous sources; there is no speed or memory gain, because the content is read whole either way.
 - `Stream` and `TextReader` sources are owned by the snapshot: they are disposed after reading, so `Snap(File.OpenRead(path))` needs no `using`. A `Stream` is read as UTF-8 unless it starts with a byte order mark of another encoding.
-- Generators do not see each other's output: `MyContext.Default.Type` from the System.Text.Json source generator does not exist while SnapIt's generator runs, so `Snap(value, MyContext.Default.Type)` does not bind yet. The generator then picks the JSON overload by its shape and takes `T` from the first argument; in the final compilation the call binds to the same method.
+- Generators do not see each other's output: `MyContext.Default.Type` from the System.Text.Json source generator does not exist while SnapIt's generator runs, so `Snap(value, MyContext.Default.Type)` does not bind yet. The generator then resolves the two-argument generic call itself, with `T` taken from the first argument; in the final compilation the call binds to the same method.
+  - `Snap<T>(T, JsonTypeInfo<T>)` and `Snap<T>(T, SnapWriter<T>)` have the same shape, so the generator constructs both with `T` and asks `SemanticModel.ClassifyConversion` which parameter type the second argument converts to. A method group or a delegate value selects the writer overload.
+  - A lambda is matched to the overload whose second parameter is a delegate type, without `ClassifyConversion`: a lambda whose body calls code that does not exist yet (for example a serializer's generated resolver) has no conversion, which is why the call did not bind.
+  - When the second argument converts to neither (its type does not exist yet), the JSON overload is used: this is the `MyContext.Default.Type` case.
+  - Known limit: a `SnapWriter<T>` value that another source generator produces is also an unknown type and is taken for the JSON overload, which then fails to compile in generated code. Wrap it in a lambda: `Snap(value, (w, v) => Generated.Write(w, v))`.
+  - `SnapBinary<T>(T, SnapBinaryWriter<T>)` is the only generic two-argument `SnapBinary`, so it is resolved by shape alone.
 - `ReadOnlySequence<byte>` and `PipeReader` have their own overloads, so they no longer bind to `Snap(object?)` (which printed the type name). `System.IO.Pipelines` is part of the shared framework on `net10.0` and later, so SnapIt needs no extra package.
 
 ### 5.1 `Utf8JsonReader`
@@ -180,6 +193,27 @@ Snapshot content must not depend on the culture of the machine that runs the tes
   - Overload resolution: a non-constant interpolated string binds to the handler overload. A constant interpolated string (all holes are constant strings) is a `string` constant and binds to `Snap(string)`, with the same result.
   - The generator keeps `ref`/`in`/`out` modifiers on interceptor parameters and arguments, so the interceptor signature matches.
 - Not covered: text built before the call, such as `Snap(x.ToString())`, `Snap(string.Format(...))`, or a string variable holding an interpolated string. These use the culture at the place where they are built.
+
+### 5.4 Custom Writers
+
+For values that SnapIt cannot turn into text itself, for example a type serialized with MessagePack.
+
+```csharp
+public delegate void SnapWriter<in T>(TextWriter writer, T value);
+
+Snap(order, (w, v) => MessagePackSerializer.SerializeToJson(w, v));
+Snap(order, Writers.MsgPackJson);   // a static field or method, to share one writer
+```
+
+- The writer is passed **on each call**, like `JsonTypeInfo<T>`. There is no registration by type and no global setting: parallel tests could affect each other (§6.3), and an explicit argument is NativeAOT-safe and does not change how `Snap(object?)` binds.
+- It is a named delegate, like `IndexSelector` and `LinePredicate`, so a lambda, a method group and a static field all work. The parameter order `(writer, value)` follows `JsonSerializer.Serialize(writer, value)`.
+- The writer runs **when `Snap()` is called**, like every synchronous source (§5), and the result is a `WholeSnap`, so every whole-mode and line-mode operation is available. An exception from the writer is thrown by the `Snap()` call, without wrapping.
+- Culture (§5.3): the `TextWriter` has `InvariantCulture` as its `FormatProvider`, and `CultureInfo.CurrentCulture` is set to `InvariantCulture` while the writer runs.
+- Arguments: a `null` writer throws `ArgumentNullException` at once. A `null` value is passed to the writer as is. A writer that writes nothing gives an empty snapshot, which is valid.
+- Not provided:
+  - An asynchronous writer. Serialize to a `Stream` or `PipeReader` and snapshot that; it is streamed with bounded memory. It can be added later without a breaking change.
+  - `Func<T, string>`: it would be the same as `Snap(Convert(value))`.
+  - A MessagePack package. SnapIt stays one package without third-party dependencies (§2); MessagePack is only used in the integration tests as an example.
 
 ## 6. Modes and Operations
 
@@ -269,6 +303,30 @@ Masks volatile data such as IDs, dates and machine paths, so the snapshot stays 
   The builders are different types (two of them ref structs), so one extension method cannot cover all of them. There is no global setting: parallel tests could affect each other. A reusable value such as `Replacement(Regex, string)` with a `Replace(params ReadOnlySpan<Replacement>)` overload can be added later without a breaking change (§12).
 - "Ignore whitespace" and similar comparison options are not separate flags; use `Replace`.
 
+### 6.4 Binary Mode (`SnapBinary`)
+
+Compares bytes exactly, for example to check that a wire format does not change. Text snapshots of the same data stay possible with a `SnapWriter<T>` (§5.4) and are easier to review; binary mode is for the bytes themselves.
+
+| Input | Builder | Notes |
+| --- | --- | --- |
+| `SnapBinary(ReadOnlySpan<byte>)` | `BinarySnap` | Also takes `byte[]` |
+| `SnapBinary(ReadOnlySequence<byte>)` | `BinarySnap` | |
+| `SnapBinary<T>(T value, SnapBinaryWriter<T> writer)` | `BinarySnap` | The writer runs when `SnapBinary()` is called |
+| `SnapBinary(Stream)` | `AsyncBinarySnap` | Read asynchronously when the snapshot runs, then disposed |
+
+```csharp
+public delegate void SnapBinaryWriter<in T>(IBufferWriter<byte> writer, T value);
+
+SnapBinary(order, (w, v) => MessagePackSerializer.Serialize(w, v));
+```
+
+- A separate method name is needed: `Snap(ReadOnlySpan<byte>)` and `Snap(Stream)` already mean UTF-8 text.
+- `IBufferWriter<byte>` is what binary serializers write to (`MessagePackSerializer.Serialize`, `Utf8JsonWriter`).
+- The builders only have `WithName` and `WithCaseName` (and `WithCancellation` on `AsyncBinarySnap`). There is no `From`/`To`/`Split`/`Replace`: they work on text.
+- Writer arguments follow §5.4: a `null` writer throws at once, a `null` value is passed on, and writing nothing gives a valid empty snapshot. Culture is not changed.
+- Files are `*.expected.bin` / `*.received.bin` (§7.1), compared byte by byte without any normalization (§7.3).
+- Not provided for now: `PipeReader` and `IAsyncEnumerable` inputs, an asynchronous writer, and a custom file extension (`WithExtension("msgpack")`). All can be added later without a breaking change.
+
 ## 7. Snapshot Files
 
 ### 7.1 Naming
@@ -276,6 +334,7 @@ Masks volatile data such as IDs, dates and machine paths, so the snapshot stays 
 - Default format: `{ClassName}.{MethodName}@{param}={value}@{param}={value}...`
   - Accepted snapshot: `*.expected.txt`
   - Snapshot produced by this run: `*.received.txt`
+  - Binary snapshots (§6.4) use `*.expected.bin` and `*.received.bin`. The extension is fixed, because the CLI pairs received and expected files by it (§11).
 - File names only use characters that need no quoting or escaping in PowerShell or bash: letters, digits, and `. _ - + = @`.
   - `@` separates the parameter part. It never appears in class, method, or parameter names, and it is removed from values, so the parameter part can always be parsed.
   - Brackets, commas, parentheses, and spaces are avoided: `[` `]` are wildcards in both shells, and `,` splits arguments in PowerShell.
@@ -326,6 +385,7 @@ Masks volatile data such as IDs, dates and machine paths, so the snapshot stays 
 - Encoding: UTF-8 without BOM.
 - Files are always written with `\n`; both sides are normalized to `\n` before comparison.
 - The final newline is ignored during comparison.
+- Binary snapshots (§6.4) are written and compared as they are: no encoding, no newline handling, and a different length is a mismatch.
 
 ## 8. Comparison Flow
 
@@ -340,6 +400,7 @@ Masks volatile data such as IDs, dates and machine paths, so the snapshot stays 
    - Content differs: the same.
    - Content matches: delete the temp file and any received file left by an earlier run; the test passes.
    - A line-mode filter error or an exception while reading deletes the temp file and any older received file. A whole-mode filter error fails before any file is touched.
+   - Binary snapshots (§6.4) use the same two paths and the same results, on bytes: synchronous inputs are compared in memory with `File.ReadAllBytes` and `SequenceEqual`, and a match creates no file; a `Stream` is compared with the expected file while the temp file is written. Equivalence tests check that both paths give the same result, message and received file.
 3. Accepting a snapshot: run `snapit accept` (§11), or rename the received file to expected by hand. An environment variable `SNAPIT_ACCEPT=1` for automatic acceptance can come later.
 
 ### Snapshots That Share a File
@@ -377,6 +438,16 @@ The failure message includes:
 - The first difference: line and column
 - In the MVP, only the first difference is shown, not a full unified diff
 - A final hint line: ``Run `snapit diff "<received path>"` to see the full diff.`` so users and AI agents know the next step
+
+For a binary snapshot (§6.4) the first difference is a byte offset instead of a line and column, shown in hexadecimal, together with the length of both sides:
+
+```text
+Snapshot mismatch: MyTest.Wire
+  expected: <path>.expected.bin (128 bytes)
+  received: <path>.received.bin (131 bytes)
+  first difference at offset 0x2A
+Run `snapit diff "<path>.received.bin"` to see the full diff.
+```
 
 ## 10. Examples
 
@@ -455,6 +526,7 @@ Reads `*.received.txt` and `*.expected.txt` and shows the differences to users o
 - No expected file: the whole received file is shown as added lines, and the header is marked `(new snapshot)`.
 - Received and expected are identical: shows `identical`.
 - No character-level highlighting within a line.
+- Binary snapshots (`*.received.bin` / `*.expected.bin`, §6.4) are found, paired and accepted the same way. `snapit diff` shows the length of both files and a hex dump of a few lines around the first different offset from each side, not a full binary diff. Not implemented until the tool itself is (it is not in the repository yet).
 
 ### 11.3 Exit Codes
 
@@ -492,4 +564,6 @@ Reads `*.received.txt` and `*.expected.txt` and shows the differences to users o
 - A token dump of `Utf8JsonReader` (one token per line) under a separate name, for example `SnapTokens`
 - `LinePredicate` helpers, for example `From(Line.Contains("x"))` (§6.2)
 - Reusable replacements for every mode: a `Replacement(Regex, string)` value and `Replace(params ReadOnlySpan<Replacement>)` (§6.3)
+- Asynchronous writers, and more binary inputs (`PipeReader`, `IAsyncEnumerable<ReadOnlyMemory<byte>>`) (§5.4, §6.4)
+- A custom file extension, for example `WithExtension("msgpack")` (§6.4)
 - Built-in scrubbers `ScrubGuids()`, `ScrubDates()`, which give the same value the same numbered placeholder (`Guid_1`, `Guid_2`), so the snapshot still shows that two places hold the same ID. Needs a `MatchEvaluator` with numbering state

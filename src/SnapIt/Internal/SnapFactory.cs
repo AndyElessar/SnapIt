@@ -107,6 +107,26 @@ public static class SnapFactory
         return new(WriteIndented(JavaScriptEncoder.UnsafeRelaxedJsonEscaping, document.RootElement.WriteTo), target);
     }
 
+    /// <summary>Runs the writer at once, with the invariant culture (design.md §5.4).</summary>
+    public static WholeSnap Create<T>(T value, SnapWriter<T> writer, SnapshotTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+
+        using StringWriter text = new(CultureInfo.InvariantCulture);
+        CultureInfo culture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        try
+        {
+            writer(text, value);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
+
+        return new(text.ToString(), target);
+    }
+
     private static string WriteIndented(JavaScriptEncoder encoder, Action<Utf8JsonWriter> write)
     {
         using MemoryStream stream = new();

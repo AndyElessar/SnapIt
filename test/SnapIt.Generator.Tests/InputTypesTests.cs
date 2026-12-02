@@ -37,12 +37,60 @@ public class InputTypesTests
                 [TUnit.Core.Test] public Task Sequence() => Snap(new System.Buffers.ReadOnlySequence<byte>(new byte[] { 1 }));
                 [TUnit.Core.Test] public Task JsonReader() => Snap(new System.Text.Json.Utf8JsonReader("{}"u8));
                 [TUnit.Core.Test] public Task Interpolated() => Snap($"n={1.5}");
+                [TUnit.Core.Test] public Task Writer() => Snap(new Person("a"), (w, p) => w.Write(p.Name));
             }
             """);
 
         await Assert.That(result.CompilationErrors).IsEmpty();
         await Assert.That(result.GeneratedCodeWarnings).IsEmpty();
         await Snap(result.GeneratedSource!);
+    }
+
+    [Test]
+    [Arguments("(w, p) => w.Write(p.Id)")]
+    [Arguments("Write")]
+    [Arguments("Field")]
+    [Arguments("new SnapIt.SnapWriter<Plain>(Write)")]
+    public async Task WriterOverload_IsIntercepted_WithoutSnap002(string writer)
+    {
+        // Plain does not override ToString: Snap(new Plain()) would report SNAP002
+        GeneratorHarness.Result result = GeneratorHarness.Run($$"""
+            using System.IO;
+
+            public class Plain { public int Id; }
+
+            public class MyTest
+            {
+                static void Write(TextWriter w, Plain p) => w.Write(p.Id);
+                static readonly SnapIt.SnapWriter<Plain> Field = Write;
+
+                [TUnit.Core.Test]
+                public Task Method() => Snap(new Plain(), {{writer}}).Split();
+            }
+            """);
+
+        await Assert.That(result.CompilationErrors).IsEmpty();
+        await Assert.That(result.GeneratorDiagnostics).IsEmpty();
+        await Assert.That(result.GeneratedSource!).Contains("Snap0(global::Plain arg0, global::SnapIt.SnapWriter<global::Plain> arg1)");
+        await Assert.That(result.GeneratedSource!).Contains("SnapFactory.Create(arg0, arg1, ");
+    }
+
+    [Test]
+    public async Task WriterOverload_IsIntercepted_WhenTheLambdaUsesCodeFromAnotherGenerator()
+    {
+        // Generated.Write does not exist yet, as with a serializer's source-generated resolver
+        GeneratorHarness.Result result = GeneratorHarness.Run("""
+            public record Person(string Name);
+
+            public class MyTest
+            {
+                [TUnit.Core.Test]
+                public Task Method() => Snap(new Person("a"), (w, p) => Generated.Write(w, p));
+            }
+            """);
+
+        await Assert.That(result.GeneratorDiagnostics).IsEmpty();
+        await Assert.That(result.GeneratedSource!).Contains("Snap0(global::Person arg0, global::SnapIt.SnapWriter<global::Person> arg1)");
     }
 
     [Test]

@@ -34,7 +34,7 @@ internal static class SnapCallParser
         SemanticModel model = context.SemanticModel;
 
         IInvocationOperation? operation = model.GetOperation(invocation, ct) as IInvocationOperation;
-        IMethodSymbol? target = operation?.TargetMethod ?? ResolveJsonOverload(invocation, model, ct);
+        IMethodSymbol? target = operation?.TargetMethod ?? ResolveGenericOverload(invocation, model, ct);
         if (target is null)
         {
             UnresolvedSnap? unresolved = FindUnresolved(invocation, model, ct);
@@ -155,13 +155,15 @@ internal static class SnapCallParser
     };
 
     /// <summary>
-    /// Resolves <c>Snap(value, jsonTypeInfo)</c> when the call does not bind yet. Generators do not see
-    /// each other's output, so <c>MyContext.Default.Type</c> from the System.Text.Json source generator
-    /// does not exist while this generator runs. The overload is then picked by its shape, with
-    /// <c>T</c> taken from the first argument. In the final compilation the call binds to the same
-    /// method, so the interceptor signature matches.
+    /// Resolves <c>Snap(value, jsonTypeInfo)</c> or <c>Snap(value, writer)</c> when the call does not
+    /// bind yet. Generators do not see each other's output, so <c>MyContext.Default.Type</c> from the
+    /// System.Text.Json source generator (or code that a writer lambda calls) does not exist while this
+    /// generator runs. <c>T</c> is taken from the first argument, and the overload is the one whose
+    /// second parameter the second argument converts to (design.md §5). An argument of an unknown type
+    /// converts to neither and gets the JSON overload. In the final compilation the call binds to the
+    /// same method, so the interceptor signature matches.
     /// </summary>
-    private static IMethodSymbol? ResolveJsonOverload(InvocationExpressionSyntax invocation, SemanticModel model, CancellationToken ct)
+    private static IMethodSymbol? ResolveGenericOverload(InvocationExpressionSyntax invocation, SemanticModel model, CancellationToken ct)
     {
         if (invocation.ArgumentList.Arguments.Count != 2)
         {
@@ -175,19 +177,28 @@ internal static class SnapCallParser
             ? [resolved]
             : info.CandidateSymbols.OfType<IMethodSymbol>();
 
-        IMethodSymbol? json = methods
-            .FirstOrDefault(m => m.Name == "Snap"
-                && m.ContainingType?.ToDisplayString() == SnapshotType
-                && m.TypeParameters.Length == 1
-                && m.Parameters.Length == 2);
-
         ITypeSymbol? valueType = model.GetTypeInfo(invocation.ArgumentList.Arguments[0].Expression, ct).Type;
-        if (json is null || valueType is null || valueType.TypeKind == TypeKind.Error)
+        if (valueType is null || valueType.TypeKind == TypeKind.Error)
         {
             return null;
         }
 
-        return json.OriginalDefinition.Construct(valueType);
+        // The JSON overload comes first, so it is also the fallback
+        IMethodSymbol[] candidates = [.. methods
+            .Where(m => m.Name == "Snap"
+                && m.ContainingType?.ToDisplayString() == SnapshotType
+                && m.TypeParameters.Length == 1
+                && m.Parameters.Length == 2)
+            .Select(m => m.OriginalDefinition.Construct(valueType))
+            .OrderBy(m => m.Parameters[1].Type.Name == "JsonTypeInfo" ? 0 : 1)];
+
+        // A lambda whose body does not bind yet has no conversion, but it can only be meant for a
+        // delegate parameter
+        ExpressionSyntax second = invocation.ArgumentList.Arguments[1].Expression;
+        return candidates.FirstOrDefault(m => second is AnonymousFunctionExpressionSyntax
+                ? m.Parameters[1].Type.TypeKind == TypeKind.Delegate
+                : model.ClassifyConversion(second, m.Parameters[1].Type).IsImplicit)
+            ?? candidates.FirstOrDefault();
     }
 
     /// <summary>
