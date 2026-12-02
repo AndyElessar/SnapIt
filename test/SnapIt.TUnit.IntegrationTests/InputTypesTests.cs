@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.IO.Pipelines;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -50,6 +51,17 @@ public class InputTypesTests
 
     [Test]
     public Task Utf8Sequence() => Snap(new ReadOnlySequence<byte>("utf-8 sequence: café"u8.ToArray()));
+
+    // Another encoding (design.md §5.5): É is one byte (C9) in Latin-1, which is not valid UTF-8
+
+    [Test]
+    public Task Latin1Bytes() => Snap(Encoding.Latin1.GetBytes("Latin-1 bytes: École"), Encoding.Latin1);
+
+    [Test]
+    public Task Utf16StreamLines() =>
+        Snap(new MemoryStream(Encoding.Unicode.GetBytes("keep: École\r\ndrop\r\nkeep: 中文")), Encoding.Unicode)
+            .Split()
+            .Include(Line.StartsWith("keep"));
 
     [Test]
     public Task JsonReader() => Snap(new Utf8JsonReader("""{"id":1,"tags":["a","b"],"price":12.50}"""u8));

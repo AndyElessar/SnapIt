@@ -36,6 +36,9 @@ public readonly ref struct LineSnap
     /// <summary>Removes every line that matches.</summary>
     public LineSnap Exclude(LinePredicate predicate) => Add(LineFilterKind.Exclude, predicate);
 
+    /// <summary>Keeps only the lines that match. No match gives an empty snapshot, not an error.</summary>
+    public LineSnap Include(LinePredicate predicate) => Add(LineFilterKind.Include, predicate);
+
     /// <summary>
     /// Drops lines until the first match. The matching line is kept. Fails the snapshot when no line
     /// matches.

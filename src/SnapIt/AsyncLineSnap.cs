@@ -20,6 +20,9 @@ public readonly struct AsyncLineSnap
     /// <inheritdoc cref="LineSnap.Exclude"/>
     public AsyncLineSnap Exclude(LinePredicate predicate) => AddFilter(LineFilterKind.Exclude, predicate);
 
+    /// <inheritdoc cref="LineSnap.Include"/>
+    public AsyncLineSnap Include(LinePredicate predicate) => AddFilter(LineFilterKind.Include, predicate);
+
     /// <inheritdoc cref="LineSnap.From"/>
     public AsyncLineSnap From(LinePredicate predicate) => AddFilter(LineFilterKind.From, predicate);
 

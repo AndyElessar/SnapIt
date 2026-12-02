@@ -53,6 +53,9 @@ internal enum LineFilterKind
     /// <summary>Drops matching lines.</summary>
     Exclude,
 
+    /// <summary>Drops lines that do not match.</summary>
+    Include,
+
     /// <summary>Drops lines until the first match; the matching line is kept.</summary>
     From,
 
@@ -91,6 +94,7 @@ internal sealed class LinePipeline(ImmutableArray<LineFilter> filters)
                     break;
 
                 case LineFilterKind.Exclude when filter.Predicate!(line):
+                case LineFilterKind.Include when !filter.Predicate!(line):
                     return false;
 
                 case LineFilterKind.From when !_matched[i]:

@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.IO.Pipelines;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
@@ -95,6 +96,33 @@ public static class Snapshot
     /// disposed after reading.
     /// </summary>
     public static AsyncWholeSnap Snap(TextReader reader) => throw NotIntercepted();
+
+    // Byte inputs with an explicit encoding (design.md §5.5). A leading byte order mark of that
+    // encoding is ignored; no other encoding is detected.
+
+    /// <summary>Creates a snapshot of text in the given encoding.</summary>
+    public static WholeSnap Snap(ReadOnlySpan<byte> bytes, Encoding encoding) => throw NotIntercepted();
+
+    /// <summary>Creates a snapshot of text in the given encoding, in one or more segments. A character may span two segments.</summary>
+    public static WholeSnap Snap(ReadOnlySequence<byte> bytes, Encoding encoding) => throw NotIntercepted();
+
+    /// <summary>Creates a snapshot of fragments in the given encoding, which are concatenated. A character may span two fragments.</summary>
+    public static WholeSnap Snap(IEnumerable<ReadOnlyMemory<byte>> fragments, Encoding encoding) => throw NotIntercepted();
+
+    /// <summary>Creates a snapshot of asynchronously produced fragments in the given encoding, which are concatenated.</summary>
+    public static AsyncWholeSnap Snap(IAsyncEnumerable<ReadOnlyMemory<byte>> fragments, Encoding encoding) => throw NotIntercepted();
+
+    /// <summary>
+    /// Creates a snapshot of a stream in the given encoding, read asynchronously when the snapshot
+    /// runs. The stream is disposed after reading.
+    /// </summary>
+    public static AsyncWholeSnap Snap(Stream stream, Encoding encoding) => throw NotIntercepted();
+
+    /// <summary>
+    /// Creates a snapshot of a pipe in the given encoding, read asynchronously when the snapshot runs.
+    /// The reader is completed after reading.
+    /// </summary>
+    public static AsyncWholeSnap Snap(PipeReader reader, Encoding encoding) => throw NotIntercepted();
 
     /// <summary>Creates a snapshot in line mode, where each element is one line.</summary>
     public static LineSnap SnapLines(IEnumerable<string> lines) => throw NotIntercepted();

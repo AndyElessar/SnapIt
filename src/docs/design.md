@@ -139,6 +139,7 @@ Diagnostic rules are tracked in `AnalyzerReleases.Shipped.md` / `AnalyzerRelease
 | `Snap<T>(T value, JsonTypeInfo<T>)` | Whole | Serialized with `Utf8JsonWriter` using indented output; the indentation setting of the `JsonTypeInfo` is ignored. Non-ASCII text is kept as is (`UnsafeRelaxedJsonEscaping`) unless the context sets its own encoder |
 | `Utf8JsonReader` | Whole | One JSON value, rewritten as indented JSON (§5.1) |
 | `Snap<T>(T value, SnapWriter<T> writer)` | Whole | The writer turns the value into text (§5.4) |
+| Any byte input with an `Encoding`: `Snap(bytes, encoding)` | Whole | Decoded with that encoding instead of UTF-8 (§5.5) |
 
 Binary inputs use `SnapBinary` and are listed in §6.4.
 
@@ -215,6 +216,23 @@ Snap(order, Writers.MsgPackJson);   // a static field or method, to share one wr
   - `Func<T, string>`: it would be the same as `Snap(Convert(value))`.
   - A MessagePack package. SnapIt stays one package without third-party dependencies (§2); MessagePack is only used in the integration tests as an example.
 
+### 5.5 Encodings
+
+Every byte input has a second overload that takes an `Encoding`, for content that is not UTF-8:
+
+```csharp
+Snap(File.OpenRead("legacy.txt"), Encoding.Latin1);
+Snap(bytes, Encoding.Unicode);
+```
+
+- Inputs: `ReadOnlySpan<byte>`, `ReadOnlySequence<byte>`, `IEnumerable<ReadOnlyMemory<byte>>`, `IAsyncEnumerable<ReadOnlyMemory<byte>>`, `Stream` and `PipeReader`. Everything else about them (mode, ownership, streaming) is the same as without an encoding.
+- Only the **input** is decoded with it. Snapshot files stay UTF-8 without BOM (§7.3): the CLI and git rely on one fixed encoding.
+- Byte order marks: an explicit encoding is never replaced by what the content says. A leading BOM of that encoding (it decodes to U+FEFF) is skipped; the BOM of another encoding is not detected and is decoded like any other bytes. The overloads without an encoding keep their behaviour: a `Stream` or `PipeReader` still switches encoding on a BOM.
+- Characters may span fragments or segments, as with UTF-8: fragments go through the encoding's stateful `Decoder`.
+- Invalid bytes follow the encoding's own fallback (replacement characters by default); pass an encoding created with `throwOnInvalidBytes` to fail instead.
+- A `null` encoding throws `ArgumentNullException` at once.
+- Code-page encodings (`Encoding.GetEncoding(1252)`) need `CodePagesEncodingProvider` registered by the test project, as everywhere in .NET.
+
 ## 6. Modes and Operations
 
 The builder has two states. The type system limits which operations each state allows, so misuse fails at compile time:
@@ -222,7 +240,7 @@ The builder has two states. The type system limits which operations each state a
 ```text
 Snap(x)         → whole mode  WholeSnap / AsyncWholeSnap : .Split() / From/To (string) / FromIndex/ToIndex / Replace / ScrubGuids / With*
                                                            (async only) .WithCancellation
-  .Split(...)   → line mode   LineSnap / AsyncLineSnap   : Exclude / From/To (LinePredicate) / Replace / ScrubGuids / With*
+  .Split(...)   → line mode   LineSnap / AsyncLineSnap   : Include / Exclude / From/To (LinePredicate) / Replace / ScrubGuids / With*
 ```
 
 All operations form a pipeline **in call order**. `From`/`To` always keep their markers (both ends inclusive) in both modes; only `ToIndex` has an exclusive end, and its name says it works on an index.
@@ -247,7 +265,7 @@ All operations form a pipeline **in call order**. `From`/`To` always keep their 
   - With `FromIndex`/`ToIndex`, `Replace` or `Split`: the source is read whole, then all steps run in call order with the same in-memory implementation as synchronous sources. There is no ordering restriction between string markers, index filters and `Replace`. (`Replace` cannot stream: a match may span chunks.)
   - The two string-marker implementations (streamed and in memory) must give the same result; equivalence tests check this, like `ComparisonPathsTests`.
   - The chunk size is not public. Text is always handled as chars; there is no byte-based `AsBytes()` (it would need a second, byte-based comparison path for little gain).
-- `Exclude` is not available in whole mode.
+- `Include` and `Exclude` are not available in whole mode.
 - Removed: chunk mode (`Buffer(n)` and `AsyncChunkSnap`). `Buffer` was both a memory setting and the only way to get string markers, so users who only wanted markers had to pick a buffer size, and `Buffer` after index-based `From`/`To` threw at run time. String markers now live in whole mode and stream on their own. A buffer-size setting can be added later without a breaking change if someone needs it.
 
 ### 6.2 Line Mode (`Split`)
@@ -257,6 +275,7 @@ All operations form a pipeline **in call order**. `From`/`To` always keep their 
 - A separator at the very end does not start an empty last line.
 - Kept lines are joined with `\n`.
 - `Exclude(l => ...)`: removes matching lines.
+- `Include(l => ...)`: keeps only matching lines, the opposite of `Exclude`. When no line matches, the result is empty; that is not an error, as with an `Exclude` that removes every line.
 - Line-based `From(l => ...)` / `To(l => ...)`:
   - The marker lines are included (both ends inclusive).
   - `From` only: takes everything to the end. `To` only: takes everything from the start.

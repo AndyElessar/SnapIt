@@ -3,15 +3,16 @@ using System.Text;
 namespace SnapIt.Internal;
 
 /// <summary>
-/// Decodes UTF-8 fragments one at a time. The decoder keeps state between fragments, so a
-/// multi-byte character may be split across two fragments. A leading byte order mark is dropped.
+/// Decodes fragments of bytes one at a time. The decoder keeps state between fragments, so a
+/// multi-byte character may be split across two fragments. A leading byte order mark of the encoding
+/// is dropped; the mark of another encoding is not detected (design.md §5.5).
 /// </summary>
-internal sealed class Utf8FragmentDecoder
+internal sealed class FragmentDecoder(Encoding encoding)
 {
     /// <summary>U+FEFF, the byte order mark as a decoded character.</summary>
-    private const char ByteOrderMark = (char)0xFEFF;
+    public const char ByteOrderMark = (char)0xFEFF;
 
-    private readonly Decoder _decoder = Encoding.UTF8.GetDecoder();
+    private readonly Decoder _decoder = encoding.GetDecoder();
     private char[] _buffer = [];
     private bool _started;
 

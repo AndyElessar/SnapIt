@@ -123,6 +123,37 @@ public class InputTypesTests
     }
 
     [Test]
+    public async Task EncodingOverloads_AreIntercepted()
+    {
+        GeneratorHarness.Result result = GeneratorHarness.Run("""
+            using System.Buffers;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.IO.Pipelines;
+            using System.Text;
+
+            public class MyTest
+            {
+                static async IAsyncEnumerable<ReadOnlyMemory<byte>> Bytes() { await Task.Yield(); yield return new byte[] { 1 }; }
+
+                [TUnit.Core.Test] public Task Array() => Snap(new byte[] { 1 }, Encoding.Latin1);
+                [TUnit.Core.Test] public Task Sequence() => Snap(new ReadOnlySequence<byte>(new byte[] { 1 }), Encoding.Latin1);
+                [TUnit.Core.Test] public Task Fragments() => Snap(new List<ReadOnlyMemory<byte>>(), Encoding.Latin1);
+                [TUnit.Core.Test] public Task AsyncFragments() => Snap(Bytes(), Encoding.Latin1);
+                [TUnit.Core.Test] public Task Stream() => Snap(new MemoryStream(), Encoding.Latin1).Split().Include(l => l.IsEmpty);
+                [TUnit.Core.Test] public Task Pipe() => Snap(new Pipe().Reader, Encoding.Latin1);
+            }
+            """);
+
+        await Assert.That(result.CompilationErrors).IsEmpty();
+        await Assert.That(result.GeneratorDiagnostics).IsEmpty();
+        await Assert.That(result.GeneratedCodeWarnings).IsEmpty();
+        await Assert.That(result.GeneratedSource!).Contains("(global::System.ReadOnlySpan<byte> arg0, global::System.Text.Encoding arg1)");
+        await Assert.That(result.GeneratedSource!).Contains("(global::System.IO.Stream arg0, global::System.Text.Encoding arg1)");
+        await Assert.That(result.GeneratedSource!).Contains("SnapFactory.Create(arg0, arg1, ");
+    }
+
+    [Test]
     public async Task JsonOverload_IsIntercepted_WhenTypeInfoComesFromAnotherGenerator()
     {
         // PersonContext.Default does not exist yet: the System.Text.Json generator adds it later

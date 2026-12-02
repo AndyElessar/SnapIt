@@ -137,6 +137,12 @@ public partial class SmokeTests
     [Test]
     public Task Lines() => SnapLines(["first", "second", "third"]).Exclude(Line.Is("second"));
 
+    [Test]
+    public Task Utf16StreamIncludedLines() =>
+        Snap(new MemoryStream(Encoding.Unicode.GetBytes("keep: café\ndrop\nkeep: 中文")), Encoding.Unicode)
+            .Split()
+            .Include(Line.StartsWith("keep"));
+
     // The GUID regex is source-generated in SnapIt itself
     [Test]
     public Task ScrubGuids() =>
