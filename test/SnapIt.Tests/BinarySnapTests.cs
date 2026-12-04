@@ -293,14 +293,17 @@ public class BinarySnapTests
     [Test]
     [Arguments(-1, 0)]        // Match
     [Arguments(0, 0)]
-    [Arguments(4095, 0)]      // Around the buffer size
+    [Arguments(4095, 0)]      // Around the block read from a stream
     [Arguments(4096, 0)]
-    [Arguments(69_999, 0)]
+    [Arguments(65_535, 0)]    // Around the block read from the expected file
+    [Arguments(65_536, 0)]
+    [Arguments(199_999, 0)]
     [Arguments(-1, 1)]        // Expected is one byte longer
     [Arguments(-1, -1)]       // Expected is one byte shorter
+    [Arguments(-1, -70_000)]  // Expected ends in an earlier block
     public async Task BothPaths_GiveTheSameResult_ForContentLargerThanTheBuffer(int differentAt, int expectedLengthChange)
     {
-        byte[] content = new byte[70_000];
+        byte[] content = new byte[200_000];
         Random.Shared.NextBytes(content);
         byte[] expected = new byte[content.Length + expectedLengthChange];
         content.AsSpan(0, Math.Min(content.Length, expected.Length)).CopyTo(expected);
