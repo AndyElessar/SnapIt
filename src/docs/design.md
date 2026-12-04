@@ -575,7 +575,7 @@ public class MyTest
 
 ## 11. CLI Tool: SnapIt.Tool
 
-Reads `*.received.txt` and `*.expected.txt` and shows the differences to users or AI agents.
+Reads `*.received.txt` and `*.expected.txt` (and the `.bin` files of binary snapshots) and shows the differences to users or AI agents.
 
 ### 11.1 Commands
 
@@ -585,27 +585,58 @@ Reads `*.received.txt` and `*.expected.txt` and shows the differences to users o
 | `snapit accept [path]` | Renames received files to expected, overwriting the existing expected files |
 
 - `path` can be a directory or a single file (received or expected). Defaults to the current directory.
-- For a directory, `*.received.txt` files are found recursively, skipping `bin/` and `obj/`, and paired with `*.expected.txt` by file name prefix.
+- For a directory, `*.received.txt` files are found recursively, skipping `bin/` and `obj/`, and paired with `*.expected.txt` by file name prefix. Files are handled in the order of their paths (ordinal).
+- For a single file, the name says which snapshot is meant; the file itself does not have to exist. So `snapit diff "<received path>"` from a failure message (§9) still works after the test passed and the received file is gone: it reports that there are no received files. A path that is not a directory and does not end in `.received.txt`, `.expected.txt`, `.received.bin` or `.expected.bin` is a usage error.
+- No received files: prints `No received files found.`
+- `accept` prints `accepted: <expected path>` for each file.
+- `snapit --help` (or `-h`) prints the usage. No command, an unknown command, an unknown option or more than one path is a usage error.
 - No glob filtering in the MVP.
 - Command-line arguments are parsed by hand; switch to System.CommandLine when options grow.
+- All logic is in `App.Run(args, output, error, color, currentDirectory)`, which touches no console and no process state, so the tests call it directly.
 
 ### 11.2 Diff Output
 
-- Format: git-style unified diff with 3 lines of context. Each file starts with a header (`--- expected` / `+++ received` and full paths).
-- Color: used when writing to a terminal. Disabled when output is redirected to a file or pipe, or when `NO_COLOR` is set.
+- Format: git-style unified diff with 3 lines of context. Each file starts with a header with the full paths; files are separated by an empty line:
+
+  ```text
+  --- expected: <path>.expected.txt
+  +++ received: <path>.received.txt
+  @@ -1,3 +1,3 @@
+   a
+  -b
+  +x
+   c
+  ```
+
+- Color: used when writing to a terminal. Disabled when output is redirected to a file or pipe, or when `NO_COLOR` is set to a non-empty value. The header is bold, `@@` lines are cyan, removed lines red and added lines green.
+- Output is written as UTF-8.
 - Comparison semantics match the core (§7.3): newlines are normalized to `\n` and the final newline is ignored.
-- No expected file: the whole received file is shown as added lines, and the header is marked `(new snapshot)`.
-- Received and expected are identical: shows `identical`.
+- No expected file: the whole received file is shown as added lines, and the expected line of the header ends with `(new snapshot)`.
+- Received and expected are identical: the header is followed by `identical`.
 - No character-level highlighting within a line.
-- Binary snapshots (`*.received.bin` / `*.expected.bin`, §6.4) are found, paired and accepted the same way. `snapit diff` shows the length of both files and a hex dump of a few lines around the first different offset from each side, not a full binary diff. Not implemented until the tool itself is (it is not in the repository yet).
+- Binary snapshots (`*.received.bin` / `*.expected.bin`, §6.4) are found, paired and accepted the same way. `snapit diff` shows the length of both files and, from each side, a hex dump of the 16-byte row with the first different offset and the rows before and after it. It is not a full binary diff. A side that has no bytes shows `(empty)`. A new binary snapshot shows only the header.
+
+  ```text
+  --- expected: <path>.expected.bin (40 bytes)
+  +++ received: <path>.received.bin (40 bytes)
+  first difference at offset 0x12
+  expected:
+    00000000  00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F  |................|
+    00000010  10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F  |................|
+    00000020  20 21 22 23 24 25 26 27                          | !"#$%&'|
+  received:
+    00000000  00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F  |................|
+    00000010  10 11 FF 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F  |................|
+    00000020  20 21 22 23 24 25 26 27                          | !"#$%&'|
+  ```
 
 ### 11.3 Exit Codes
 
 | Code | Meaning |
 | --- | --- |
-| `0` | No differences, or no received files found |
-| `1` | Differences found (including new snapshots) |
-| `2` | Usage error or IO error |
+| `0` | `diff`: no differences, or no received files found. `accept`: done, also when there was nothing to accept |
+| `1` | `diff`: differences found (including new snapshots) |
+| `2` | Usage error or IO error; the message goes to standard error |
 
 ### 11.4 Diff Algorithm
 

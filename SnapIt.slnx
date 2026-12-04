@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/SnapIt/SnapIt.csproj" />
     <Project Path="src/SnapIt.Generator/SnapIt.Generator.csproj" />
+    <Project Path="src/SnapIt.Tool/SnapIt.Tool.csproj" />
   </Folder>
   <Folder Name="/test/">
     <Project Path="test/SnapIt.Tests/SnapIt.Tests.csproj" />
@@ -10,6 +11,7 @@
     <Project Path="test/SnapIt.MSTest.IntegrationTests/SnapIt.MSTest.IntegrationTests.csproj" />
     <Project Path="test/SnapIt.NUnit.IntegrationTests/SnapIt.NUnit.IntegrationTests.csproj" />
     <Project Path="test/SnapIt.XUnit.IntegrationTests/SnapIt.XUnit.IntegrationTests.csproj" />
+    <Project Path="test/SnapIt.Tool.Tests/SnapIt.Tool.Tests.csproj" />
     <Project Path="test/SnapIt.AotSmoke/SnapIt.AotSmoke.csproj" />
   </Folder>
 </Solution>

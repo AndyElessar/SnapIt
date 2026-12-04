@@ -1,0 +1,493 @@
+namespace SnapIt.Tool.Tests;
+
+public class AppTests
+{
+    private readonly string _directory = Directory.CreateTempSubdirectory("snapit-tool-").FullName;
+
+    [After(Test)]
+    public void DeleteDirectory() => Directory.Delete(_directory, recursive: true);
+
+    /// <summary>Full path of a file under the test directory.</summary>
+    private string At(params string[] parts) => Path.Combine([_directory, .. parts]);
+
+    private string Write(string content, params string[] parts)
+    {
+        string path = At(parts);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content);
+        return path;
+    }
+
+    private string WriteBytes(byte[] content, string name)
+    {
+        string path = At(name);
+        File.WriteAllBytes(path, content);
+        return path;
+    }
+
+    private (int ExitCode, string Output, string Error) Run(bool color, params string[] args)
+    {
+        StringWriter output = new() { NewLine = "\n" };
+        StringWriter error = new() { NewLine = "\n" };
+        int exitCode = App.Run(args, output, error, color, _directory);
+        return (exitCode, output.ToString(), error.ToString());
+    }
+
+    private (int ExitCode, string Output, string Error) Run(params string[] args) => Run(color: false, args);
+
+    // ----- Arguments -----
+
+    [Test]
+    public async Task NoCommand_IsAUsageError()
+    {
+        (int exitCode, string output, string error) = Run();
+
+        await Assert.That(exitCode).IsEqualTo(2);
+        await Assert.That(output).IsEmpty();
+        await Assert.That(error).StartsWith("snapit: A command is required.\n");
+        await Assert.That(error).Contains("Usage:");
+    }
+
+    [Test]
+    [Arguments("--help")]
+    [Arguments("-h")]
+    public async Task Help_PrintsTheUsage(string option)
+    {
+        (int exitCode, string output, string error) = Run(option);
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(output).Contains("snapit diff [path]");
+        await Assert.That(output).Contains("snapit accept [path]");
+        await Assert.That(error).IsEmpty();
+    }
+
+    [Test]
+    public async Task UnknownCommand_IsAUsageError()
+    {
+        (int exitCode, _, string error) = Run("show");
+
+        await Assert.That(exitCode).IsEqualTo(2);
+        await Assert.That(error).StartsWith("snapit: Unknown command 'show'.\n");
+    }
+
+    [Test]
+    public async Task UnknownOption_IsAUsageError()
+    {
+        (int exitCode, _, string error) = Run("diff", "--json");
+
+        await Assert.That(exitCode).IsEqualTo(2);
+        await Assert.That(error).StartsWith("snapit: Unknown option '--json'.\n");
+    }
+
+    [Test]
+    public async Task TwoPaths_AreAUsageError()
+    {
+        (int exitCode, _, string error) = Run("diff", "a", "b");
+
+        await Assert.That(exitCode).IsEqualTo(2);
+        await Assert.That(error).StartsWith("snapit: Only one path can be given.\n");
+    }
+
+    [Test]
+    public async Task PathThatIsNoDirectoryAndNoSnapshotFile_IsAUsageError()
+    {
+        Write("notes", "notes.md");
+
+        (int exitCode, _, string error) = Run("diff", "notes.md");
+
+        await Assert.That(exitCode).IsEqualTo(2);
+        await Assert.That(error).StartsWith($"snapit: '{At("notes.md")}' is not a directory or a snapshot file");
+    }
+
+    [Test]
+    [Arguments(false, null, true)]
+    [Arguments(false, "", true)]
+    [Arguments(false, "1", false)]
+    [Arguments(true, null, false)]
+    public async Task UseColor_OnlyOnATerminalWithoutNoColor(bool redirected, string? noColor, bool expected)
+    {
+        await Assert.That(App.UseColor(redirected, noColor)).IsEqualTo(expected);
+    }
+
+    // ----- diff: text -----
+
+    [Test]
+    public async Task Diff_NoReceivedFiles_SaysSo()
+    {
+        Write("a", "Test.expected.txt");
+
+        (int exitCode, string output, _) = Run("diff");
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(output).IsEqualTo("No received files found.\n");
+    }
+
+    [Test]
+    public async Task Diff_ChangedLine_ShowsAUnifiedDiff()
+    {
+        Write("a\nb\nc\n", "Test.expected.txt");
+        Write("a\nx\nc\n", "Test.received.txt");
+
+        (int exitCode, string output, string error) = Run("diff");
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(error).IsEmpty();
+        await Assert.That(output).IsEqualTo(
+            $"""
+            --- expected: {At("Test.expected.txt")}
+            +++ received: {At("Test.received.txt")}
+            @@ -1,3 +1,3 @@
+             a
+            -b
+            +x
+             c
+
+            """);
+    }
+
+    [Test]
+    public async Task Diff_NoExpectedFile_IsANewSnapshot()
+    {
+        Write("a\nb", "Test.received.txt");
+
+        (int exitCode, string output, _) = Run("diff");
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(output).IsEqualTo(
+            $"""
+            --- expected: {At("Test.expected.txt")} (new snapshot)
+            +++ received: {At("Test.received.txt")}
+            @@ -0,0 +1,2 @@
+            +a
+            +b
+
+            """);
+    }
+
+    [Test]
+    public async Task Diff_EmptyNewSnapshot_IsStillADifference()
+    {
+        Write("", "Test.received.txt");
+
+        (int exitCode, string output, _) = Run("diff");
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(output).IsEqualTo(
+            $"""
+            --- expected: {At("Test.expected.txt")} (new snapshot)
+            +++ received: {At("Test.received.txt")}
+
+            """);
+    }
+
+    [Test]
+    public async Task Diff_SameContent_IsIdentical()
+    {
+        Write("a\r\nb\r\n", "Test.expected.txt");   // Newline style and the final newline do not count
+        Write("a\nb", "Test.received.txt");
+
+        (int exitCode, string output, _) = Run("diff");
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(output).IsEqualTo(
+            $"""
+            --- expected: {At("Test.expected.txt")}
+            +++ received: {At("Test.received.txt")}
+            identical
+
+            """);
+    }
+
+    [Test]
+    public async Task Diff_Directory_IsSearchedRecursivelyInPathOrder_SkippingBinAndObj()
+    {
+        Write("1", "b", "B.received.txt");
+        Write("1", "a", "deep", "A.received.txt");
+        Write("1", "bin", "Skipped.received.txt");
+        Write("1", "a", "obj", "Skipped.received.txt");
+
+        (int exitCode, string output, _) = Run("diff");
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(output).IsEqualTo(
+            $"""
+            --- expected: {At("a", "deep", "A.expected.txt")} (new snapshot)
+            +++ received: {At("a", "deep", "A.received.txt")}
+            @@ -0,0 +1,1 @@
+            +1
+
+            --- expected: {At("b", "B.expected.txt")} (new snapshot)
+            +++ received: {At("b", "B.received.txt")}
+            @@ -0,0 +1,1 @@
+            +1
+
+            """);
+    }
+
+    [Test]
+    public async Task Diff_OneIdenticalAndOneDifferent_ExitsWithOne()
+    {
+        Write("1", "A.expected.txt");
+        Write("1", "A.received.txt");
+        Write("1", "B.expected.txt");
+        Write("2", "B.received.txt");
+
+        (int exitCode, string output, _) = Run("diff");
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(output).Contains("identical\n\n--- expected: " + At("B.expected.txt"));
+    }
+
+    [Test]
+    [Arguments("Test.received.txt")]
+    [Arguments("Test.expected.txt")]
+    public async Task Diff_SingleFile_ReceivedOrExpected_ShowsOnlyThatSnapshot(string name)
+    {
+        Write("1", "Test.expected.txt");
+        Write("2", "Test.received.txt");
+        Write("2", "Other.received.txt");
+
+        (int exitCode, string output, _) = Run("diff", Path.Combine(".", name));   // Relative to the current directory
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(output).IsEqualTo(
+            $"""
+            --- expected: {At("Test.expected.txt")}
+            +++ received: {At("Test.received.txt")}
+            @@ -1,1 +1,1 @@
+            -1
+            +2
+
+            """);
+    }
+
+    [Test]
+    public async Task Diff_SubdirectoryPath_SearchesOnlyThere()
+    {
+        Write("1", "a", "A.received.txt");
+        Write("1", "b", "B.received.txt");
+
+        (_, string output, _) = Run("diff", "b");
+
+        await Assert.That(output).StartsWith("--- expected: " + At("b", "B.expected.txt"));
+        await Assert.That(output).DoesNotContain("A.received.txt");
+    }
+
+    [Test]
+    [Arguments("Test.received.txt")]
+    [Arguments("Test.expected.txt")]
+    [Arguments("Missing.received.bin")]
+    public async Task Diff_SingleFile_WithoutReceivedFile_HasNothingToShow(string name)
+    {
+        Write("1", "Test.expected.txt");
+
+        (int exitCode, string output, _) = Run("diff", name);
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(output).IsEqualTo("No received files found.\n");
+    }
+
+    [Test]
+    public async Task Diff_WithColor_StylesHeaderHunkAndChangedLines()
+    {
+        Write("a\nb", "Test.expected.txt");
+        Write("a\nx", "Test.received.txt");
+
+        (_, string output, _) = Run(color: true, "diff");
+
+        await Assert.That(output).IsEqualTo(
+            $"\e[1m--- expected: {At("Test.expected.txt")}\e[0m\n" +
+            $"\e[1m+++ received: {At("Test.received.txt")}\e[0m\n" +
+            "\e[36m@@ -1,2 +1,2 @@\e[0m\n" +
+            " a\n" +
+            "\e[31m-b\e[0m\n" +
+            "\e[32m+x\e[0m\n");
+    }
+
+    // ----- diff: binary -----
+
+    private static byte[] Bytes(int count) => [.. Enumerable.Range(0, count).Select(value => (byte)value)];
+
+    [Test]
+    public async Task Diff_Binary_ShowsLengthsOffsetAndRowsAroundTheFirstDifference()
+    {
+        byte[] received = Bytes(0x58);
+        received[0x32] = 0xFF;
+        WriteBytes(Bytes(0x58), "Wire.expected.bin");
+        WriteBytes(received, "Wire.received.bin");
+
+        (int exitCode, string output, _) = Run("diff");
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(output).IsEqualTo(
+            $"""
+            --- expected: {At("Wire.expected.bin")} (88 bytes)
+            +++ received: {At("Wire.received.bin")} (88 bytes)
+            first difference at offset 0x32
+            expected:
+              00000020  20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F  | !"#$%&'()*+,-./|
+              00000030  30 31 32 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F  |0123456789:;<=>?|
+              00000040  40 41 42 43 44 45 46 47 48 49 4A 4B 4C 4D 4E 4F  |@ABCDEFGHIJKLMNO|
+            received:
+              00000020  20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F  | !"#$%&'()*+,-./|
+              00000030  30 31 FF 33 34 35 36 37 38 39 3A 3B 3C 3D 3E 3F  |01.3456789:;<=>?|
+              00000040  40 41 42 43 44 45 46 47 48 49 4A 4B 4C 4D 4E 4F  |@ABCDEFGHIJKLMNO|
+
+            """);
+    }
+
+    [Test]
+    public async Task Diff_Binary_ShorterSide_EndsWithAPartialRow()
+    {
+        WriteBytes(Bytes(0x14), "Wire.expected.bin");
+        WriteBytes(Bytes(0x12), "Wire.received.bin");
+
+        (int exitCode, string output, _) = Run("diff");
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(output).IsEqualTo(
+            $"""
+            --- expected: {At("Wire.expected.bin")} (20 bytes)
+            +++ received: {At("Wire.received.bin")} (18 bytes)
+            first difference at offset 0x12
+            expected:
+              00000000  00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F  |................|
+              00000010  10 11 12 13                                      |....|
+            received:
+              00000000  00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F  |................|
+              00000010  10 11                                            |..|
+
+            """);
+    }
+
+    [Test]
+    public async Task Diff_Binary_EmptySide_ShowsEmpty()
+    {
+        WriteBytes([0x41], "Wire.expected.bin");
+        WriteBytes([], "Wire.received.bin");
+
+        (_, string output, _) = Run("diff");
+
+        await Assert.That(output).IsEqualTo(
+            $"""
+            --- expected: {At("Wire.expected.bin")} (1 bytes)
+            +++ received: {At("Wire.received.bin")} (0 bytes)
+            first difference at offset 0x0
+            expected:
+              00000000  41                                               |A|
+            received:
+              (empty)
+
+            """);
+    }
+
+    [Test]
+    public async Task Diff_Binary_SameBytes_IsIdentical()
+    {
+        WriteBytes([1, 2, 3], "Wire.expected.bin");
+        WriteBytes([1, 2, 3], "Wire.received.bin");
+
+        (int exitCode, string output, _) = Run("diff");
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(output).IsEqualTo(
+            $"""
+            --- expected: {At("Wire.expected.bin")} (3 bytes)
+            +++ received: {At("Wire.received.bin")} (3 bytes)
+            identical
+
+            """);
+    }
+
+    [Test]
+    public async Task Diff_Binary_NoExpectedFile_IsANewSnapshot()
+    {
+        WriteBytes([1, 2, 3], "Wire.received.bin");
+
+        (int exitCode, string output, _) = Run("diff");
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(output).IsEqualTo(
+            $"""
+            --- expected: {At("Wire.expected.bin")} (new snapshot)
+            +++ received: {At("Wire.received.bin")} (3 bytes)
+
+            """);
+    }
+
+    [Test]
+    public async Task Diff_Binary_NewlineStyle_Counts()
+    {
+        WriteBytes("a\n"u8.ToArray(), "Wire.expected.bin");
+        WriteBytes("a\r\n"u8.ToArray(), "Wire.received.bin");
+
+        (int exitCode, string output, _) = Run("diff");
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(output).Contains("first difference at offset 0x1\n");
+    }
+
+    // ----- accept -----
+
+    [Test]
+    public async Task Accept_RenamesReceivedToExpected_OverwritingIt()
+    {
+        Write("old", "A.expected.txt");
+        Write("new", "A.received.txt");
+        Write("first", "sub", "B.received.txt");
+        WriteBytes([1, 2], "Wire.received.bin");
+
+        (int exitCode, string output, string error) = Run("accept");
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(error).IsEmpty();
+        await Assert.That(output).IsEqualTo(
+            $"""
+            accepted: {At("A.expected.txt")}
+            accepted: {At("Wire.expected.bin")}
+            accepted: {At("sub", "B.expected.txt")}
+
+            """);
+        await Assert.That(File.ReadAllText(At("A.expected.txt"))).IsEqualTo("new");
+        await Assert.That(File.ReadAllText(At("sub", "B.expected.txt"))).IsEqualTo("first");
+        await Assert.That(File.ReadAllBytes(At("Wire.expected.bin"))).IsEquivalentTo(new byte[] { 1, 2 });
+        await Assert.That(Directory.GetFiles(_directory, "*.received.*", SearchOption.AllDirectories)).IsEmpty();
+    }
+
+    [Test]
+    public async Task Accept_SingleFile_LeavesOtherSnapshotsAlone()
+    {
+        Write("new", "A.received.txt");
+        Write("new", "B.received.txt");
+
+        (int exitCode, string output, _) = Run("accept", "A.expected.txt");
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(output).IsEqualTo($"accepted: {At("A.expected.txt")}\n");
+        await Assert.That(File.Exists(At("B.received.txt"))).IsTrue();
+        await Assert.That(File.Exists(At("B.expected.txt"))).IsFalse();
+    }
+
+    [Test]
+    public async Task Accept_NoReceivedFiles_SaysSo()
+    {
+        (int exitCode, string output, _) = Run("accept");
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(output).IsEqualTo("No received files found.\n");
+    }
+
+    [Test]
+    public async Task Accept_ExpectedCannotBeWritten_IsAnIoError()
+    {
+        Write("new", "A.received.txt");
+        Directory.CreateDirectory(At("A.expected.txt"));   // A directory is in the way
+
+        (int exitCode, _, string error) = Run("accept");
+
+        await Assert.That(exitCode).IsEqualTo(2);
+        await Assert.That(error).StartsWith("snapit: ");
+        await Assert.That(error).DoesNotContain("Usage:");
+        await Assert.That(File.Exists(At("A.received.txt"))).IsTrue();
+    }
+}

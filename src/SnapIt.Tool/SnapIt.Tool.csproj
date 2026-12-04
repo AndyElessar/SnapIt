@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <!-- The diff lives in the core as internal types; the tool compiles the same source files
+       instead of referencing the core (design.md §11.4) -->
+  <ItemGroup>
+    <Compile Include="..\SnapIt\Internal\LineDiff.cs" Link="Core\LineDiff.cs" />
+    <Compile Include="..\SnapIt\Internal\UnifiedDiff.cs" Link="Core\UnifiedDiff.cs" />
+    <Compile Include="..\SnapIt\Internal\LineSplitter.cs" Link="Core\LineSplitter.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SnapIt.Tool.Tests" />
+  </ItemGroup>
+
+</Project>
