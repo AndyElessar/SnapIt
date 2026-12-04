@@ -11,10 +11,10 @@ public class MessagePackTests
     private static readonly Shipment Sample = new(1, "Ann", 12.5);
 
     /// <summary>One writer shared by several tests.</summary>
-    private static readonly SnapWriter<Shipment> Json = (w, v) => MessagePackSerializer.SerializeToJson(w, v);
+    private static readonly SnapWriter<Shipment> Json = (w, v) => w.Write(MessagePackSerializer.ConvertToJson(MessagePackSerializer.Serialize(v)));
 
     [Test]
-    public Task WriterLambda() => Snap(Sample, (w, v) => MessagePackSerializer.SerializeToJson(w, v));
+    public Task WriterLambda() => Snap(Sample, (w, v) => w.Write(MessagePackSerializer.ConvertToJson(MessagePackSerializer.Serialize(v))));
 
     [Test]
     public Task SharedWriter() => Snap(Sample with { Id = 2 }, Json).Replace("Ann", "<customer>");

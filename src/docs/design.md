@@ -88,7 +88,7 @@ Each supported framework is described in the generator by its test attribute and
 - Tests without parameters do not touch the framework API, so they work with any version.
 - Trade-off: generated code depends on the framework's API shape. If a framework renames these APIs, the generator must be updated; the SNAP004 check keeps such breaks readable.
 
-The generator references `Microsoft.CodeAnalysis.CSharp` 4.14, so consumers need .NET SDK 9.0.300 or later.
+The generator references `Microsoft.CodeAnalysis.CSharp` 5.0, so consumers need .NET SDK 10.0.100 or later.
 
 ### Recognizing Test Methods
 
@@ -202,7 +202,7 @@ For values that SnapIt cannot turn into text itself, for example a type serializ
 ```csharp
 public delegate void SnapWriter<in T>(TextWriter writer, T value);
 
-Snap(order, (w, v) => MessagePackSerializer.SerializeToJson(w, v));
+Snap(order, (w, v) => w.Write(MessagePackSerializer.ConvertToJson(MessagePackSerializer.Serialize(v))));
 Snap(order, Writers.MsgPackJson);   // a static field or method, to share one writer
 ```
 

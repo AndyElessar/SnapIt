@@ -3,19 +3,18 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Roslyn 4.14 = minimum .NET SDK 9.0.300; provides interceptors and AddEmbeddedAttributeDefinition -->
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="4.14.0" />
+    <!-- Roslyn 5.0 = minimum .NET SDK 10.0.100; provides interceptors and AddEmbeddedAttributeDefinition -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
     <PackageVersion Include="PolySharp" Version="1.17.1" />
     <!-- Source-only package compiled into the generator; nothing extra is packed -->
     <PackageVersion Include="PolyType.Roslyn" Version="2.0.0-rc.4" />
-    <PackageVersion Include="TUnit" Version="1.87.12" />
+    <PackageVersion Include="TUnit" Version="1.90.3" />
     <!-- Only in the TUnit integration tests, as the example for custom writers (design.md §5.4) -->
-    <PackageVersion Include="MessagePack" Version="3.1.12" />
+    <PackageVersion Include="MessagePack" Version="4.0.0" />
     <!-- MSTest: version of MSTest.Sdk is in global.json (msbuild-sdks) -->
     <!-- NUnit on MTP: NUnit3TestAdapter with EnableNUnitRunner -->
     <PackageVersion Include="NUnit" Version="5.0.0" />
-    <PackageVersion Include="NUnit3TestAdapter" Version="6.3.1" />
+    <PackageVersion Include="NUnit3TestAdapter" Version="6.4.0" />
     <!-- xUnit v3 on MTP v2 -->
     <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.3" />
   </ItemGroup>
