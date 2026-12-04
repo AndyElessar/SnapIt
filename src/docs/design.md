@@ -101,7 +101,7 @@ The generator references `Microsoft.CodeAnalysis.CSharp` 5.0, so consumers need 
 | SNAP003 | Error | One test method (including its lambdas and local functions) contains more than one `Snap` call without `WithName` or `WithCaseName`. Reported on every such call after the first. The message suggests `.WithCaseName("...")`, which keeps the generated `{ClassName}.{MethodName}`, so renaming the class or method still renames the file |
 | SNAP004 | Error | A parameterized test calls `Snap`, but the referenced test framework version does not have the API for reading argument values (for example MSTest before 4.2, or xUnit v2) |
 | SNAP005 | Error | User code uses a type from the `SnapIt.Internal` namespace (reported by an analyzer; generated code is not checked) |
-| SNAP006 | Error | A call to SnapIt's `Snap`/`SnapLines` cannot be resolved while the generator runs, so it would not be intercepted and would fail at run time. Typical cause: an argument type that another source generator adds. Fix: cast the argument, for example `Snap((object)value)`. The JSON overload is resolved by its shape instead (§5) |
+| SNAP006 | Error | A call to SnapIt's `Snap`/`SnapLines` cannot be resolved while the generator runs, so it would not be intercepted and would fail at run time. Two causes: another compile error in the call (the generator cannot tell this from the next cause, so the message names both), or an argument type that another source generator adds. Fix for the second: cast the argument, for example `Snap((object)value)`. The JSON overload is resolved by its shape instead (§5) |
 | SNAP007 | Error | Two intercepted calls would use the same snapshot file: same snapshot directory and same compile-time name, ignoring case. Covers classes with the same name in different namespaces, overloads with the same parameter names, and equal constant `WithName`/`WithCaseName` values (after making them shell-safe). Unnamed calls in one method are left to SNAP003. Not checked when a non-constant `WithName`/`WithCaseName` decides the name |
 | SNAP008 | Warning | A parameterized test has a parameter (or collection element) type that does not override `ToString()`, so every case would get the same file name. Not reported when the chain has `WithCaseName`. The message suggests overriding `ToString()` or building a case name from the parameters with `WithCaseName` |
 | SNAP009 | Error | The result of a `Snap`/`SnapLines` chain is thrown away, so the comparison never runs and the test passes without checking anything (§3). Reported for an expression statement (`Snap(x);`, also in an async method without `await`), a `void` expression body (`void M() => Snap(x);`, `Action a = () => Snap(x);`), and a discard (`_ = Snap(x);`). Not reported when the result is stored and then never used (`Task t = Snap(x);` without `await`), which would need flow analysis |
@@ -547,8 +547,17 @@ The failure message includes:
 
 - The full paths of the received and expected files
 - The first difference: line and column. The message shows only the first one, and `snapit diff` shows the rest (§11)
-- Without an expected file, the first line is `Snapshot expected file not found: <name>`, and `rename the received file to expected to accept it.` takes the place of the first difference
-- A final hint line: ``Run `snapit diff "<received path>"` to see the full diff.`` so users and AI agents know the next step
+- Without an expected file, the first line is `Snapshot expected file not found: <name>`, and there is no line for a first difference
+- A final hint line, so users and AI agents know the next step:
+  - On a mismatch: ``Run `snapit diff "<received path>"` to see the full diff.``
+  - Without an expected file: ``Run `snapit diff "<received path>"` to see the content, and `snapit accept "<received path>"` to accept it.``
+
+A `SnapshotFilterException` has the same shape, with the snapshot name first and the step that failed on the second line:
+
+```text
+Snapshot filter failed: MyTest.Method
+  From: the marker "x" was not found
+```
 
 For a binary snapshot (§6.4) the first difference is a byte offset in hexadecimal instead of a line and column. The message also gives the length of both sides:
 

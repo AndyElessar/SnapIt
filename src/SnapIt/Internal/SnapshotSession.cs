@@ -279,14 +279,16 @@ internal sealed class SnapshotSession : IDisposable
         {
             sb.AppendLine($"  first difference at line {line}, column {column}");
         }
-        else
-        {
-            sb.AppendLine("  rename the received file to expected to accept it.");
-        }
 
-        sb.Append($"Run `snapit diff \"{target.ReceivedPath}\"` to see the full diff.");
+        sb.Append(NextStep(target, hasExpected));
         return new SnapshotMismatchException(sb.ToString(), target.ExpectedPath, target.ReceivedPath);
     }
+
+    /// <summary>The last line of a failure message: the commands to run next, for users and AI agents.</summary>
+    public static string NextStep(SnapshotTarget target, bool hasExpected) =>
+        hasExpected
+            ? $"Run `snapit diff \"{target.ReceivedPath}\"` to see the full diff."
+            : $"Run `snapit diff \"{target.ReceivedPath}\"` to see the content, and `snapit accept \"{target.ReceivedPath}\"` to accept it.";
 
     /// <summary>Closes the files; an unfinished session (for example after an exception) leaves no temp file.</summary>
     public void Dispose()

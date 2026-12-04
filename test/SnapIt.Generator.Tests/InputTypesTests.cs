@@ -240,6 +240,8 @@ public class InputTypesTests
 
         Diagnostic diagnostic = result.GeneratorDiagnostics.Single();
         await Assert.That(diagnostic.Id).IsEqualTo("SNAP002");
+        await Assert.That(diagnostic.GetMessage()).Contains("Snap(value, MyJsonContext.Default.MyType)");
+        await Assert.That(diagnostic.GetMessage()).Contains("Snap(value, (writer, v) => ...)");
         await Assert.That(diagnostic.Severity).IsEqualTo(DiagnosticSeverity.Warning);
         // A warning only: the call is still intercepted
         await Assert.That(result.GeneratedSource).IsNotNull();

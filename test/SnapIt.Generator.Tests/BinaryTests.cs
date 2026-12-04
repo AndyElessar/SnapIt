@@ -52,7 +52,7 @@ public class BinaryTests
     [Arguments("public Task Helper() => SnapLines([\"a\"]);", "SNAP001", "SnapLines is called outside a test method")]
     [Arguments("[TUnit.Core.Test] public void M() { SnapBinary(new byte[0]); }", "SNAP009", "The result of this SnapBinary call")]
     [Arguments("[TUnit.Core.Test] public async Task M() { await Snap(\"x\"); await SnapBinary(new byte[0]); }", "SNAP003", "this SnapBinary call would use the same snapshot file")]
-    [Arguments("[TUnit.Core.Test] public Task M() => SnapBinary(new Missing());", "SNAP006", "This SnapBinary call cannot be resolved")]
+    [Arguments("[TUnit.Core.Test] public Task M() => SnapBinary(new Missing());", "SNAP006", "SnapIt cannot tell which SnapBinary overload this call uses")]
     [Arguments("""
         [TUnit.Core.Test] public Task Binary() => SnapBinary(new byte[0]).WithName("Same");
         [TUnit.Core.Test] public Task Text() => Snap("x").WithName("Same");

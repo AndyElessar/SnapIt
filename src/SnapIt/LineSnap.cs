@@ -126,7 +126,7 @@ public readonly ref struct LineSnap
     {
         if (_filterError is not null)
         {
-            throw new SnapshotFilterException($"{_filterError} (snapshot '{_target.Name}')");
+            throw new SnapshotFilterException(_target, _filterError);
         }
 
         LinePipeline pipeline = new(_filters);
@@ -151,7 +151,7 @@ public readonly ref struct LineSnap
         {
             // A received file from an earlier run would no longer match this run, so it is removed
             session.Abort();
-            throw new SnapshotFilterException($"{error} (snapshot '{_target.Name}')");
+            throw new SnapshotFilterException(_target, error);
         }
 
         session.Complete();

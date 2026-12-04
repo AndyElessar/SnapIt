@@ -58,7 +58,7 @@ public class NamingDiagnosticsTests
         Diagnostic diagnostic = result.GeneratorDiagnostics.Single();
         await Assert.That(diagnostic.Id).IsEqualTo("SNAP003");
         await Assert.That(diagnostic.GetMessage()).Contains("'Method'");
-        await Assert.That(diagnostic.GetMessage()).Contains(".WithCaseName(\"...\")");
+        await Assert.That(diagnostic.GetMessage()).Contains("for example WithCaseName(\"...\")");
         await Assert.That(diagnostic.Location.GetLineSpan().StartLinePosition.Line).IsEqualTo(6);
     }
 

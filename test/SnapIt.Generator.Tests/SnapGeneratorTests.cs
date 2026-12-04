@@ -94,7 +94,7 @@ public class SnapGeneratorTests
         var diagnostic = result.GeneratorDiagnostics.Single();
         await Assert.That(diagnostic.Id).IsEqualTo("SNAP004");
         await Assert.That(diagnostic.GetMessage()).Contains("TestContext.Current.TestData");
-        await Assert.That(diagnostic.GetMessage()).Contains("MSTest 4.2 or later");
+        await Assert.That(diagnostic.GetMessage()).StartsWith("MSTest 4.2 or later is required. ");
         await Assert.That(diagnostic.Location.GetLineSpan().StartLinePosition.Line).IsEqualTo(11);
         await Assert.That(result.GeneratedSource).IsNull();
     }

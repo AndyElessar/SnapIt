@@ -60,7 +60,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor MissingToString = new(
         id: "SNAP002",
         title: "Snapshot value does not override ToString",
-        messageFormat: "'{0}' does not override ToString(), so the snapshot would only contain its type name. Override ToString, or pass source-generated JSON metadata: Snap(value, jsonTypeInfo).",
+        messageFormat: "'{0}' does not override ToString(), so the snapshot would only contain its type name. Override ToString, pass JSON metadata such as Snap(value, MyJsonContext.Default.MyType), or pass a writer: Snap(value, (writer, v) => ...).",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
@@ -69,7 +69,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor DuplicateSnap = new(
         id: "SNAP003",
         title: "Several Snap calls share one snapshot file",
-        messageFormat: "'{0}' has more than one snapshot without WithName or WithCaseName, so this {1} call would use the same snapshot file as an earlier call. Give each call its own name, for example .WithCaseName(\"...\").",
+        messageFormat: "'{0}' has more than one snapshot without WithName or WithCaseName, so this {1} call would use the same snapshot file as an earlier call. Give each call its own name, for example WithCaseName(\"...\").",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -78,7 +78,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor UnsupportedFramework = new(
         id: "SNAP004",
         title: "Test framework version is not supported",
-        messageFormat: "Snapshot names of parameterized tests need the argument values at run time, but '{0}' was not found. {1}.",
+        messageFormat: "{1}. Snapshot names of parameterized tests need the argument values at run time, and the referenced version does not have '{0}' to read them from.",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -96,7 +96,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor UnresolvedSnap = new(
         id: "SNAP006",
         title: "Snap call cannot be intercepted",
-        messageFormat: "This {0} call cannot be resolved while SnapIt generates code, so it would not be intercepted and would fail when the test runs. If an argument's type comes from another source generator, cast the argument to a type SnapIt can see, for example {0}((object)value).",
+        messageFormat: "SnapIt cannot tell which {0} overload this call uses, so it cannot intercept the call. If the call has another compile error, fix that first. If an argument's type comes from another source generator, SnapIt cannot see that type: cast the argument, for example {0}((object)value).",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);

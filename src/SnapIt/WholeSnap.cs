@@ -197,7 +197,7 @@ public readonly ref struct WholeSnap
         {
             if (snap._filterError is not null)
             {
-                throw new SnapshotFilterException($"{snap._filterError} (snapshot '{snap._target.Name}')");
+                throw new SnapshotFilterException(snap._target, snap._filterError);
             }
 
             SnapshotSession.Prepare(snap._target);
@@ -214,7 +214,7 @@ public readonly ref struct WholeSnap
     {
         if (index == -1)
         {
-            error = "the marker was not found (the callback returned -1)";
+            error = "the callback returned -1, which means that the marker was not found";
         }
         else if (index < 0 || index > _content.Length)
         {

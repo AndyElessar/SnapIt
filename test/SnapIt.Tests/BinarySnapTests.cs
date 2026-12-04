@@ -47,8 +47,7 @@ public class BinarySnapTests
             Snapshot expected file not found: MyTest.Method
               expected: {ExpectedPath}
               received: {ReceivedPath} (3 bytes)
-              rename the received file to expected to accept it.
-            Run `snapit diff "{ReceivedPath}"` to see the full diff.
+            Run `snapit diff "{ReceivedPath}"` to see the content, and `snapit accept "{ReceivedPath}"` to accept it.
             """.ReplaceLineEndings("\n"));
     }
 

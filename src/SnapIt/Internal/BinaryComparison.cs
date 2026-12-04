@@ -222,7 +222,6 @@ internal static class BinaryComparison
             sb.AppendLine($"Snapshot expected file not found: {target.Name}");
             sb.AppendLine($"  expected: {target.ExpectedPath}");
             sb.AppendLine($"  received: {target.ReceivedPath} ({receivedLength} bytes)");
-            sb.AppendLine("  rename the received file to expected to accept it.");
         }
         else
         {
@@ -232,7 +231,7 @@ internal static class BinaryComparison
             sb.AppendLine($"  first difference at offset 0x{offset:X}");
         }
 
-        sb.Append($"Run `snapit diff \"{target.ReceivedPath}\"` to see the full diff.");
+        sb.Append(SnapshotSession.NextStep(target, hasExpected: expectedLength is not null));
         return new SnapshotMismatchException(sb.ToString(), target.ExpectedPath, target.ReceivedPath);
     }
 }

@@ -27,7 +27,11 @@ public sealed class SnapshotMismatchException : SnapItException
 /// <summary>A From/To marker was not found, or an index callback returned -1.</summary>
 public sealed class SnapshotFilterException : SnapItException
 {
-    internal SnapshotFilterException(string message) : base(message) { }
+    /// <param name="error">Which step failed and why, for example <c>From: the marker "x" was not found</c>.</param>
+    internal SnapshotFilterException(Internal.SnapshotTarget target, string error)
+        : base($"Snapshot filter failed: {target.Name}{Environment.NewLine}  {error}")
+    {
+    }
 }
 
 /// <summary>A configuration problem, such as a missing snapshot directory or missing test argument values.</summary>

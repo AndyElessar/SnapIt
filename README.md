@@ -52,11 +52,10 @@ The package adds `using static SnapIt.Snapshot;` to the project, so `Snap(...)` 
    Snapshot expected file not found: OrderTests.Summary
      expected: C:\src\Shop.Tests\OrderTests.Summary.expected.txt
      received: C:\src\Shop.Tests\OrderTests.Summary.received.txt
-     rename the received file to expected to accept it.
-   Run `snapit diff "C:\src\Shop.Tests\OrderTests.Summary.received.txt"` to see the full diff.
+   Run `snapit diff "C:\src\Shop.Tests\OrderTests.Summary.received.txt"` to see the content, and `snapit accept "C:\src\Shop.Tests\OrderTests.Summary.received.txt"` to accept it.
    ```
 
-3. Read the content with `snapit diff`. When it is right, run `snapit accept`. This renames the received file to `OrderTests.Summary.expected.txt`.
+3. Run the two commands from the message. Read the content with `snapit diff`. When it is right, run `snapit accept`. This renames the received file to `OrderTests.Summary.expected.txt`.
 
 4. Commit the expected file. From now on the test passes while the content is the same, and fails with the place of the first difference when it is not:
 
@@ -333,7 +332,7 @@ The generator reports mistakes at compile time:
 | SNAP003 | Error | Several `Snap` calls in one test without `WithCaseName` or `WithName` |
 | SNAP004 | Error | The test framework version cannot give the arguments of a parameterized test |
 | SNAP005 | Error | Code uses a type from `SnapIt.Internal` |
-| SNAP006 | Error | The generator cannot resolve a `Snap` call. Cast the argument |
+| SNAP006 | Error | The generator cannot tell which `Snap` overload a call uses. Fix other compile errors in the call first. If an argument's type comes from another source generator, cast the argument |
 | SNAP007 | Error | Two `Snap` calls would use the same file |
 | SNAP008 | Warning | A parameter type does not override `ToString()`, so every case gets the same file name |
 | SNAP009 | Error | The result of `Snap` is thrown away, so nothing is compared |

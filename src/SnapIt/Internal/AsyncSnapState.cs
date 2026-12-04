@@ -90,7 +90,7 @@ internal sealed record AsyncSnapState(
         if (pipeline.GetError() is { } error)
         {
             session.Abort();
-            throw new SnapshotFilterException($"{error} (snapshot '{Target.Name}')");
+            throw new SnapshotFilterException(Target, error);
         }
 
         session.Complete();
