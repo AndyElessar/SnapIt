@@ -17,7 +17,7 @@ public class ComparisonPathsTests
     private record Outcome(string? Error, string? Received);
 
     /// <summary>Runs one path in its own directory; the directory is replaced with &lt;dir&gt; in the message.</summary>
-    private async Task<Outcome> Run(string path, string content, byte[]? expected, bool streamed)
+    private async Task<Outcome> Run(string path, byte[]? expected, Func<SnapshotTarget, Task> snap)
     {
         string dir = Path.Combine(_dir, path);
         Directory.CreateDirectory(dir);
@@ -30,8 +30,7 @@ public class ComparisonPathsTests
         string? error = null;
         try
         {
-            Task snap = streamed ? SnapFactory.Create(new StringReader(content), target) : SnapFactory.Create(content, target);
-            await snap;
+            await snap(target);
         }
         catch (SnapshotMismatchException ex)
         {
@@ -42,12 +41,124 @@ public class ComparisonPathsTests
         return new(error, received);
     }
 
+    private Task<Outcome> RunInMemory(string path, string content, byte[]? expected) =>
+        Run(path, expected, target => SnapFactory.Create(content, target));
+
     private async Task AssertSameOutcome(string content, byte[]? expected)
     {
-        Outcome inMemory = await Run("sync", content, expected, streamed: false);
-        Outcome streamed = await Run("async", content, expected, streamed: true);
+        Outcome inMemory = await RunInMemory("sync", content, expected);
+        Outcome streamed = await Run("async", expected, target => SnapFactory.Create(new StringReader(content), target));
 
         await Assert.That(inMemory).IsEqualTo(streamed);
+    }
+
+    /// <summary>Each part is one chunk of the streamed path.</summary>
+    private static async IAsyncEnumerable<string> Chunks(IEnumerable<string> parts)
+    {
+        foreach (string part in parts)
+        {
+            await Task.Yield();
+            yield return part;
+        }
+    }
+
+    private static readonly string[] Texts =
+    [
+        "", "\n", "\r\n", "a", "a\n", "a\r\n", "a\r", "a\n\n", "ab", "a\nb", "a\r\nb", "a\rb", "a\n\nb", "a\r\nb\r\n", "中文\r\n😀x",
+    ];
+
+    /// <summary>
+    /// The streamed path starts the received file at the first difference, from the expected file
+    /// (design.md §8). Wherever the content is cut, the result must be that of the in-memory path.
+    /// </summary>
+    [Test]
+    public async Task StreamedInTwoChunks_GivesTheSameResult_WhereverTheContentIsCut()
+    {
+        List<string> differences = [];
+        for (int e = 0; e < Texts.Length; e++)
+        {
+            byte[] expected = Encoding.UTF8.GetBytes(Texts[e]);
+            for (int c = 0; c < Texts.Length; c++)
+            {
+                string content = Texts[c];
+                Outcome inMemory = await RunInMemory($"{e}-{c}-sync", content, expected);
+                for (int cut = 0; cut <= content.Length; cut++)
+                {
+                    string[] parts = [content[..cut], content[cut..]];
+                    Outcome streamed = await Run($"{e}-{c}-async", expected, target => SnapFactory.Create(Chunks(parts), target));
+                    if (streamed != inMemory)
+                    {
+                        differences.Add($"expected {e}, content {c}, cut {cut}: {streamed}, in memory {inMemory}");
+                    }
+                }
+            }
+        }
+
+        await Assert.That(differences).IsEmpty();
+    }
+
+    /// <summary>
+    /// Line mode pushes its lines through the streamed comparison (design.md §8). Every line ends
+    /// with \n (design.md §6.2), so <c>Split()</c> alone gives the result of whole mode, also when
+    /// the content ends with an empty line.
+    /// </summary>
+    [Test]
+    public async Task LineMode_GivesTheSameResultAsWholeMode()
+    {
+        List<string> differences = [];
+        for (int e = 0; e < Texts.Length; e++)
+        {
+            byte[] expected = Encoding.UTF8.GetBytes(Texts[e]);
+            for (int c = 0; c < Texts.Length; c++)
+            {
+                string content = Texts[c];
+                Outcome whole = await RunInMemory($"{e}-{c}-whole", content, expected);
+                Outcome lines = await Run($"{e}-{c}-lines", expected, target => SnapFactory.Create(content, target).Split());
+
+                // The received file differs only in its end: line mode ends every line with \n
+                string normalized = content.Replace("\r\n", "\n").Replace('\r', '\n');
+                string received = normalized.Length == 0 || normalized.EndsWith('\n') ? normalized : normalized + "\n";
+                Outcome wanted = whole with { Received = whole.Received is null ? null : received };
+                if (lines != wanted)
+                {
+                    differences.Add($"expected {e}, content {c}: {lines}, whole mode {wanted}");
+                }
+            }
+        }
+
+        await Assert.That(differences).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(0)]          // The first char differs: nothing matched
+    [Arguments(50_000)]     // In the second block of the expected file
+    [Arguments(149_999)]    // The last char
+    [Arguments(-1)]         // The content is the start of the expected file
+    [Arguments(-2)]         // The expected file is the start of the content
+    public async Task StreamedLargeContent_GivesTheSameResult_WhenItDiffers(int position)
+    {
+        // CRLF and chars of several bytes: chars, normalized chars and bytes all count differently
+        StringBuilder sb = new();
+        for (int i = 0; sb.Length < 150_000; i++)
+        {
+            sb.Append($"line {i}: 中文 😀\r\n");
+        }
+
+        string text = sb.ToString(0, 150_000);
+        byte[] expected = [.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes(text)];
+        string content = position switch
+        {
+            -1 => text[..100_000],
+            -2 => text + "more\n",
+            _ => string.Concat(text.AsSpan(0, position), "#", text.AsSpan(position + 1)),
+        };
+
+        Outcome inMemory = await RunInMemory("sync", content, expected);
+        Outcome streamed = await Run(
+            "async", expected, target => SnapFactory.Create(Chunks(content.Chunk(7001).Select(chunk => new string(chunk))), target));
+
+        await Assert.That(inMemory.Error).IsNotNull();
+        await Assert.That(streamed).IsEqualTo(inMemory);
     }
 
     [Test]

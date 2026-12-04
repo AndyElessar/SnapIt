@@ -36,6 +36,30 @@ public class SnapshotSessionTests
     }
 
     [Test]
+    public async Task Match_DeletesReceived_WrittenByThisRun()
+    {
+        File.WriteAllText(Target.ExpectedPath, "hello");
+        await Assert.ThrowsAsync<SnapshotMismatchException>(() => Snap("other"));
+
+        await Snap("hello");
+
+        await Assert.That(File.Exists(Target.ReceivedPath)).IsFalse();
+    }
+
+    [Test]
+    public async Task Match_KeepsReceived_WrittenByAnotherProcessDuringTheRun()
+    {
+        // Received files are listed on the directory's first snapshot (design.md §8)
+        File.WriteAllText(Target.ExpectedPath, "hello");
+        await Snap("hello");
+        File.WriteAllText(Target.ReceivedPath, "from another process");
+
+        await Snap("hello");
+
+        await Assert.That(File.ReadAllText(Target.ReceivedPath)).IsEqualTo("from another process");
+    }
+
+    [Test]
     public async Task Mismatch_KeepsReceived_AndReportsPosition()
     {
         File.WriteAllText(Target.ExpectedPath, "line1\nline2");
@@ -98,6 +122,19 @@ public class SnapshotSessionTests
         await Assert.ThrowsAsync<SnapshotMismatchException>(() => SnapFactory.Create("x", target));
 
         await Assert.That(File.Exists(target.ReceivedPath)).IsTrue();
+    }
+
+    [Test]
+    public async Task MissingSnapshotDirectory_IsCreated_ForStreamedAndBinarySnapshots()
+    {
+        SnapshotTarget text = new(Path.Combine(_dir, "Text"), "X", Root: _dir);
+        SnapshotTarget binary = new(Path.Combine(_dir, "Binary"), "X", Root: _dir);
+
+        await Assert.ThrowsAsync<SnapshotMismatchException>(() => SnapFactory.Create(new StringReader("x"), text));
+        await Assert.ThrowsAsync<SnapshotMismatchException>(() => SnapFactory.CreateBinary(new MemoryStream([1]), binary));
+
+        await Assert.That(File.ReadAllText(text.ReceivedPath)).IsEqualTo("x");
+        await Assert.That(File.ReadAllBytes(Path.Combine(_dir, "Binary", "X.received.bin"))).IsEquivalentTo(new byte[] { 1 });
     }
 
     [Test]

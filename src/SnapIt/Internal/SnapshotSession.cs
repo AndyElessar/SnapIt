@@ -1,11 +1,14 @@
+using System.Collections.Concurrent;
 using System.Text;
 
 namespace SnapIt.Internal;
 
 /// <summary>
-/// One streamed snapshot comparison: content is written in chunks, saved to the received file, and
-/// compared with the expected file at the same time (design.md §8). Content that is already in memory
-/// uses <see cref="InMemoryComparison"/>; the static members are shared by both.
+/// One streamed snapshot comparison: content is written in chunks and compared with the expected file
+/// as it comes (design.md §8). While everything matches, nothing is kept and no file is created. The
+/// received file is started at the first difference: the part that matched is read again from the
+/// expected file, and the rest of the content follows. Content that is already in memory uses
+/// <see cref="InMemoryComparison"/>; the static members are shared by both.
 /// </summary>
 internal sealed class SnapshotSession : IDisposable
 {
@@ -14,15 +17,17 @@ internal sealed class SnapshotSession : IDisposable
     /// <summary>Under the test output directory (bin/...), so <c>dotnet clean</c> removes leftovers.</summary>
     private static readonly string TempDirectory = Path.Combine(AppContext.BaseDirectory, "snapit");
 
-    private readonly SnapshotTarget _target;
-    private readonly string _tempPath;   // Content is written here, then moved to the received path
-    private readonly StreamWriter _received;
-    private readonly NormalizedReader? _expected;
-    private bool _finished;              // The temp file was moved or deleted by Complete/Abort
+    /// <summary>Root directories that exist, so each is only checked once (design.md §8).</summary>
+    private static readonly ConcurrentDictionary<string, byte> ExistingRoots = new();
 
-    private bool _pendingCR;      // Last char was \r; the next char decides whether it is \r\n
-    private bool _heldNewline;    // A \n held back so the final newline can be ignored
-    private bool _mismatch;
+    private readonly SnapshotTarget _target;
+    private readonly ExpectedComparer? _expected;
+    private StreamWriter? _received;   // Null while everything matches
+    private string? _tempPath;         // The received content is written here, then moved to the received path
+    private bool _finished;            // The temp file was moved or deleted by Complete/Abort
+
+    private char _last;                // Last char of the content so far: \r is half of a possible \r\n
+    private long _positionLeft;        // Chars of the received file before the first difference, not counted yet
     private long _line = 1;
     private long _column = 1;
     private bool _disposed;
@@ -30,14 +35,10 @@ internal sealed class SnapshotSession : IDisposable
     private SnapshotSession(SnapshotTarget target)
     {
         _target = target;
-
-        _tempPath = NewTempPath();
-        _received = new StreamWriter(_tempPath, append: false, Utf8NoBom);
-
-        if (File.Exists(target.ExpectedPath))
+        _expected = ExpectedComparer.Open(target.ExpectedPath);
+        if (_expected is null)
         {
-            _expected = new NormalizedReader(
-                new StreamReader(target.ExpectedPath, Utf8NoBom, detectEncodingFromByteOrderMarks: true));
+            StartReceived();   // Nothing to compare with: all content goes to the received file
         }
     }
 
@@ -48,20 +49,26 @@ internal sealed class SnapshotSession : IDisposable
     }
 
     /// <summary>
-    /// Checks the root directory, registers the name (design.md §8) and creates the snapshot
-    /// directory. Every comparison starts with this.
+    /// Checks the root directory (once per run for each root) and registers the name (design.md §8).
+    /// Every comparison starts with this. The snapshot directory is created by
+    /// <see cref="MoveToReceived"/>, when a file is written to it.
     /// </summary>
     public static void Prepare(SnapshotTarget target)
     {
-        if (!Directory.Exists(target.RootDirectory))
+        string root = target.RootDirectory;
+        if (!ExistingRoots.ContainsKey(root))
         {
-            throw new SnapshotConfigurationException(
-                $"Snapshot directory not found: {target.RootDirectory}{Environment.NewLine}" +
-                "Snapshot tests must run where the test source code exists.");
+            if (!Directory.Exists(root))
+            {
+                throw new SnapshotConfigurationException(
+                    $"Snapshot directory not found: {root}{Environment.NewLine}" +
+                    "Snapshot tests must run where the test source code exists.");
+            }
+
+            ExistingRoots.TryAdd(root, 0);
         }
 
         SnapshotNameRegistry.Register(target);
-        Directory.CreateDirectory(target.Directory);
     }
 
     /// <summary>
@@ -77,26 +84,25 @@ internal sealed class SnapshotSession : IDisposable
     /// <summary>Writes one chunk of content.</summary>
     public void Write(ReadOnlySpan<char> chunk)
     {
-        foreach (char c in chunk)
+        if (chunk.IsEmpty)
         {
-            if (_pendingCR)
-            {
-                _pendingCR = false;
-                Emit('\n');
-                if (c == '\n')
-                {
-                    continue;
-                }
-            }
-
-            if (c == '\r')
-            {
-                _pendingCR = true;
-                continue;
-            }
-
-            Emit(c);
+            return;
         }
+
+        if (_received is null)
+        {
+            long matched = _expected!.Matched;
+            if (_expected.Append(chunk))
+            {
+                _last = chunk[^1];
+                return;
+            }
+
+            StartReceived(matched);
+        }
+
+        WriteNormalized(chunk);
+        _last = chunk[^1];
     }
 
     /// <summary>
@@ -105,31 +111,25 @@ internal sealed class SnapshotSession : IDisposable
     /// </summary>
     public void Complete()
     {
-        if (_pendingCR)
+        if (_received is null)
         {
-            _pendingCR = false;
-            Emit('\n');
-        }
+            if (_expected!.Complete())
+            {
+                CloseFiles();
+                _finished = true;
+                ReceivedFiles.Delete(_target);   // Left by an earlier failed run
+                return;
+            }
 
-        // Drop the held final newline, then make sure the expected file has no content left
-        if (_expected is not null && !_mismatch && _expected.Read() != -1)
-        {
-            _mismatch = true;
+            // The expected file has more text: all of the content matched its start
+            StartReceived(_expected.Matched);
         }
 
         bool hasExpected = _expected is not null;
         CloseFiles();
         _finished = true;
 
-        if (hasExpected && !_mismatch)
-        {
-            // Also removes a received file left by an earlier failed run
-            File.Delete(_tempPath);
-            File.Delete(_target.ReceivedPath);
-            return;
-        }
-
-        MoveToReceived(_tempPath, _target);
+        MoveToReceived(_tempPath!, _target);
         throw Mismatch(_target, hasExpected, _line, _column);
     }
 
@@ -138,13 +138,107 @@ internal sealed class SnapshotSession : IDisposable
     {
         CloseFiles();
         _finished = true;
-        File.Delete(_tempPath);
-        File.Delete(_target.ReceivedPath);
+        DeleteTempFile();
+        ReceivedFiles.Delete(_target);
+    }
+
+    private void StartReceived()
+    {
+        _tempPath = NewTempPath();
+        _received = new StreamWriter(_tempPath, append: false, Utf8NoBom);
     }
 
     /// <summary>
-    /// Replaces the received file. On Windows, replacing a file that another run of the same snapshot
-    /// is replacing at the same moment can fail for a short time, so it is retried.
+    /// Starts the received file at the first difference. The content before the current chunk
+    /// matched, so it is the first <paramref name="matched"/> chars of the expected file, plus a
+    /// newline at its end that was held back (design.md §8).
+    /// </summary>
+    private void StartReceived(long matched)
+    {
+        StartReceived();
+        _positionLeft = _expected!.Matched;   // Includes what matched in the current chunk
+
+        _expected.Rewind();
+        while (matched > 0)
+        {
+            ReadOnlySpan<char> text = _expected.Read(matched);
+            if (text.IsEmpty)
+            {
+                break;   // The expected file was changed while it was compared
+            }
+
+            Emit(text);
+            matched -= text.Length;
+        }
+
+        if (_last is '\r' or '\n')
+        {
+            Emit("\n");
+        }
+    }
+
+    /// <summary>Writes a chunk to the received file with \r\n and \r as \n.</summary>
+    private void WriteNormalized(ReadOnlySpan<char> chunk)
+    {
+        if (_last == '\r' && chunk[0] == '\n')
+        {
+            chunk = chunk[1..];   // The second half of a \r\n that spans two chunks
+        }
+
+        while (!chunk.IsEmpty)
+        {
+            int cr = chunk.IndexOf('\r');
+            if (cr < 0)
+            {
+                Emit(chunk);
+                return;
+            }
+
+            Emit(chunk[..cr]);
+            Emit("\n");
+            chunk = chunk[(cr + 1)..];
+            if (!chunk.IsEmpty && chunk[0] == '\n')
+            {
+                chunk = chunk[1..];
+            }
+        }
+    }
+
+    /// <summary>Writes normalized text to the received file, counting lines up to the first difference.</summary>
+    private void Emit(ReadOnlySpan<char> text)
+    {
+        if (_positionLeft > 0)
+        {
+            ReadOnlySpan<char> before = text[..(int)Math.Min(_positionLeft, text.Length)];
+            _positionLeft -= before.Length;
+
+            int lastNewline = before.LastIndexOf('\n');
+            if (lastNewline < 0)
+            {
+                _column += before.Length;
+            }
+            else
+            {
+                _line += before.Count('\n');
+                _column = before.Length - lastNewline;
+            }
+        }
+
+        _received!.Write(text);
+    }
+
+    private void DeleteTempFile()
+    {
+        if (_tempPath is not null)
+        {
+            File.Delete(_tempPath);
+        }
+    }
+
+    /// <summary>
+    /// Replaces the received file, creating the snapshot directory when it does not exist. On Windows,
+    /// replacing a file that another run of the same snapshot is replacing at the same moment can fail
+    /// for a short time, so it is retried.
     /// </summary>
     public static void MoveToReceived(string tempPath, SnapshotTarget target)
     {
@@ -153,6 +247,8 @@ internal sealed class SnapshotSession : IDisposable
         {
             try
             {
+                Directory.CreateDirectory(target.Directory);
+                ReceivedFiles.Add(target);
                 File.Move(tempPath, target.ReceivedPath, overwrite: true);
                 return;
             }
@@ -165,49 +261,6 @@ internal sealed class SnapshotSession : IDisposable
                 File.Delete(tempPath);
                 throw;
             }
-        }
-    }
-
-    private void Emit(char c)
-    {
-        _received.Write(c);
-
-        if (_heldNewline)
-        {
-            _heldNewline = false;
-            Compare('\n');
-        }
-
-        if (c == '\n')
-        {
-            _heldNewline = true;
-            return;
-        }
-
-        Compare(c);
-    }
-
-    private void Compare(char c)
-    {
-        if (_expected is null || _mismatch)
-        {
-            return;
-        }
-
-        if (_expected.Read() != c)
-        {
-            _mismatch = true;
-            return;
-        }
-
-        if (c == '\n')
-        {
-            _line++;
-            _column = 1;
-        }
-        else
-        {
-            _column++;
         }
     }
 
@@ -242,7 +295,7 @@ internal sealed class SnapshotSession : IDisposable
         if (!_finished)
         {
             _finished = true;
-            File.Delete(_tempPath);
+            DeleteTempFile();
         }
     }
 
@@ -254,7 +307,7 @@ internal sealed class SnapshotSession : IDisposable
         }
 
         _disposed = true;
-        _received.Dispose();
+        _received?.Dispose();
         _expected?.Dispose();
     }
 }
