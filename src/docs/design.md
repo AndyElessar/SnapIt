@@ -46,7 +46,7 @@ return Snap(result);
 - `build/SnapIt.targets` adds `<Using Include="SnapIt.Snapshot" Static="true" />` automatically. Set `SnapItImplicitUsings=false` to turn it off. This lives in a `.targets` file (not `.props`) because only then are properties set in the user's project file visible.
 - `Snap()` returns a **lazy builder**. Methods on the chain only record settings. The comparison runs when the builder is **implicitly converted to `Task`**, so test methods do not need `async`. Builders also expose `GetAwaiter()`, so `await Snap(...)` works in async test methods.
   - Synchronous sources (`string`, spans, `ReadOnlySequence<byte>`, `Utf8JsonReader`): the builder is a ref struct, uses synchronous IO, and returns a completed `Task`.
-  - Asynchronous sources (`IAsyncEnumerable`, `Stream`, `TextReader`, `PipeReader`): the builder (`AsyncWholeSnap`, and `AsyncLineSnap` after `Split`) is a `readonly struct`, not a ref struct, and runs a real async flow. It wraps one reference to the recorded settings, so a builder step allocates only the new settings record. `default(AsyncWholeSnap)` has no settings and throws `InvalidOperationException` when used. It records every step (§6); the source is only read when the snapshot runs. `.WithCancellation(ct)` cancels reading. After reading, the same whole/line mode logic as for synchronous sources runs, so the results are identical.
+  - Asynchronous sources (`IAsyncEnumerable`, `Stream`, `TextReader`, `PipeReader`): the builder (`AsyncWholeSnap`, and `AsyncLineSnap` after `Split`) is a `readonly struct`, not a ref struct, and runs a real async flow. It wraps one reference to the recorded settings, so a builder step allocates only the new settings record. `default(AsyncWholeSnap)` has no settings and throws `InvalidOperationException` when used. It records every step (§6) and only reads the source when the snapshot runs. `.WithCancellation(ct)` cancels reading. After reading, the same whole/line mode logic as for synchronous sources runs, so the results are the same.
 - `SnapBinary(...)` is the entry point for binary snapshots (§6.4). It follows the same rules: a lazy builder (`BinarySnap`, or `AsyncBinarySnap` for a `Stream`) that compares when it is converted to `Task` or awaited.
 - If a `Snap()` call is not intercepted, its body throws `InvalidOperationException` explaining that the generator is not enabled.
 - Because the builder is lazy, a builder that is never converted to `Task` or awaited never compares anything, and the test passes. SNAP009 (§4) reports the common forms of this mistake at compile time.
@@ -75,15 +75,15 @@ Each supported framework is described in the generator by its test attribute and
 | xUnit v3 | `Xunit.v3.IFactAttribute` (also `Xunit.FactAttribute`, see below) | `(TestContext.Current.Test as IXunitTest).TestMethodArguments` |
 
 - A test attribute matches when the attribute class, a base class, or one of its interfaces has the listed name. NUnit's `[Test]`, `[TestCase]`, `[TestCaseSource]`, `[Theory]` and `[Combinatorial]` share no base class, only the test builder interfaces.
-- A path step may cast (`"Test as Xunit.v3.IXunitTest"` in `TestFramework.cs`); generated code uses `as`, so a different runtime type gives `null` values instead of an exception.
+- A path step may cast (`"Test as Xunit.v3.IXunitTest"` in `TestFramework.cs`). Generated code uses `as`, so a different runtime type gives `null` values instead of an exception.
 - `Xunit.FactAttribute` also exists in xUnit v2, which has no `TestContext`. Matching it makes a parameterized xUnit v2 test report SNAP004 ("xUnit v3 is required") instead of a confusing SNAP001.
 
 - A project that uses a framework's test attribute always references that framework, so generated code can call its API directly. No runtime registration is needed, which keeps it AOT-friendly.
 - For parameterized tests, the generator checks that every property on the path exists in the referenced framework version (the first one static). If not, it reports SNAP004 with the required version instead of generating code that would not compile.
 - Diagnostic IDs of `[Experimental]` properties on the path are read from the attribute and suppressed in generated code with `#pragma warning disable`. MSTest's `TestContext.Current` is one (`MSTESTEXP`, verified with MSTest 4.5.3).
-- TUnit does not include an injected `CancellationToken` in the argument array; the runtime accepts arrays with or without it (§7.1).
+- TUnit does not include an injected `CancellationToken` in the argument array. The runtime accepts arrays with or without it (§7.1).
 - Tests without parameters do not touch the framework API, so they work with any version.
-- Trade-off: generated code depends on the framework's API shape. If a framework renames these APIs, the generator must be updated; the SNAP004 check keeps such breaks readable.
+- Trade-off: generated code depends on the framework's API shape. If a framework renames these APIs, the generator must change with it. The SNAP004 check keeps such breaks readable.
 
 The generator references `Microsoft.CodeAnalysis.CSharp` 5.0, so consumers need .NET SDK 10.0.100 or later. It also uses `PolyType.Roslyn`, a source-only package that is compiled into the generator, so nothing extra is packed.
 
@@ -109,8 +109,8 @@ The generator references `Microsoft.CodeAnalysis.CSharp` 5.0, so consumers need 
 | SNAP011 | Warning | A parameterized test (parameters other than `CancellationToken`) gives `WithCaseName` a compile-time constant, so every case gets the same file name. The message suggests building the name from the parameters, for example `WithCaseName($"after_{id}")`. Only checks whether the argument is constant; no flow analysis. The run-time registry (§8) also catches non-constant names that turn out equal |
 
 - Every rule that names `Snap` also covers `SnapLines` and `SnapBinary`. The messages of SNAP001, SNAP003, SNAP006, SNAP007 and SNAP009 name the method that was called.
-- SNAP002 and SNAP010 only look at the one-argument `Snap(object?)` and `Snap(IEnumerable<string>)` overloads, so they never fire for a writer overload (§5.4, §6.4).
-- A text snapshot and a binary snapshot with the same name count as the same snapshot for SNAP003, SNAP007 and the run-time registry (§8), although their files differ in extension. Use `WithCaseName` to keep both in one test. This keeps one rule: a name belongs to one snapshot.
+- SNAP002 and SNAP010 only check the one-argument `Snap(object?)` and `Snap(IEnumerable<string>)` overloads, so they never fire for a writer overload (§5.4, §6.4).
+- A text snapshot and a binary snapshot with the same name count as the same snapshot, although their files differ in extension. This holds for SNAP003, SNAP007 and the run-time registry (§8). Use `WithCaseName` to keep both in one test. This keeps one rule: a name belongs to one snapshot.
 
 ### Generated-Code-Only APIs
 
@@ -123,17 +123,17 @@ Diagnostic rules are tracked in `AnalyzerReleases.Shipped.md` / `AnalyzerRelease
 | Input | Initial mode | Notes |
 | --- | --- | --- |
 | `string`, `ReadOnlySpan<char>` | Whole | |
-| `ReadOnlySpan<byte>` | Whole | Decoded as UTF-8; a leading byte order mark is ignored |
+| `ReadOnlySpan<byte>` | Whole | Decoded as UTF-8. A leading byte order mark is ignored |
 | `ReadOnlySequence<byte>` | Whole | Same as `ReadOnlySpan<byte>`. Decoded in one call with `Encoding.UTF8.GetString(in ReadOnlySequence<byte>)`, so a character (or the byte order mark) may span two segments |
-| `IEnumerable<string>` / `IAsyncEnumerable<string>` | Whole | Each element is a **fragment**; fragments are concatenated. SNAP010 warns when a synchronous call gets a concrete collection such as `string[]`, which usually holds lines (§4) |
+| `IEnumerable<string>` / `IAsyncEnumerable<string>` | Whole | Each element is a **fragment**, and the fragments are concatenated. SNAP010 warns when a synchronous call gets a concrete collection such as `string[]`, which usually holds lines (§4) |
 | `IEnumerable` / `IAsyncEnumerable` of `ReadOnlyMemory<char>` or `ReadOnlyMemory<byte>` | Whole | Same as above. UTF-8 fragments use a stateful decoder, so a character may span two fragments |
 | `SnapLines(IEnumerable<string>)` / `SnapLines(IAsyncEnumerable<string>)` | Line | Each element is one line, also an empty one and also the last one: `["a", ""]` is the line `a` and an empty line. An element is cut at every `\n` it contains and nothing is dropped, so `"a\nb"` is two lines and `"a\n"` is `a` and an empty line. To snapshot text that ends with a newline, use `Snap(text).Split()`, not `SnapLines(text.Split('\n'))`: the last element of that split is an empty string, which is a line. The asynchronous version reads all elements before comparing, like an asynchronous source with `Split()` |
 | `Stream` | Whole | Read as UTF-8, asynchronously |
 | `TextReader` | Whole | Read asynchronously |
 | `PipeReader` | Whole | Read as UTF-8, asynchronously, the same way as `Stream` (§5.2) |
 | Interpolated string: `Snap($"...")` | Whole | Formatted with `InvariantCulture` through `InvariantInterpolatedStringHandler` (§5.3) |
-| class / struct / record: `Snap(object? value)` | Whole | Uses `ToString()` with `CultureInfo.CurrentCulture` set to `InvariantCulture` during the call (§5.3); `null` becomes the text `null`. SNAP002 warns when the type does not override `ToString()` |
-| `Snap<T>(T value, JsonTypeInfo<T>)` | Whole | Serialized with `Utf8JsonWriter` using indented output; the indentation setting of the `JsonTypeInfo` is ignored. Non-ASCII text is kept as is (`UnsafeRelaxedJsonEscaping`) unless the context sets its own encoder |
+| class / struct / record: `Snap(object? value)` | Whole | Uses `ToString()` with `CultureInfo.CurrentCulture` set to `InvariantCulture` during the call (§5.3). `null` becomes the text `null`. SNAP002 warns when the type does not override `ToString()` |
+| `Snap<T>(T value, JsonTypeInfo<T>)` | Whole | Serialized with `Utf8JsonWriter`, always indented. The indentation setting of the `JsonTypeInfo` is ignored. Non-ASCII text is kept as is (`UnsafeRelaxedJsonEscaping`) unless the context sets its own encoder |
 | `Utf8JsonReader` | Whole | One JSON value, rewritten as indented JSON (§5.1) |
 | `Snap<T>(T value, SnapWriter<T> writer)` | Whole | The writer turns the value into text (§5.4) |
 | Any byte input with an `Encoding`: `Snap(bytes, encoding)` | Whole | Decoded with that encoding instead of UTF-8 (§5.5) |
@@ -143,16 +143,16 @@ Binary inputs use `SnapBinary` and are listed in §6.4.
 - `IEnumerable<ReadOnlySpan<...>>` is not supported. Iterators cannot yield ref structs (CS9267), so such sources are rarely practical. Use the `ReadOnlyMemory` versions instead.
 - The `ToString()` overload takes `object?`, not a generic `T`. A generic `Snap<T>(T)` would win overload resolution for every argument (identity conversion), so a `List<string>` would print its type name instead of using the `IEnumerable<string>` overload.
 - Synchronous sources are read into memory before comparing: whole mode needs the full content for `FromIndex`/`ToIndex`. Asynchronous sources are streamed chunk by chunk, unless `FromIndex`/`ToIndex`, `Replace`/`ScrubGuids` or `Split` need the full content (§6.1).
-- Synchronous sources are read **when `Snap()` is called**, not when the snapshot runs: an `IEnumerable` is enumerated, `ToString()` is called, JSON is serialized, and UTF-8 is decoded right away. Only the comparison is lazy (§3). The same holds for `FromIndex`/`ToIndex` callbacks and `Replace` (for example a `RegexMatchTimeoutException`), which also run at once. So an exception while reading (an iterator that throws, invalid JSON) is thrown by the `Snap()` call itself, not returned as a faulted `Task` as for asynchronous sources. A test fails either way, and `Assert.ThrowsAsync(() => Snap(...))` catches both, because it runs the call inside the lambda.
-  - Making `WholeSnap` lazy was considered and rejected. It must stay a ref struct to hold span sources, and a lambda cannot capture a ref struct, so it would need a separate field for each kind of source (`Func<string>`, `Utf8JsonReader`, `ReadOnlySpan<byte>`, ...). `From`/`To`/`FromIndex`/`ToIndex` would also have to change from running at once to being recorded. The only gain is the same exception timing as asynchronous sources; there is no speed or memory gain, because the content is read whole either way.
+- Synchronous sources are read **when `Snap()` is called**, not when the snapshot runs. SnapIt enumerates an `IEnumerable`, calls `ToString()`, serializes JSON and decodes UTF-8 right away. Only the comparison is lazy (§3). `FromIndex`/`ToIndex` callbacks and `Replace` also run at once (so a `RegexMatchTimeoutException` comes from there). So the `Snap()` call itself throws an exception that happens while reading, such as an iterator that throws or invalid JSON. Asynchronous sources return it as a faulted `Task`. A test fails either way, and `Assert.ThrowsAsync(() => Snap(...))` catches both, because it runs the call inside the lambda.
+  - `WholeSnap` is not lazy. It must stay a ref struct to hold span sources, and a lambda cannot capture a ref struct. A lazy version would need a separate field for each kind of source (`Func<string>`, `Utf8JsonReader`, `ReadOnlySpan<byte>`, ...). `From`/`To`/`FromIndex`/`ToIndex` would also have to change from running at once to being recorded. The only gain is the same exception timing as asynchronous sources. Speed and memory stay the same, because the content is read whole either way.
 - `Stream` and `TextReader` sources are owned by the snapshot: they are disposed after reading, so `Snap(File.OpenRead(path))` needs no `using`. A `Stream` is read as UTF-8 unless it starts with a byte order mark of another encoding.
-- Generators do not see each other's output: `MyContext.Default.Type` from the System.Text.Json source generator does not exist while SnapIt's generator runs, so `Snap(value, MyContext.Default.Type)` does not bind yet. The generator then resolves the two-argument generic call itself, with `T` taken from the first argument; in the final compilation the call binds to the same method.
+- Generators do not see each other's output. `MyContext.Default.Type` comes from the System.Text.Json source generator and does not exist while SnapIt's generator runs, so `Snap(value, MyContext.Default.Type)` does not bind yet. The generator then resolves the two-argument generic call itself, with `T` taken from the first argument. In the final compilation the call binds to the same method.
   - `Snap<T>(T, JsonTypeInfo<T>)` and `Snap<T>(T, SnapWriter<T>)` have the same shape, so the generator constructs both with `T` and asks `SemanticModel.ClassifyConversion` which parameter type the second argument converts to. A method group or a delegate value selects the writer overload.
-  - A lambda is matched to the overload whose second parameter is a delegate type, without `ClassifyConversion`: a lambda whose body calls code that does not exist yet (for example a serializer's generated resolver) has no conversion, which is why the call did not bind.
+  - A lambda is matched to the overload whose second parameter is a delegate type, without `ClassifyConversion`. A lambda whose body calls code that does not exist yet (for example a serializer's generated resolver) has no conversion, which is why the call did not bind.
   - When the second argument converts to neither (its type does not exist yet), the JSON overload is used: this is the `MyContext.Default.Type` case.
-  - Known limit: a `SnapWriter<T>` value that another source generator produces is also an unknown type and is taken for the JSON overload, which then fails to compile in generated code. Wrap it in a lambda: `Snap(value, (w, v) => Generated.Write(w, v))`.
+  - Known limit: a `SnapWriter<T>` value that another source generator produces is also an unknown type. The generator takes it for the JSON overload, and the generated code then fails to compile. Wrap it in a lambda: `Snap(value, (w, v) => Generated.Write(w, v))`.
   - `SnapBinary<T>(T, SnapBinaryWriter<T>)` is the only generic two-argument `SnapBinary`, so it is resolved by shape alone.
-- `ReadOnlySequence<byte>` and `PipeReader` have their own overloads; without them they would bind to `Snap(object?)`, which prints the type name. `System.IO.Pipelines` is part of the shared framework on `net10.0` and later, so SnapIt needs no extra package.
+- `ReadOnlySequence<byte>` and `PipeReader` have their own overloads. Without them they would bind to `Snap(object?)`, which prints the type name. `System.IO.Pipelines` is part of the shared framework on `net10.0` and later, so SnapIt needs no extra package.
 
 ### 5.1 `Utf8JsonReader`
 
@@ -163,19 +163,19 @@ Binary inputs use `SnapBinary` and are listed in §6.4.
   - On `PropertyName`: the value of that property.
   - On a primitive value: only that value.
   - Only **one** value is read. Content after it is neither read nor validated. Multiple top-level values (`AllowMultipleValues`, JSON Lines) are not supported.
-- Output format, the same as the `JsonTypeInfo` overload: indented with 2 spaces, `\n` line endings on every OS (`JsonWriterOptions.NewLine`; markers and index callbacks see the content before normalization, §6.1), `UnsafeRelaxedJsonEscaping`.
+- Output format, the same as the `JsonTypeInfo` overload: indented with 2 spaces, `\n` line endings on every OS (`JsonWriterOptions.NewLine`), `UnsafeRelaxedJsonEscaping`. The line ending is fixed because markers and index callbacks see the content before normalization (§6.1).
   - Property order is kept, nothing is sorted. Duplicate keys are kept.
   - Numbers keep their original text (`1.0` stays `1.0`).
   - Strings are escaped again, so `"é"` in the input becomes `"é"`.
   - There are no format options.
-- Both JSON inputs write into an `IBufferWriter<byte>` whose arrays come from `ArrayPool` (`PooledBufferWriter`), and the bytes are decoded to one string. Writing to a `MemoryStream` cost more than serializing: for 64K chars of JSON the step took 279 µs, of which serializing was 85 µs and decoding 34 µs; the rest was the stream growing and the writer copying into it.
+- Both JSON inputs write into an `IBufferWriter<byte>` whose arrays come from `ArrayPool` (`PooledBufferWriter`), and the bytes are decoded to one string. Writing to a `MemoryStream` cost more than serializing. For 64K chars of JSON the step took 279 µs: serializing was 85 µs and decoding 34 µs. The rest was the stream growing and the writer copying into it.
 - JSON DOM types (`JsonDocument`, `JsonElement`, `JsonNode`) have no overload: they would change how `Snap(object?)` binds and what SNAP002 reports. Wrap the JSON in a reader, or pass a `JsonTypeInfo`.
 - Invalid or incomplete JSON (for example a reader with `isFinalBlock: false` that ends inside a value) throws the original `JsonException` from the `Snap()` call, without wrapping. The error is in the input, not in the snapshot, and the original exception has the line and byte position.
 - `Utf8JsonReader` is a ref struct, so it cannot live across `await`. Create it and call `Snap` in the same synchronous part of the method.
 
 ### 5.2 `PipeReader`
 
-- Read through `PipeReader.AsStream()`, so it shares the whole `Stream` path: byte order mark detection, chunked streaming, string-marker `From`/`To`, `Split()` and `WithCancellation`, with identical results.
+- Read through `PipeReader.AsStream()`, so it shares the whole `Stream` path and gives the same results: byte order mark detection, chunked streaming, string-marker `From`/`To`, `Split()` and `WithCancellation`.
 - The snapshot owns the reader, like a `Stream`: disposing the stream completes the `PipeReader` after reading, on failure, and when a `To` marker stops reading early.
 - Cost: one extra byte copy into `StreamReader`'s buffer, plus one `PipeReader.ReadAsync`/`AdvanceTo` round trip per 1 KB buffer fill, compared with decoding `ReadResult.Buffer` directly. Reading the pipe directly was evaluated and rejected:
   - The copy runs at memory bandwidth (about 0.5–1 ms for 10 MB), and the round trips add about 1 ms for 10 MB. When this was evaluated the stream path spent about 90 ms on 10 MB, so it was 1–2%. That path now takes about 8 ms (§8), which makes it about 20% of a 10 MB snapshot, but still 1–2 ms. For a typical 1 KB snapshot it is tens of nanoseconds out of about 0.09 ms.
@@ -183,7 +183,7 @@ Binary inputs use `SnapBinary` and are listed in §6.4.
 
 ### 5.3 Culture
 
-Snapshot content must not depend on the culture of the machine that runs the test, so numbers and dates are formatted with `InvariantCulture`, as file names already are (§7.1).
+Snapshot content must not depend on the culture of the machine that runs the test. So numbers and dates are formatted with `InvariantCulture`, as file names are (§7.1).
 
 - `Snap(object? value)`: `CultureInfo.CurrentCulture` is set to `InvariantCulture` while `ToString()` runs, and restored afterwards. This also covers compiler-generated record `ToString()` and any nested `ToString()` call.
 - `Snap($"...")`: `Snap(ref InvariantInterpolatedStringHandler handler)` takes the interpolated string before it becomes a `string`. The handler is an `[InterpolatedStringHandler] ref struct` that wraps `DefaultInterpolatedStringHandler` created with `InvariantCulture`, and forwards every `AppendLiteral`/`AppendFormatted` overload, so alignment and format strings (`{x,8:F2}`) work.
@@ -205,15 +205,15 @@ Snap(order, (w, v) => v.WriteTo(w));
 Snap(order, Writers.Order);   // a static field or method, to share one writer
 ```
 
-- The writer is passed **on each call**, like `JsonTypeInfo<T>`. There is no registration by type and no global setting: parallel tests could affect each other (§6.3), and an explicit argument is NativeAOT-safe and does not change how `Snap(object?)` binds.
+- The writer is passed **on each call**, like `JsonTypeInfo<T>`. There is no registration by type and no global setting, because parallel tests could affect each other (§6.3). An explicit argument is NativeAOT-safe and does not change how `Snap(object?)` binds.
 - It is a named delegate, like `IndexSelector` and `LinePredicate`, so a lambda, a method group and a static field all work. The parameter order `(writer, value)` follows `JsonSerializer.Serialize(writer, value)`.
-- The writer runs **when `Snap()` is called**, like every synchronous source (§5), and the result is a `WholeSnap`, so every whole-mode and line-mode operation is available. An exception from the writer is thrown by the `Snap()` call, without wrapping.
+- The writer runs **when `Snap()` is called**, like every synchronous source (§5). The result is a `WholeSnap`, so every whole-mode and line-mode operation is available. The `Snap()` call throws an exception from the writer as it is, without wrapping.
 - Culture (§5.3): the `TextWriter` has `InvariantCulture` as its `FormatProvider`, and `CultureInfo.CurrentCulture` is set to `InvariantCulture` while the writer runs.
 - Arguments: a `null` writer throws `ArgumentNullException` at once. A `null` value is passed to the writer as is. A writer that writes nothing gives an empty snapshot, which is valid.
 - Not provided:
-  - An asynchronous writer. Serialize to a `Stream` or `PipeReader` and snapshot that; it is streamed with bounded memory. It can be added later without a breaking change.
+  - An asynchronous writer. Serialize to a `Stream` or `PipeReader` and snapshot that. SnapIt streams it with bounded memory. An asynchronous writer can be added without a breaking change.
   - `Func<T, string>`: it would be the same as `Snap(Convert(value))`.
-  - A package for a serializer such as MessagePack or Protobuf. SnapIt stays one package without third-party dependencies (§2); these two are only used in the integration and AOT smoke tests, as examples of binary snapshots (§6.4).
+  - A package for a serializer such as MessagePack or Protobuf. SnapIt stays one package without third-party dependencies (§2). Only the integration tests and the AOT smoke test use these two, as examples of binary snapshots (§6.4).
 
 ### 5.5 Encodings
 
@@ -226,9 +226,9 @@ Snap(bytes, Encoding.Unicode);
 
 - Inputs: `ReadOnlySpan<byte>`, `ReadOnlySequence<byte>`, `IEnumerable<ReadOnlyMemory<byte>>`, `IAsyncEnumerable<ReadOnlyMemory<byte>>`, `Stream` and `PipeReader`. Everything else about them (mode, ownership, streaming) is the same as without an encoding.
 - Only the **input** is decoded with it. Snapshot files stay UTF-8 without BOM (§7.3): the CLI and git rely on one fixed encoding.
-- Byte order marks: an explicit encoding is never replaced by what the content says. A leading BOM of that encoding (it decodes to U+FEFF) is skipped; the BOM of another encoding is not detected and is decoded like any other bytes. The overloads without an encoding keep their behaviour: a `Stream` or `PipeReader` still switches encoding on a BOM.
-- Characters may span fragments or segments, as with UTF-8: fragments go through the encoding's stateful `Decoder`.
-- Invalid bytes follow the encoding's own fallback (replacement characters by default); pass an encoding created with `throwOnInvalidBytes` to fail instead.
+- Byte order marks: an explicit encoding is never replaced by what the content says. A leading BOM of that encoding (it decodes to U+FEFF) is skipped. The BOM of another encoding is not detected and is decoded like any other bytes. The overloads without an encoding keep their behaviour: a `Stream` or `PipeReader` still switches encoding on a BOM.
+- Characters may span fragments or segments, as with UTF-8, because fragments pass through the encoding's stateful `Decoder`.
+- Invalid bytes follow the encoding's own fallback (replacement characters by default). To fail instead, pass an encoding created with `throwOnInvalidBytes`.
 - A `null` encoding throws `ArgumentNullException` at once.
 - Code-page encodings (`Encoding.GetEncoding(1252)`) need `CodePagesEncodingProvider` registered by the test project, as everywhere in .NET.
 
@@ -242,13 +242,13 @@ Snap(x)         → whole mode  WholeSnap / AsyncWholeSnap : .Split() / From/To 
   .Split(...)   → line mode   LineSnap / AsyncLineSnap   : Include / Exclude / From/To (LinePredicate) / Replace / ScrubGuids / With*
 ```
 
-All operations form a pipeline **in call order**. `From`/`To` always keep their markers (both ends inclusive) in both modes; only `ToIndex` has an exclusive end, and its name says it works on an index.
+All operations form a pipeline **in call order**. `From`/`To` always keep their markers (both ends inclusive) in both modes. Only `ToIndex` has an exclusive end, and its name says it works on an index.
 
 ### 6.1 Whole Mode
 
 - String-marker `From("start")` / `To("end")`:
-  - The markers are kept (both ends inclusive), as in line mode. Only the first match counts; matching is ordinal.
-  - Each call narrows the current content in call order and searches only what earlier calls kept: `.From("a").To("b")` finds the first `b` at or after the first `a`, and `.From("a").From("b")` finds the first `b` after the first `a`.
+  - The markers are kept (both ends inclusive), as in line mode. Only the first match counts, and matching is ordinal.
+  - Each call narrows the current content in call order and searches only what earlier calls kept. `.From("a").To("b")` finds the first `b` at or after the first `a`. `.From("a").From("b")` finds the first `b` after the first `a`.
   - Markers are matched against the content before line endings are normalized.
   - If a marker is not found, the snapshot fails with `SnapshotFilterException`.
   - An empty or `null` marker throws `ArgumentException` at once.
@@ -257,33 +257,33 @@ All operations form a pipeline **in call order**. `From`/`To` always keep their 
   - The callback sees the content as narrowed by earlier calls, so `ToIndex` then `FromIndex` searches only the content before the `ToIndex` end.
   - The callback type is `IndexSelector` (`int (ReadOnlySpan<char> content)`), because `Func<ReadOnlySpan<char>, int>` is not usable before C# 13 and a named delegate documents the -1 convention.
   - If a callback returns -1, or an index outside `0..length`, the snapshot fails with `SnapshotFilterException`.
-  - Why not overloads of `From`/`To`: the old index-based `To(s => s.IndexOf("x") + "x".Length)` silently cut the content when the marker was missing (`-1 + length` is a valid index), and IntelliSense would list both forms side by side with different end semantics. The string-marker form covers the common case and fails clearly.
-- Synchronous sources: the whole content is already in memory, so `From`/`To`/`FromIndex`/`ToIndex` run immediately. A failure (marker not found, bad index) is reported when the snapshot runs (as a faulted `Task`, like every other failure). Later filters are skipped and no received file is written.
+  - Why these are not overloads of `From`/`To`: an index-based `To(s => s.IndexOf("x") + "x".Length)` cuts the content without an error when the marker is missing, because `-1 + length` is a valid index. IntelliSense would also list both forms side by side with different end semantics. The string-marker form covers the common case and fails clearly.
+- Synchronous sources: the whole content is already in memory, so `From`/`To`/`FromIndex`/`ToIndex` run immediately. A failure (marker not found, bad index) is reported when the snapshot runs, as a faulted `Task`, like every other failure. SnapIt skips later filters and writes no received file.
 - Asynchronous sources:
-  - Only string markers, no `FromIndex`/`ToIndex`, no `Replace`, no `Split`: **streamed** in chunks of 4096 chars (`IAsyncEnumerable` sources use each fragment as one chunk), so memory does not grow with the content. Each marker is a stage that remembers the last (marker length − 1) chars it has seen, so markers that span chunks (even several short chunks) are found. `To` stops reading the source once its marker is found. If a marker is not found, the received file is deleted.
+  - Only string markers, no `FromIndex`/`ToIndex`, no `Replace`, no `Split`: **streamed** in chunks of 4096 chars (`IAsyncEnumerable` sources use each fragment as one chunk), so memory does not grow with the content. Each marker is a stage that remembers the last (marker length − 1) chars, so it finds a marker that spans chunks, even several short chunks. `To` stops reading the source once its marker is found. If a marker is not found, the received file is deleted.
   - With `FromIndex`/`ToIndex`, `Replace` or `Split`: the source is read whole, then all steps run in call order with the same in-memory implementation as synchronous sources. There is no ordering restriction between string markers, index filters and `Replace`. (`Replace` cannot stream: a match may span chunks.)
-  - The two string-marker implementations (streamed and in memory) must give the same result; equivalence tests check this, like `ComparisonPathsTests`.
-  - The chunk size is not public. Text is always handled as chars; there is no byte-based `AsBytes()` (it would need a second, byte-based comparison path for little gain).
+  - The two string-marker implementations (streamed and in memory) must give the same result. Equivalence tests check this, like `ComparisonPathsTests`.
+  - The chunk size is not public. Text is always handled as chars. There is no byte-based `AsBytes()`: it would need a second, byte-based comparison path for little gain.
 - `Include` and `Exclude` are not available in whole mode.
 - There is no buffer-size setting and no separate chunk mode: string markers stream on their own, so nobody has to pick a size to get them. A setting can be added without a breaking change if someone needs it.
 
 ### 6.2 Line Mode (`Split`)
 
 - `Split()`: splits on `\r\n`, `\n`, and `\r`.
-- `Split(params ReadOnlySpan<string> separators)`: custom separators, for example `.Split("\r", "\r\n")`. At each position the earliest separator wins; when several start at the same position, the longest wins. At least one separator is required, and none may be empty or `null` (`ArgumentException`).
+- `Split(params ReadOnlySpan<string> separators)`: custom separators, for example `.Split("\r", "\r\n")`. At each position the earliest separator wins. When several start at the same position, the longest wins. At least one separator is required, and none may be empty or `null` (`ArgumentException`).
 - A separator at the very end does not start an empty last line.
 - Every kept line ends with `\n`, also the last one, as lines in a text file do. So a received file of line mode ends with a newline, and no kept line gives an empty file.
-  - Why not join the lines with `\n` between them: the comparison ignores one final newline (§7.3), so an empty last line would not be compared. Lines `a` and an empty line would be `a\n`, the same as the single line `a`; and content `a\n\n` would match an expected file `a` with `Split()` but not without it. With a newline after every line, the two are `a\n\n` and `a\n`, and `Split()` alone never changes the result of a snapshot.
+  - Why not join the lines with `\n` between them: the comparison ignores one final newline (§7.3), so an empty last line would not be compared. Lines `a` and an empty line would be `a\n`, the same as the single line `a`. Content `a\n\n` would match an expected file `a` with `Split()` but not without it. With a newline after every line, the two are `a\n\n` and `a\n`, and `Split()` alone never changes the result of a snapshot.
 - `Exclude(l => ...)`: removes matching lines.
-- `Include(l => ...)`: keeps only matching lines, the opposite of `Exclude`. When no line matches, the result is empty; that is not an error, as with an `Exclude` that removes every line.
+- `Include(l => ...)`: keeps only matching lines, the opposite of `Exclude`. When no line matches, the result is empty. That is not an error, as with an `Exclude` that removes every line.
 - Line-based `From(l => ...)` / `To(l => ...)`:
   - The marker lines are included (both ends inclusive).
   - `From` only: takes everything to the end. `To` only: takes everything from the start.
   - Only the first matching block is taken.
   - If a marker is not found, the snapshot fails with `SnapshotFilterException` when it runs, and the partly written received file is deleted.
-- Filters run **in call order**; each filter only sees the lines that earlier filters kept. For example, `Exclude` before `From` can hide a marker line, and `Exclude` after `From`/`To` filters inside the block.
+- Filters run **in call order**, and each filter only sees the lines that earlier filters kept. For example, `Exclude` before `From` can hide a marker line, and `Exclude` after `From`/`To` filters inside the block.
 - Whole-mode `From`/`To`/`FromIndex`/`ToIndex` before `Split()` are applied first.
-- Line mode has no string-marker `From`/`To` overload: "the line that contains `x`" is a different meaning from whole mode's "starting at `x`", and the same name with two meanings is what this design avoids. `From(Line.Contains("x"))` says which meaning is used.
+- Line mode has no string-marker `From`/`To` overload. "The line that contains `x`" is a different meaning from whole mode's "starting at `x`", and this design avoids one name with two meanings. `From(Line.Contains("x"))` says which meaning is used.
 - Line predicates use the `LinePredicate` delegate: `bool (ReadOnlySpan<char> line)`.
   - `ReadOnlySpan<char>` has no `Contains(string)` overload in .NET, and SnapIt does not add one. In a lambda, use the existing APIs: `l.Contains("x", StringComparison.Ordinal)`, `l.StartsWith("x")`, `l.EndsWith("x")`, `l.IndexOf("x") >= 0`, or `l.SequenceEqual("x")`.
 - The static class `Line` has ready-made predicates for the common cases, so most filters need no lambda:
@@ -296,8 +296,8 @@ All operations form a pipeline **in call order**. `From`/`To` always keep their 
   | `Line.Matches(regex)` | has a match of the regex |
   | `Line.IsBlank` | is empty or only white space |
 
-  - Text is compared ordinally. `Contains`/`StartsWith`/`EndsWith` reject an empty or `null` value with `ArgumentException`; `Is("")` matches an empty line; a `null` argument throws `ArgumentNullException`.
-  - Each call returns a `LinePredicate`, so the builders need no new overloads. Other cases (ignoring case, combining conditions) stay lambdas; there is no `Not`/`And`/`Or`.
+  - Text is compared ordinally. `Contains`/`StartsWith`/`EndsWith` reject an empty or `null` value with `ArgumentException`. `Is("")` matches an empty line. A `null` argument throws `ArgumentNullException`.
+  - Each call returns a `LinePredicate`, so the builders need no new overloads. Other cases (ignoring case, combining conditions) stay lambdas. There is no `Not`/`And`/`Or`.
   - `Line` is in the `SnapIt` namespace, which is not imported automatically (only `SnapIt.Snapshot` is, as a static using, §3), so it needs `using SnapIt;`. The same holds for `Replacement` and the builder types.
 - Processing is streamed and holds one line at a time. Reading stops as soon as a `To` marker is found.
 - Each filter call returns a new builder, so a builder that is reused for two chains is not changed by either.
@@ -308,35 +308,35 @@ All operations form a pipeline **in call order**. `From`/`To` always keep their 
 Masks volatile data such as IDs, dates and machine paths, so the snapshot stays stable. Available on all four text builders.
 
 - `Replace(Regex regex, string replacement)`: same semantics as `Regex.Replace`, including `$1`, `${name}` and `$$` in the replacement.
-  - It takes a `Regex`, not a pattern string, so `[GeneratedRegex]` and `RegexOptions` work, and the pattern is not parsed again on every call. `[GeneratedRegex]` on a partial property (C# 13) is recommended; a plain `Regex` also works under NativeAOT, where it falls back to the interpreter.
+  - It takes a `Regex`, not a pattern string, so `[GeneratedRegex]` and `RegexOptions` work, and the pattern is not parsed again on every call. `[GeneratedRegex]` on a partial property (C# 13) is recommended. A plain `Regex` also works under NativeAOT, where it falls back to the interpreter.
 - `Replace(string oldValue, string newValue)`: plain text, ordinal.
-- `Replace(Regex regex, MatchEvaluator evaluator)`: same semantics as `Regex.Replace(string, MatchEvaluator)`, for replacements that are computed from the match. State kept by the evaluator is the caller's: in line mode it is called for the matches of every line, and a builder that runs twice calls it twice.
+- `Replace(Regex regex, MatchEvaluator evaluator)`: same semantics as `Regex.Replace(string, MatchEvaluator)`, for replacements that are computed from the match. The caller owns any state that the evaluator keeps. In line mode SnapIt calls it for the matches of every line, and a builder that runs twice calls it twice.
 - `Replace(params ReadOnlySpan<Replacement> replacements)`: applies reusable replacements in order (see "Sharing scrubbers" below). The same as calling `Replace` once for each.
 - `ScrubGuids()`: replaces GUIDs with numbered placeholders (see "Built-in scrubbers" below).
-- Argument checks: a `null` `regex`, `replacement`, `newValue`, `evaluator` or `Replacement` throws `ArgumentNullException`; an empty or `null` `oldValue` throws `ArgumentException`. (`string.Replace` treats a `null` new value as empty; SnapIt rejects `null` everywhere.)
+- Argument checks: a `null` `regex`, `replacement`, `newValue`, `evaluator` or `Replacement` throws `ArgumentNullException`. An empty or `null` `oldValue` throws `ArgumentException`. (`string.Replace` treats a `null` new value as empty, but SnapIt rejects `null` everywhere.)
 - No match is not an error: content without a GUID is normal for a GUID scrubber. (Missing `From`/`To` markers fail because the output would be wrong.)
-- Runs **in call order** with the other steps; later steps see the replaced content. `.Replace(...).From("x")` searches the replaced content, and `.From("x").Replace(...)` only replaces inside what `From` kept.
+- Runs **in call order** with the other steps, and later steps see the replaced content. `.Replace(...).From("x")` searches the replaced content, and `.From("x").Replace(...)` only replaces inside what `From` kept.
 - Whole mode:
-  - Line endings are normalized to `\n` before matching, so `(?m)\d+$` and a plain `"a\nb"` also match CRLF content. A plain `oldValue` is normalized too, so `"a\r\nb"` matches as well. Snapshots are compared after normalization anyway (§7.3), so this changes no result. String markers after a `Replace` therefore see `\n` only.
+  - Line endings are normalized to `\n` before matching, so `(?m)\d+$` and a plain `"a\nb"` also match CRLF content. A plain `oldValue` is normalized too, so `"a\r\nb"` matches as well. Snapshots are compared after normalization anyway (§7.3), so this changes no result. As a result, string markers after a `Replace` see `\n` only.
   - Matches may span lines. A whole-mode `Replace` before `Split()` is applied first.
   - Synchronous sources replace at once, like `From`/`To`. Asynchronous sources are read whole (§6.1).
-- Line mode: applied to each line, so a match never spans lines. A replacement that contains `\n` is written as is; the line is not split again.
+- Line mode: applied to each line, so a match never spans lines. A replacement that contains `\n` is written as is, and the line is not split again.
 - Exceptions from the regex (for example `RegexMatchTimeoutException`) are not wrapped. They follow the same timing as a `FromIndex` callback (§5).
-- Sharing scrubbers: a `Replacement` holds one replacement and works on all four text builders, so a set of scrubbers is one `static readonly Replacement[]` that every test passes to `Replace` (example in the README):
-  - The builders are different types (two of them ref structs), so one extension method cannot cover all of them; that is why `Replacement` exists. There is no global setting: parallel tests could affect each other.
+- Sharing scrubbers: a `Replacement` holds one replacement and works on all four text builders. So a set of scrubbers is one `static readonly Replacement[]` that every test passes to `Replace` (example in the README).
+  - The builders are different types (two of them ref structs), so one extension method cannot cover all of them. That is why `Replacement` exists. There is no global setting, because parallel tests could affect each other.
   - `Replacement` is a sealed class with one constructor per `Replace` overload (`(Regex, string)`, `(string, string)`, `(Regex, MatchEvaluator)`) and the same argument checks, which run when it is created. It is immutable and can be shared by tests that run in parallel.
   - A class, not a struct: it lives in `static readonly` fields, so allocation does not matter, and the built-in scrubbers are instances with their own behaviour.
   - On each builder a `Replacement` does exactly what the matching `Replace` overload does there (whole mode normalizes line endings first, line mode works line by line).
 - Built-in scrubbers: `ScrubGuids()` on all four text builders, and `Replacement.Guids` for a shared array.
   - Each GUID becomes `Guid_1`, `Guid_2`, ... in order of first appearance. The same GUID always gets the same number (ignoring case), so the snapshot still shows that two places hold the same ID. The format follows Verify, and needs no quoting anywhere.
   - Only the hyphenated form is matched (`3f2a8c1e-...`, 8-4-4-4-12 hex digits), and only when it is not part of a longer run of letters or digits. An underscore may touch it (`id_3f2a8c1e-...`), which `\b` would not allow. The 32-digit form without hyphens is not matched: it cannot be told from a hash. Braces around a GUID stay.
-  - Numbering starts again for each call and each run: it covers the whole content in whole mode and all lines in line mode, and a builder that is reused does not continue the numbers of an earlier run. `Replacement.Guids` is one shared instance; its numbering state is created per run.
+  - Numbering starts again for each call and each run. It covers the whole content in whole mode and all lines in line mode. A builder that is reused does not continue the numbers of an earlier run. `Replacement.Guids` is one shared instance, and its numbering state is created per run.
   - Dates are not scrubbed: there are too many formats, and they depend on culture. Use `Replace(regex, "<date>")`.
-- "Ignore whitespace" and similar comparison options are not separate flags; use `Replace`.
+- "Ignore whitespace" and similar comparison options are not separate flags. Use `Replace`.
 
 ### 6.4 Binary Mode (`SnapBinary`)
 
-Compares bytes exactly, for example to check that a wire format does not change. Text snapshots of the same data stay possible with a `SnapWriter<T>` (§5.4) and are easier to review; binary mode is for the bytes themselves.
+Compares bytes exactly, for example to check that a wire format does not change. Text snapshots of the same data stay possible with a `SnapWriter<T>` (§5.4) and are easier to review. Binary mode is for the bytes themselves.
 
 | Input | Builder | Notes |
 | --- | --- | --- |
@@ -357,8 +357,8 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
 - The builders only have `WithName` and `WithCaseName` (and `WithCancellation` on `AsyncBinarySnap`). There is no `From`/`To`/`Split`/`Replace`: they work on text.
 - Writer arguments follow §5.4: a `null` writer throws at once, a `null` value is passed on, and writing nothing gives a valid empty snapshot. Culture is not changed.
 - Files are `*.expected.bin` / `*.received.bin` (§7.1), compared byte by byte without any normalization (§7.3).
-- Git: a repository that normalizes line endings (`* text=auto`) decides by content whether a file is text, so a `.bin` file without NUL bytes can have its `\r\n` bytes changed. Mark the files as binary in `.gitattributes`: `*.expected.bin binary`. The README says this, next to ignoring `*.received.txt` and `*.received.bin`.
-- Not provided: `PipeReader` and `IAsyncEnumerable` inputs, an asynchronous writer, and a custom file extension (`WithExtension("msgpack")`). All can be added later without a breaking change.
+- Git: a repository that normalizes line endings (`* text=auto`) decides by content if a file is text. So git can change the `\r\n` bytes of a `.bin` file that has no NUL bytes. Mark the files as binary in `.gitattributes`: `*.expected.bin binary`. The README says this, next to ignoring `*.received.txt` and `*.received.bin`.
+- Not provided: `PipeReader` and `IAsyncEnumerable` inputs, an asynchronous writer, and a custom file extension (`WithExtension("msgpack")`). All can be added without a breaking change.
 
 ## 7. Snapshot Files
 
@@ -375,14 +375,14 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
 - Generic classes: type arguments are dropped.
 - Inheritance: the name of the class that **declares** the test method is used.
 - Argument value format:
-  - Uses `IFormattable.ToString(null, InvariantCulture)`; `null` becomes `null`.
+  - Uses `IFormattable.ToString(null, InvariantCulture)`. `null` becomes `null`.
   - Arrays and collections are joined with `+` (for example `p1=1+2+3`).
-  - Any character other than a letter, digit, or `. _ - + =` becomes `_`; values longer than 50 chars are truncated.
+  - Any character other than a letter, digit, or `. _ - + =` becomes `_`. Values longer than 50 chars are truncated.
   - Parameters of type `CancellationToken` are always excluded. The runtime accepts argument arrays with or without the excluded values.
 - `WithCaseName(name)`: replaces the whole parameter part with `@{name}`. An empty string removes the parameter part.
-  - Use: a short name for one test case when the parameter values are long (cut at 50 chars) or do not format well, and a name for each of several snapshots in one test method (`.WithCaseName("after")`).
-  - In a parameterized test the name should be built from the parameters (`WithCaseName($"after_{id}")`), so each case keeps its own file. SNAP011 warns on a constant; the run-time registry (§8) catches equal names from different argument values.
-- `WithName(name)`: replaces only the `{ClassName}.{MethodName}` part; the parameter part is kept. A blank name throws `ArgumentException`. Mainly for `Snap` outside a test method (SNAP001), for example in a shared helper.
+  - It has two uses. One is a short name for a test case whose parameter values are long (cut at 50 chars) or do not format well. The other is a name for each of several snapshots in one test method (`.WithCaseName("after")`).
+  - In a parameterized test, build the name from the parameters (`WithCaseName($"after_{id}")`), so each case keeps its own file. SNAP011 warns on a constant. The run-time registry (§8) catches equal names from different argument values.
+- `WithName(name)`: replaces only the `{ClassName}.{MethodName}` part and keeps the parameter part. A blank name throws `ArgumentException`. Mainly for `Snap` outside a test method (SNAP001), for example in a shared helper.
 - There is no separate "variant" method for several snapshots in one test: `WithCaseName` already covers it and keeps the generated `{ClassName}.{MethodName}`, which follows renames.
 - Names given to `WithName` / `WithCaseName` follow the same shell-safe character rule (other characters become `_`), without the 50-char limit.
 - Internally a target is `BaseName` + `Suffix`, so each method replaces only its own part, in any order.
@@ -402,9 +402,9 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
 - `[SnapItOptions(Directory = "...")]`: a relative path is based on the **directory of the test class file**. Takes precedence over the global option. On a nested class, the nearest enclosing class with the attribute applies.
 - Absolute paths are used as they are.
 - If the global option is set but the project directory is unknown (`build_property.ProjectDir` missing, i.e. not an MSBuild build), the global option is ignored.
-- The generator bakes the source directory, project directory, and option values into generated code; `SnapshotDirectory.Resolve` combines them at run time with `System.IO.Path`.
+- The generator bakes the source directory, project directory, and option values into generated code. `SnapshotDirectory.Resolve` combines them at run time with `System.IO.Path`.
 - Missing directories:
-  - The **root** must exist: the test class file's directory (no option, or `SnapItOptions`) or the project directory (`SnapItGlobalOptions`). If it does not exist (for example, when only build output is run on another machine), `SnapshotConfigurationException` is thrown. No fallback location is tried.
+  - The **root** must exist: the test class file's directory (no option, or `SnapItOptions`) or the project directory (`SnapItGlobalOptions`). If it does not exist (for example, when only build output is run on another machine), SnapIt throws `SnapshotConfigurationException`. It tries no fallback location.
   - The snapshot directory below the root is **created** when it does not exist, so a new option works on the first run.
 
 | Option | Test class file | Snapshot directory |
@@ -416,41 +416,44 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
 ### 7.3 Format
 
 - Encoding: UTF-8 without BOM.
-- Files are always written with `\n`; both sides are normalized to `\n` before comparison.
+- Files are always written with `\n`. Both sides are normalized to `\n` before comparison.
 - The final newline is ignored during comparison.
 - Binary snapshots (§6.4) are written and compared as they are: no encoding, no newline handling, and a different length is a mismatch.
 
 ## 8. Comparison Flow
 
 1. Run the pipeline and compare. There are two paths, with the same normalization, result, message and received file (`ComparisonPathsTests` checks this):
-   - **In memory** (synchronous sources, and asynchronous sources that `Split`, `FromIndex`/`ToIndex` or `Replace`/`ScrubGuids` read whole): the content is already in memory. It is compared with the expected file block by block (`ExpectedComparer`, below), which gives the same result as normalizing both sides (§7.3), dropping one final `\n` from each and comparing them whole. **A match creates no file at all**. Measured when this path was added, against writing the content to a temp file and comparing that (median per snapshot, Release, Windows): a match takes 1.0 → 0.3 ms for 1K chars, 8.7 → 2.5 ms for 1M and 75 → 28 ms for 10M, mostly because creating and deleting the temp file cost about 0.5–0.7 ms (0.45 ms in the later measurement below). A mismatch takes about as long as before. The numbers under `ExpectedComparer` start from this result.
-     - `ExpectedComparer` reads the expected file in blocks of 32K bytes (`File.OpenHandle`, `RandomAccess.Read`) into buffers from `ArrayPool`, so a match allocates almost nothing whatever the size of the content, and the expected file is never in memory as a whole.
-       - A byte order mark selects the encoding (UTF-8, UTF-16 or UTF-32, as `StreamReader` detects them); without one the file is UTF-8. Each block is decoded with the encoding's stateful `Decoder`, so a character may span two blocks.
-       - Each side is cut into runs that contain no `\r` (found with the vectorized `IndexOf`); a `\r\n` or `\r` between runs counts as one `\n`, also when it spans two blocks. Runs are compared with `CommonPrefixLength`. Content without `\r` is one run and is never copied.
+   - **In memory** (synchronous sources, and asynchronous sources that `Split`, `FromIndex`/`ToIndex` or `Replace`/`ScrubGuids` read whole): the content is already in memory. `ExpectedComparer` (below) compares it with the expected file block by block. The result is the same as normalizing both sides (§7.3), dropping one final `\n` from each and comparing them whole. **A match creates no file at all**. This path was measured when it was added, against writing the content to a temp file and comparing that (median per snapshot, Release, Windows). A match takes 1.0 → 0.3 ms for 1K chars, 8.7 → 2.5 ms for 1M and 75 → 28 ms for 10M. Most of the gain is the temp file: creating and deleting it cost about 0.5–0.7 ms (0.45 ms in the later measurement below). A mismatch takes about as long as before. The numbers under `ExpectedComparer` start from this result.
+     - `ExpectedComparer` reads the expected file in blocks of 32K bytes (`File.OpenHandle`, `RandomAccess.Read`) into buffers from `ArrayPool`. So a match allocates almost nothing whatever the size of the content, and the expected file is never in memory as a whole.
+       - A byte order mark selects the encoding (UTF-8, UTF-16 or UTF-32, as `StreamReader` detects them). Without one the file is UTF-8. Each block is decoded with the encoding's stateful `Decoder`, so a character may span two blocks.
+       - Each side is cut into runs that contain no `\r` (found with the vectorized `IndexOf`). A `\r\n` or `\r` between runs counts as one `\n`, also when it spans two blocks. Runs are compared with `CommonPrefixLength`. Content without `\r` is one run and is never copied.
        - The final newline: on each side a `\n` is held back until more text follows it, so the last one is never compared.
        - The comparer only counts the chars that matched. The line and column of the first difference are worked out from the content on a mismatch, so a match does not pay for them.
-       - Content is pushed in with `Append`, which may be called more than once; the result is the same however the content is cut.
-       - Measured against reading the expected file with `File.ReadAllText` and comparing whole strings, together with the fewer file system calls below (median per matching snapshot, Release, Windows, warmed up): 0.29 → 0.085 ms for 1K chars, 0.41 → 0.12 ms for 64K, 2.3 → 0.39 ms for 1M and 28 → 5.1 ms for 10M; with CRLF content 38 → 6.6 ms for 10M. Allocation went from about 2–4 times the content to about 1 KB at every size.
-     - Line mode does not join the kept lines in memory: each kept line, and the `\n` that ends it (§6.2), is pushed through the streamed comparison below as the pipeline produces it. A match creates no file and keeps nothing; on a mismatch the received file is started from the expected file, and the pipeline goes on from where it is, so the user's predicates and evaluators run once for each line. Measured for `Split()` on 10M chars: 49 → 13 ms, and 78 MB → about 1 KB allocated.
-     - `SnapLines(IEnumerable<string>)` copies its elements into an array when it is called (the references, not the text), and line mode reads the lines from that array. The caller's sequence is still enumerated at the call, so its iterator runs and its exceptions surface where they did when the elements were joined with `string.Join`; the copy of all the text is gone. `SnapLines(IAsyncEnumerable<string>)` collects its elements into the same kind of array when the snapshot runs, so both versions give the same lines (§5). The elements are not joined and split again: that would drop an empty last element, and `["a", ""]` would pass where `["a"]` is expected.
+       - Content is pushed in with `Append`, which may be called more than once. The result is the same however the content is cut.
+       - Measured against reading the expected file with `File.ReadAllText` and comparing whole strings, together with the fewer file system calls below (median per matching snapshot, Release, Windows, warmed up): 0.29 → 0.085 ms for 1K chars, 0.41 → 0.12 ms for 64K, 2.3 → 0.39 ms for 1M and 28 → 5.1 ms for 10M. With CRLF content, 10M took 38 → 6.6 ms. Allocation went from about 2–4 times the content to about 1 KB at every size.
+     - Line mode does not join the kept lines in memory. Each kept line, and the `\n` that ends it (§6.2), is pushed through the streamed comparison below as the pipeline produces it. A match creates no file and keeps nothing. On a mismatch the received file is started from the expected file, and the pipeline continues from where it is. So the user's predicates and evaluators run once for each line. Measured for `Split()` on 10M chars: 49 → 13 ms, and 78 MB → about 1 KB allocated.
+     - `SnapLines(IEnumerable<string>)` copies its elements into an array when it is called (the references, not the text), and line mode reads the lines from that array. The caller's sequence is still enumerated at the call, so its iterator runs there and its exceptions surface there. The text itself is not copied. `SnapLines(IAsyncEnumerable<string>)` collects its elements into the same kind of array when the snapshot runs, so both versions give the same lines (§5). The elements are not joined and split again: that would drop an empty last element, and `["a", ""]` would pass where `["a"]` is expected.
    - **Streamed** (asynchronous sources otherwise, §6.1): each chunk is pushed into the same `ExpectedComparer` as it arrives and then forgotten, so memory stays bounded. **A match creates no file here either.**
-     - The input may be enumerable only once, so it cannot be produced again to write the received file. It does not need to be: up to the first difference, the content **is** the start of the expected file. At the first difference the received file is started with the first N normalized chars of the expected file (read again from the beginning; N is the number of chars that matched before the current chunk), then a newline that was held back, then the current chunk and everything after it.
+     - The input may be enumerable only once, so it cannot be produced again to write the received file. It does not need to be: up to the first difference, the content **is** the start of the expected file. At the first difference the received file is started with three parts:
+       1. The first N normalized chars of the expected file, read again from the beginning. N is the number of chars that matched before the current chunk.
+       2. A newline that was held back.
+       3. The current chunk and everything after it.
      - The line and column of the first difference are counted while that start is written, so a match does not pay for them.
      - Without an expected file there is nothing to compare with, and all content goes to the received file from the first chunk.
      - Measured against writing every chunk to a temp file and comparing char by char (median per matching snapshot, Release, Windows, warmed up, `Snap(Stream)`): 1.0 → 0.095 ms for 1K chars, 1.8 → 0.12 ms for 64K, 9.0 → 0.7 ms for 1M and 80 → 8 ms for 10M. Creating, writing and deleting a temp file alone cost about 0.45 ms. Chunks larger than 4096 chars were measured and made no difference.
-   - The received content is written to a unique temp file (only on a mismatch, or when there is no expected file) in the test output directory (`{AppContext.BaseDirectory}/snapit/{guid}.tmp`), so tests that run at the same time (TUnit runs tests in parallel by default, and a multi-targeted test project runs one process per target framework) never share an open file. A killed test process leaves nothing next to the source code, and `dotnet clean` removes leftovers. When the output and the snapshots are on different volumes, the move becomes a copy and delete, which still works.
+   - The received content is written to a unique temp file in the test output directory (`{AppContext.BaseDirectory}/snapit/{guid}.tmp`), only on a mismatch or when there is no expected file. So tests that run at the same time never share an open file. TUnit runs tests in parallel by default, and a multi-targeted test project runs one process per target framework. A killed test process leaves nothing next to the source code, and `dotnet clean` removes leftovers. When the output and the snapshots are on different volumes, the move becomes a copy and delete, which still works.
 2. Result:
-   - No expected file: move the temp file to the received file (replacing it; retried briefly when another run replaces it at the same moment) and throw `SnapshotMismatchException`.
+   - No expected file: move the temp file to the received file, replacing it, and throw `SnapshotMismatchException`. The move is retried briefly when another run replaces the file at the same moment.
    - Content differs: the same.
-   - Content matches: delete any received file left by an earlier run; the test passes. No temp file exists.
+   - Content matches: delete any received file left by an earlier run. The test passes. No temp file exists.
    - File system calls are the whole cost of a small matching snapshot (about 35–80 µs each on Windows, against a few µs for the comparison), so a match makes as few as possible:
      - The root directory is checked once per run, not once per snapshot.
      - The snapshot directory is only created when a received file is written. A match needs no directory: the expected file was just read from it.
-     - The expected file is opened without asking first whether it exists. A missing file is found by the failed open (`FileNotFoundException` or `DirectoryNotFoundException`, caught inside SnapIt), which only happens on the path that fails with `SnapshotMismatchException` anyway.
-     - Received files left by an earlier run are listed once per snapshot directory, on its first snapshot. Later, a received file is only deleted when it is in that list or was written by this run. A received file that another process writes into the directory during the run (another target framework of the same test project, for example) is therefore not deleted by a match in this process; it belongs to that process's result.
-   - A line-mode filter error or an exception while reading deletes the temp file and any older received file. A whole-mode filter error on content that is in memory fails before any file is touched; a string marker that is not found in a streamed source does the same as a line-mode error (§6.1).
-   - Binary snapshots (§6.4) use the same two paths and the same results, on bytes, without `ExpectedComparer` (there is nothing to decode or normalize). The expected file is read in blocks of 64K bytes into a pooled buffer (`File.OpenHandle`, `RandomAccess.Read`) and each block is compared with `CommonPrefixLength`. A match creates no file and allocates nothing that grows with the content, on both paths. A `Stream` starts its received file at the first difference, as the streamed text path does: the bytes that matched are copied from the start of the expected file, and the rest of the stream follows. Equivalence tests check that both paths give the same result, message and received file.
-3. Accepting a snapshot: run `snapit accept` (§11), or rename the received file to expected by hand. Nothing accepts automatically: there is no environment variable, and no per-call switch, which would be easy to commit by mistake.
+     - The expected file is opened without asking first if it exists. A missing file shows as a failed open (`FileNotFoundException` or `DirectoryNotFoundException`, caught inside SnapIt). That only happens on the path that fails with `SnapshotMismatchException` anyway.
+     - Received files left by an earlier run are listed once per snapshot directory, on its first snapshot. Later, a received file is only deleted when it is in that list or was written by this run. Another process can write a received file into the directory during the run, for example another target framework of the same test project. A match in this process does not delete that file, because it belongs to the result of the other process.
+   - A line-mode filter error or an exception while reading deletes the temp file and any older received file. A whole-mode filter error on content that is in memory fails before any file is touched. A string marker that is not found in a streamed source does the same as a line-mode error (§6.1).
+   - Binary snapshots (§6.4) use the same two paths and the same results, on bytes, without `ExpectedComparer` (there is nothing to decode or normalize). The expected file is read in blocks of 64K bytes into a pooled buffer (`File.OpenHandle`, `RandomAccess.Read`) and each block is compared with `CommonPrefixLength`. A match creates no file and allocates nothing that grows with the content, on both paths. A `Stream` starts its received file at the first difference, as the streamed text path does. The bytes that matched are copied from the start of the expected file, and the rest of the stream follows. Equivalence tests check that both paths give the same result, message and received file.
+3. Accepting a snapshot: run `snapit accept` (§11), or rename the received file to expected by hand.
 
 ### Measurements
 
@@ -458,9 +461,9 @@ The numbers in this document come from a small console program that is not in th
 
 - Method:
   - Release build, `net10.0`, Windows 11, local SSD. The program called `SnapFactory` directly, without the generator.
-  - Each case ran 3 times to warm up; the result is the median of 300 runs up to 64K chars, 30 runs for 1M and 8 for 10M. Allocation is the difference of `GC.GetTotalAllocatedBytes` divided by the number of runs.
-  - The content is repeated English lines with `\n`; the expected file is UTF-8 without BOM.
-  - "Before" and "after" were built from two copies of the source and run in turn, twice; the second round is reported.
+  - Each case ran 3 times to warm up. The result is the median of 300 runs up to 64K chars, 30 runs for 1M and 8 for 10M. Allocation is the difference of `GC.GetTotalAllocatedBytes` divided by the number of runs.
+  - The content is repeated English lines with `\n`. The expected file is UTF-8 without BOM.
+  - "Before" and "after" were built from two copies of the source and run in turn, twice. The tables report the second round.
 - Last complete run (2026-12-05). "Before" is commit `ba90bed`: the in-memory path already existed, the expected file was read with `File.ReadAllText`, and streamed sources wrote every chunk to a temp file. Median ms per snapshot, before → after:
 
   | Case | 1K | 64K | 1M | 10M | Allocated for 10M |
@@ -503,13 +506,13 @@ The numbers in this document come from a small console program that is not in th
   | 64K | 283 µs (441 KB) | 128 µs (136 KB) | 88 µs | 35 µs |
   | 1M | 2,568 µs (7,422 KB) | 1,812 µs (2,158 KB) | 1,430 µs | 212 µs |
 
-- Line mode costs more than whole mode (12.6 against 5.15 ms for 10M) because each line is split, filtered and written twice: about 170,000 lines at about 50 ns each.
+- Line mode costs more than whole mode (12.6 against 5.15 ms for 10M) because each line is split, filtered and written twice. That is about 170,000 lines at about 50 ns each.
 - How far the numbers can be trusted:
-  - Three warm-up runs are not enough for cases that loop over every line or element (CRLF content, `Split()`, `SnapLines`, JSON). At 64K–1M they measure code that is still being tiered up, which is why their 64K column is out of line with 1K and 1M. With `DOTNET_TieredCompilation=0`, `Snap(string)` with CRLF took 0.127 ms for 64K. Real tests also run code that is not warmed up, so this is not wrong, but absolute values from different runs cannot be compared.
+  - Three warm-up runs are not enough for cases that loop over every line or element (CRLF content, `Split()`, `SnapLines`, JSON). At 64K–1M they measure code that the runtime is still tiering up, which is why their 64K column is out of line with 1K and 1M. With `DOTNET_TieredCompilation=0`, `Snap(string)` with CRLF took 0.127 ms for 64K. Real tests also run code that is not warmed up, so the numbers are not wrong. But do not compare absolute values from different runs.
   - Large allocations of one case (the large object heap) disturb the cases that run after it in the same process. Compare "before" and "after" only when both ran under the same conditions and in the same order.
   - Only measured on Windows. File system calls usually cost much less on Linux and macOS, so the gain from making fewer of them is smaller there.
-  - A larger warm-up, or BenchmarkDotNet, should come before any further performance work.
-- Measured and left as it is, because it made no difference: stream chunks of 32K instead of 4096 chars (8.1–9.1 ms for 10M both ways; the time is in the comparison).
+  - Before any further performance work, use a larger warm-up or BenchmarkDotNet.
+- Measured and left as it is, because it made no difference: stream chunks of 32K instead of 4096 chars. 10M took 8.1–9.1 ms both ways, because the time is in the comparison.
 
 ### Snapshots That Share a File
 
@@ -523,11 +526,11 @@ Two snapshots that end up with the same file overwrite each other. They are foun
 | Run time | Name registry | Different raw names that give the same file: characters replaced with `_` (`"a b"` and `"a/b"`), values cut at 50 chars, or names that differ only in case |
 
 - The run-time registry maps each snapshot file (case-insensitive, on every OS) to its **raw name**: the name before characters were replaced and values were cut. A second snapshot with the same file but a different raw name throws `SnapshotConfigurationException`, suggesting `WithCaseName`/`WithName`.
-- With `WithCaseName`, the raw name also contains the **original parameter part** (the argument values before cutting and replacing) next to the case name. So two cases with different argument values but the same case name throw, even when the name is not a constant (SNAP011 only catches constants).
-- The registry only lives in memory for one run. It does not compare with earlier runs: changing an argument value while keeping the case name is not an error; the snapshot is compared with the existing expected file as usual.
-- The check is deterministic: it does not depend on whether the two tests run at the same time.
+- With `WithCaseName`, the raw name also contains the **original parameter part** next to the case name: the argument values before cutting and replacing. So two cases with different argument values but the same case name throw, even when the name is not a constant. (SNAP011 only catches constants.)
+- The registry only lives in memory for one run and does not compare with earlier runs. If an argument value changes and the case name stays, that is not an error. The snapshot is compared with the existing expected file as usual.
+- The check is deterministic: the result is the same if the two tests run at the same time or not.
 - Running the same snapshot again (a TUnit retry or repeat, or two identical argument rows) has the same raw name and is not an error. This is why the registry compares names, not "the current test": TUnit retries reuse the test context.
-- Not found: `Snap` in a loop without names, two non-constant `WithName` values that are equal, and parameter values whose own `ToString()` returns the same text. The last one includes a non-constant `WithCaseName` that gives the same name to cases whose parameter types do not override `ToString()` (SNAP008): their original parameter parts are all the type name, so the raw names match. These compare against the same expected file: different content fails as a mismatch, and identical content does no harm.
+- Not found: `Snap` in a loop without names, two non-constant `WithName` values that are equal, and parameter values whose own `ToString()` returns the same text. The last one includes a non-constant `WithCaseName` that gives the same name to cases whose parameter types do not override `ToString()` (SNAP008). Their original parameter parts are all the type name, so the raw names match. These compare against the same expected file: different content fails as a mismatch, and the same content does no harm.
 
 ## 9. Exception Hierarchy
 
@@ -538,16 +541,16 @@ SnapItException                    C# 15 closed class
 └─ SnapshotConfigurationException  snapshot directory not found, test argument values missing, etc.
 ```
 
-`SnapItException` uses the C# 15 `closed` modifier: only SnapIt can derive from it, and a `switch` over its three direct descendants is exhaustive without a default arm. The compiler needs `System.Runtime.CompilerServices.IsClosedTypeAttribute`, which ships in the .NET 11 runtime; for the `net10.0` build it is generated as an internal polyfill by [PolySharp](https://github.com/Sergio0694/PolySharp) (a private, build-time-only dependency).
+`SnapItException` uses the C# 15 `closed` modifier: only SnapIt can derive from it, and a `switch` over its three direct descendants is exhaustive without a default arm. The compiler needs `System.Runtime.CompilerServices.IsClosedTypeAttribute`, which ships in the .NET 11 runtime. For the `net10.0` build, [PolySharp](https://github.com/Sergio0694/PolySharp) generates it as an internal polyfill (a private, build-time-only dependency).
 
 The failure message includes:
 
 - The full paths of the received and expected files
-- The first difference: line and column. Only the first one is shown; `snapit diff` shows the rest (§11)
+- The first difference: line and column. The message shows only the first one, and `snapit diff` shows the rest (§11)
 - Without an expected file, the first line is `Snapshot expected file not found: <name>`, and `rename the received file to expected to accept it.` takes the place of the first difference
 - A final hint line: ``Run `snapit diff "<received path>"` to see the full diff.`` so users and AI agents know the next step
 
-For a binary snapshot (§6.4) the first difference is a byte offset instead of a line and column, shown in hexadecimal, together with the length of both sides:
+For a binary snapshot (§6.4) the first difference is a byte offset in hexadecimal instead of a line and column. The message also gives the length of both sides:
 
 ```text
 Snapshot mismatch: MyTest.Wire
@@ -559,7 +562,7 @@ Run `snapit diff "<path>.received.bin"` to see the full diff.
 
 ## 10. Examples
 
-Usage examples are in the [README](../../README.md); the `SnapIt.*.IntegrationTests` projects have one working test for each feature.
+Usage examples are in the [README](../../README.md). The `SnapIt.*.IntegrationTests` projects have one working test for each feature.
 
 ## 11. CLI Tool: SnapIt.Tool
 
@@ -573,18 +576,18 @@ Reads `*.received.txt` and `*.expected.txt` (and the `.bin` files of binary snap
 | `snapit accept [path]` | Renames received files to expected, overwriting the existing expected files |
 
 - `path` can be a directory or a single file (received or expected). Defaults to the current directory.
-- For a directory, `*.received.txt` files are found recursively, skipping `bin/` and `obj/`, and paired with `*.expected.txt` by file name prefix. Files are handled in the order of their paths (ordinal).
-- For a single file, the name says which snapshot is meant; the file itself does not have to exist. So `snapit diff "<received path>"` from a failure message (§9) still works after the test passed and the received file is gone: it reports that there are no received files. A path that is not a directory and does not end in `.received.txt`, `.expected.txt`, `.received.bin` or `.expected.bin` is a usage error.
+- For a directory, the tool finds `*.received.txt` files recursively, except in `bin/` and `obj/`, and pairs each with `*.expected.txt` by file name prefix. It handles the files in the order of their paths (ordinal).
+- For a single file, the name says which snapshot is meant. The file itself does not have to exist. So `snapit diff "<received path>"` from a failure message (§9) still works after the test passed and the received file is gone. It then reports that there are no received files. A path that is not a directory and does not end in `.received.txt`, `.expected.txt`, `.received.bin` or `.expected.bin` is a usage error.
 - No received files: prints `No received files found.`
 - `accept` prints `accepted: <expected path>` for each file.
 - `--help` or `-h` anywhere on the command line prints the usage and exits with 0. No command, an unknown command, a path that starts with `-` (an unknown option) or more than one path is a usage error.
 - No glob filtering.
-- Command-line arguments are parsed by hand; switch to System.CommandLine when options grow.
+- The tool parses command-line arguments by hand. Switch to System.CommandLine when options grow.
 - All logic is in `App.Run(args, output, error, color, currentDirectory)`, which touches no console and no process state, so the tests call it directly.
 
 ### 11.2 Diff Output
 
-- Format: git-style unified diff with 3 lines of context. Each file starts with a header with the full paths; files are separated by an empty line:
+- Format: git-style unified diff with 3 lines of context. Each file starts with a header with the full paths, and an empty line separates the files:
 
   ```text
   --- expected: <path>.expected.txt
@@ -600,9 +603,9 @@ Reads `*.received.txt` and `*.expected.txt` (and the `.bin` files of binary snap
 - Output is written as UTF-8.
 - Comparison semantics match the core (§7.3): newlines are normalized to `\n` and the final newline is ignored.
 - No expected file: the whole received file is shown as added lines, and the expected line of the header ends with `(new snapshot)`.
-- Received and expected are identical: the header is followed by `identical`.
+- Received and expected are the same: `identical` follows the header.
 - No character-level highlighting within a line.
-- Binary snapshots (`*.received.bin` / `*.expected.bin`, §6.4) are found, paired and accepted the same way. `snapit diff` shows the length of both files and, from each side, a hex dump of the 16-byte row with the first different offset and the rows before and after it. It is not a full binary diff. A side that has no bytes shows `(empty)`. A new binary snapshot shows only the header.
+- Binary snapshots (`*.received.bin` / `*.expected.bin`, §6.4) are found, paired and accepted the same way. `snapit diff` shows the length of both files and a hex dump from each side. The dump has the 16-byte row with the first different offset and the rows before and after it. It is not a full binary diff. A side that has no bytes shows `(empty)`. A new binary snapshot shows only the header.
 
   ```text
   --- expected: <path>.expected.bin (40 bytes)
@@ -624,38 +627,38 @@ Reads `*.received.txt` and `*.expected.txt` (and the `.bin` files of binary snap
 | --- | --- |
 | `0` | `diff`: no differences, or no received files found. `accept`: done, also when there was nothing to accept |
 | `1` | `diff`: differences found (including new snapshots) |
-| `2` | Usage error or IO error; the message goes to standard error |
+| `2` | Usage error or IO error. The message goes to standard error |
 
 ### 11.4 Diff Algorithm
 
 - A line-based Myers diff, implemented in the core `SnapIt` library. No external dependencies, and AOT-safe.
-- The diff types are `internal`, so the `SnapIt` package gets no public types that have nothing to do with writing tests. The tool does not reference the core project: it compiles the source files it needs (`LineDiff.cs`, `UnifiedDiff.cs`, `LineSplitter.cs`) into itself with `<Compile Include="..." />`. No `InternalsVisibleTo`, and the tool ships no `SnapIt.dll`.
+- The diff types are `internal`, so the `SnapIt` package gets no public types that have nothing to do with writing tests. The tool does not reference the core project. It compiles the source files it needs (`LineDiff.cs`, `UnifiedDiff.cs`, `LineSplitter.cs`) into itself with `<Compile Include="..." />`. So the core needs no `InternalsVisibleTo`, and the tool ships no `SnapIt.dll`.
 - Two parts:
   - `LineDiff.Compute(expected, received)` gives the list of lines, each marked same, removed or added.
-    - Lines are split the way line mode splits them (`\r\n`, `\n` and `\r`; a newline at the very end starts no line), so the result follows §7.3. Content that is one empty line counts as no lines, because `""` and `"\n"` are equal in §7.3.
-    - Lines that are equal at the start and at the end are set aside first; Myers only runs on the part between them. A snapshot usually differs in a few lines, so this keeps large files cheap.
-    - The basic O(ND) algorithm, keeping the state of every round to walk back. Memory grows with the square of the number of differences; the linear-space variant is not needed yet.
+    - Lines are split the way line mode splits them: on `\r\n`, `\n` and `\r`, and a newline at the very end starts no line. So the result follows §7.3. Content that is one empty line counts as no lines, because `""` and `"\n"` are equal in §7.3.
+    - Lines that are equal at the start and at the end are set aside first, and Myers only runs on the part between them. A snapshot usually differs in a few lines, so this keeps large files cheap.
+    - It is the basic O(ND) algorithm, and it keeps the state of every round to walk back. Memory grows with the square of the number of differences. The linear-space variant is not needed yet.
     - In a run of changed lines, removed lines come before added lines, as in git.
   - `UnifiedDiff.Format(lines, context)` gives the hunks, one output line at a time: `@@ -start,count +start,count @@`, then lines that start with a space, `-` or `+`.
     - Changes with at most `2 × context` equal lines between them share a hunk.
     - Both counts are always written, also when they are 1. A side with count 0 gives the line before the hunk as its start (0 at the top of the file), as GNU diff does.
     - No file header, no `identical` and no color: those belong to the tool (§11.2). Every line starts with `@`, a space, `-` or `+`, so the tool can color by the first char.
-- The core's failure messages show only the first difference (§9); they do not use this diff.
+- The core's failure messages show only the first difference (§9).
 
 ### 11.5 Packaging
 
-- The tool targets `net11.0` only, and so does `SnapIt.Tool.Tests`, which references it. A machine without the .NET 11 runtime can still run the NativeAOT packages; only the `any` fallback needs the runtime.
+- The tool targets `net11.0` only, and so does `SnapIt.Tool.Tests`, which references it. A machine without the .NET 11 runtime can still run the NativeAOT packages. Only the `any` fallback needs the runtime.
 - Set `PackAsTool=true`, `ToolCommandName=snapit`, and `PublishAot=true`.
-- Set `ToolPackageRuntimeIdentifiers=win-x64;linux-x64;osx-arm64;any`. This uses the RID-specific tool feature of the .NET 10 SDK; `any` is the CoreCLR fallback.
+- Set `ToolPackageRuntimeIdentifiers=win-x64;linux-x64;osx-arm64;any`. This uses the RID-specific tool feature of the .NET 10 SDK. `any` is the CoreCLR fallback.
 - `RuntimeIdentifiers` lists the three real RIDs too. Without it, `dotnet pack` fails with NETSDK1047 (no `win-x64` target in the assets file).
 - `InvariantGlobalization=true`: the tool only uses ordinal string operations.
 - AOT packages must be packed on the matching OS with `dotnet pack -r <RID>`, so CI needs a matrix.
 - The commands, as they behave with SDK 11.0.100:
   - `dotnet pack src/SnapIt.Tool` gives the top-level package and the NativeAOT package of the RID of the machine it runs on. (The .NET 10 documentation says it gives only the top-level package.)
   - `dotnet pack src/SnapIt.Tool -r <RID>` gives the NativeAOT package of another RID with the same OS.
-  - `dotnet pack src/SnapIt.Tool -r any -p:PublishAot=false` gives the CoreCLR fallback; it needs the .NET 11 runtime.
+  - `dotnet pack src/SnapIt.Tool -r any -p:PublishAot=false` gives the CoreCLR fallback, which needs the .NET 11 runtime.
 - The top-level package holds no program, only the list of the four RID packages. Installing it on Windows gives a `snapit.cmd` that starts the native `SnapIt.Tool.exe`.
 - Publish order: push every RID-specific package first, and the top-level package last.
 - The tool version should match the SnapIt library version. Nothing enforces this yet: neither project sets `Version`, so both are 1.0.0.
-- So far only `win-x64` and `any` have been packed, on one machine. The `linux-x64` and `osx-arm64` packages have not been built.
+- Only `win-x64` and `any` were packed so far, on one machine. Nobody built the `linux-x64` and `osx-arm64` packages yet.
 - Install with `dotnet tool install -g SnapIt.Tool`, or run without installing with `dnx SnapIt.Tool diff` (`dnx` takes the package ID, not the command name).

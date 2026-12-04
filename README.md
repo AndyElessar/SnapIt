@@ -1,6 +1,6 @@
 # SnapIt
 
-SnapIt is a snapshot testing library for C#. A test passes a value to `Snap(...)`; SnapIt compares it with a file next to the test and fails when they differ.
+SnapIt is a snapshot testing library for C#. A test passes a value to `Snap(...)`. SnapIt compares the value with a file next to the test, and the test fails when they differ.
 
 ```csharp
 public class OrderTests
@@ -11,7 +11,7 @@ public class OrderTests
 ```
 
 - One package, `SnapIt`, for TUnit, MSTest, NUnit and xUnit v3.
-- File names come from the test class, the test method and the test's arguments. A source generator works them out at compile time; nothing is found by reflection or stack traces.
+- File names come from the test class, the test method and the test's arguments. A source generator works them out at compile time. SnapIt uses no reflection and no stack traces to find them.
 - Compatible with NativeAOT, and no third-party dependencies.
 - Snapshot files are plain UTF-8 text files that read well in a code review.
 
@@ -56,7 +56,7 @@ The package adds `using static SnapIt.Snapshot;` to the project, so `Snap(...)` 
    Run `snapit diff "C:\src\Shop.Tests\OrderTests.Summary.received.txt"` to see the full diff.
    ```
 
-3. Look at the content with `snapit diff`. When it is right, run `snapit accept`. This renames the received file to `OrderTests.Summary.expected.txt`.
+3. Read the content with `snapit diff`. When it is right, run `snapit accept`. This renames the received file to `OrderTests.Summary.expected.txt`.
 
 4. Commit the expected file. From now on the test passes while the content is the same, and fails with the place of the first difference when it is not:
 
@@ -68,9 +68,9 @@ The package adds `using static SnapIt.Snapshot;` to the project, so `Snap(...)` 
    Run `snapit diff "C:\src\Shop.Tests\OrderTests.Summary.received.txt"` to see the full diff.
    ```
 
-`Snap(...)` only compares when its result is returned or awaited. A call whose result is thrown away is a compile error (SNAP009).
+`Snap(...)` only compares when the test returns or awaits its result. A call that throws the result away is a compile error (SNAP009).
 
-Line endings are not compared: `\r\n`, `\r` and `\n` are the same, and one newline at the end of the content is ignored.
+SnapIt does not compare line endings: `\r\n`, `\r` and `\n` are the same. It also ignores one newline at the end of the content.
 
 ### Git
 
@@ -92,7 +92,7 @@ snapit diff [path]      # show how received snapshots differ from expected ones
 snapit accept [path]    # rename received snapshots to expected, replacing the expected files
 ```
 
-`path` is a directory, which is searched recursively except for `bin/` and `obj/`, or one received or expected file. The default is the current directory.
+`path` is a directory or one received or expected file. The tool searches a directory recursively, except for `bin/` and `obj/`. The default is the current directory.
 
 ```text
 --- expected: C:\src\Shop.Tests\OrderTests.Summary.expected.txt
@@ -107,7 +107,7 @@ snapit accept [path]    # rename received snapshots to expected, replacing the e
 
 - A received file without an expected file is shown as a new snapshot, with every line added.
 - For a binary snapshot, `snapit diff` shows the length of both files and a hex dump around the first different byte.
-- Color is used on a terminal. Set `NO_COLOR` to turn it off.
+- The output has color on a terminal. Set `NO_COLOR` to turn it off.
 - Exit codes: `0` no differences, `1` differences found, `2` usage or IO error.
 
 Without installing it, the tool runs with `dnx SnapIt.Tool diff`.
@@ -137,9 +137,9 @@ public async Task Ship(int id)
 ```
 
 - `WithCaseName(name)` replaces the argument part. Use it for several snapshots in one test, and for arguments that are long or do not format well. In a parameterized test, build the name from the arguments, so each case keeps its own file.
-- `WithName(name)` replaces the `{ClassName}.{MethodName}` part. It is needed when `Snap` is called outside a test method, for example in a shared helper.
+- `WithName(name)` replaces the `{ClassName}.{MethodName}` part. You need it when you call `Snap` outside a test method, for example in a shared helper.
 
-Snapshot files are written next to the source file of the test class. To put them somewhere else:
+SnapIt writes snapshot files next to the source file of the test class. To put them somewhere else:
 
 | Option | Test class file | Snapshot directory |
 | --- | --- | --- |
@@ -147,7 +147,7 @@ Snapshot files are written next to the source file of the test class. To put the
 | `[SnapItOptions(Directory = "Snapshots")]` on the class | `<project>/Features/OrderTests.cs` | `<project>/Features/Snapshots/` |
 | `[assembly: SnapItGlobalOptions(Directory = "Snapshots")]` | `<project>/Features/OrderTests.cs` | `<project>/Snapshots/Features/` |
 
-The tests need their source directory at run time. Running only the build output on another machine fails with `SnapshotConfigurationException`.
+The tests need their source directory at run time. If you copy only the build output to another machine and run it there, the tests fail with `SnapshotConfigurationException`.
 
 ## What you can snapshot
 
@@ -181,7 +181,7 @@ For text that ends with a newline, use `Snap(text).Split()`, not `SnapLines(text
 
 ## Selecting a part of the content
 
-`From` and `To` cut the content at the first match of a marker. Both markers are kept.
+`From` and `To` cut the content at the first match of a marker. The result includes both markers.
 
 ```csharp
 [Test]
@@ -208,7 +208,7 @@ public Task Region() =>
 ```
 
 - `Include(...)` keeps the lines that match, and `Exclude(...)` removes them.
-- `From(...)` and `To(...)` keep the first block between two lines; both lines are kept.
+- `From(...)` and `To(...)` keep the first block between two lines, and the two lines themselves.
 - `Line` has ready-made predicates: `Contains`, `StartsWith`, `EndsWith`, `Is`, `Matches(regex)` and `IsBlank`. They compare ordinally. For anything else, write a lambda on `ReadOnlySpan<char>`.
 - All steps run in the order you write them, and each step sees what the earlier steps kept.
 
@@ -260,9 +260,9 @@ public partial class MyJsonContext : JsonSerializerContext;
 public Task Json() => Snap(order, MyJsonContext.Default.Order);
 ```
 
-The output is always indented with 2 spaces, and non-ASCII text is not escaped. Property order is kept.
+SnapIt always indents the output with 2 spaces and does not escape non-ASCII text. It keeps the order of the properties.
 
-To leave out a property or change a value, add a modifier to the resolver. No SnapIt API is needed:
+To leave out a property or change a value, add a modifier to the resolver. This needs no SnapIt API:
 
 ```csharp
 private static readonly JsonSerializerOptions Options = new()
@@ -333,11 +333,11 @@ The generator reports mistakes at compile time:
 | SNAP003 | Error | Several `Snap` calls in one test without `WithCaseName` or `WithName` |
 | SNAP004 | Error | The test framework version cannot give the arguments of a parameterized test |
 | SNAP005 | Error | Code uses a type from `SnapIt.Internal` |
-| SNAP006 | Error | A `Snap` call cannot be resolved while the generator runs; cast the argument |
+| SNAP006 | Error | The generator cannot resolve a `Snap` call. Cast the argument |
 | SNAP007 | Error | Two `Snap` calls would use the same file |
 | SNAP008 | Warning | A parameter type does not override `ToString()`, so every case gets the same file name |
 | SNAP009 | Error | The result of `Snap` is thrown away, so nothing is compared |
-| SNAP010 | Warning | `Snap` gets a string collection such as `string[]`; `SnapLines` is probably meant |
+| SNAP010 | Warning | `Snap` gets a string collection such as `string[]`. You probably want `SnapLines` |
 | SNAP011 | Warning | A parameterized test gives `WithCaseName` a constant |
 
 ## License
