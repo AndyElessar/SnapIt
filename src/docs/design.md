@@ -610,7 +610,17 @@ Reads `*.received.txt` and `*.expected.txt` and shows the differences to users o
 ### 11.4 Diff Algorithm
 
 - A line-based Myers diff, implemented in the core `SnapIt` library. No external dependencies, and AOT-safe.
-- The tool references the core project to use it.
+- The diff types are `internal`, so the `SnapIt` package gets no public types that have nothing to do with writing tests. The tool does not reference the core project: it compiles the source files it needs (`LineDiff.cs`, `UnifiedDiff.cs`, `LineSplitter.cs`) into itself with `<Compile Include="..." />`. No `InternalsVisibleTo`, and the tool ships no `SnapIt.dll`.
+- Two parts:
+  - `LineDiff.Compute(expected, received)` gives the list of lines, each marked same, removed or added.
+    - Lines are split the way line mode splits them (`\r\n`, `\n` and `\r`; a newline at the very end starts no line), so the result follows §7.3. Content that is one empty line counts as no lines, because `""` and `"\n"` are equal in §7.3.
+    - Lines that are equal at the start and at the end are set aside first; Myers only runs on the part between them. A snapshot usually differs in a few lines, so this keeps large files cheap.
+    - The basic O(ND) algorithm, keeping the state of every round to walk back. Memory grows with the square of the number of differences; the linear-space variant is not needed yet.
+    - In a run of changed lines, removed lines come before added lines, as in git.
+  - `UnifiedDiff.Format(lines, context)` gives the hunks, one output line at a time: `@@ -start,count +start,count @@`, then lines that start with a space, `-` or `+`.
+    - Changes with at most `2 × context` equal lines between them share a hunk.
+    - Both counts are always written, also when they are 1. A side with count 0 gives the line before the hunk as its start (0 at the top of the file), as GNU diff does.
+    - No file header, no `identical` and no color: those belong to the tool (§11.2). Every line starts with `@`, a space, `-` or `+`, so the tool can color by the first char.
 - The core's failure messages can later show a full diff too. In the MVP they still show only the first difference (§9).
 
 ### 11.5 Packaging
