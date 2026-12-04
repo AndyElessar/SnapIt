@@ -658,7 +658,14 @@ Reads `*.received.txt` and `*.expected.txt` (and the `.bin` files of binary snap
 
 - Set `PackAsTool=true`, `ToolCommandName=snapit`, and `PublishAot=true`.
 - Set `ToolPackageRuntimeIdentifiers=win-x64;linux-x64;osx-arm64;any`. This uses the RID-specific tool feature of the .NET 10 SDK; `any` is the CoreCLR fallback.
+- `RuntimeIdentifiers` lists the three real RIDs too. Without it, `dotnet pack` fails with NETSDK1047 (no `net10.0/win-x64` target in the assets file).
+- `InvariantGlobalization=true`: the tool only uses ordinal string operations.
 - AOT packages must be packed on the matching OS with `dotnet pack -r <RID>`, so CI needs a matrix.
+- The commands, as they behave with SDK 11.0.100:
+  - `dotnet pack src/SnapIt.Tool` gives the top-level package and the NativeAOT package of the RID of the machine it runs on. (The .NET 10 documentation says it gives only the top-level package.)
+  - `dotnet pack src/SnapIt.Tool -r <RID>` gives the NativeAOT package of another RID with the same OS.
+  - `dotnet pack src/SnapIt.Tool -r any -p:PublishAot=false` gives the CoreCLR fallback; it needs the .NET 10 runtime.
+- The top-level package holds no program, only the list of the four RID packages. Installing it on Windows gives a `snapit.cmd` that starts the native `SnapIt.Tool.exe`.
 - Publish order: push every RID-specific package first, and the top-level package last.
 - The tool version matches the SnapIt library version.
 - In the MVP, only `win-x64` and `any` are packed locally.
