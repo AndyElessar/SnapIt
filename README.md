@@ -1,0 +1,345 @@
+# SnapIt
+
+SnapIt is a snapshot testing library for C#. A test passes a value to `Snap(...)`; SnapIt compares it with a file next to the test and fails when they differ.
+
+```csharp
+public class OrderTests
+{
+    [Test]
+    public Task Summary() => Snap(CreateOrder().ToSummary());
+}
+```
+
+- One package, `SnapIt`, for TUnit, MSTest, NUnit and xUnit v3.
+- File names come from the test class, the test method and the test's arguments. A source generator works them out at compile time; nothing is found by reflection or stack traces.
+- Compatible with NativeAOT, and no third-party dependencies.
+- Snapshot files are plain UTF-8 text files that read well in a code review.
+
+## Requirements
+
+| Item | Requirement |
+| --- | --- |
+| Target framework of the test project | `net10.0` or `net11.0` |
+| .NET SDK | 10.0.100 or later |
+| Test platform | Microsoft.Testing.Platform. VSTest is not supported |
+| Test framework | TUnit, MSTest 4.2 or later, NUnit (with `EnableNUnitRunner`), or xUnit v3 (`xunit.v3.mtp-v2`) |
+
+## Install
+
+```shell
+dotnet add package SnapIt
+dotnet tool install -g SnapIt.Tool
+```
+
+The package adds `using static SnapIt.Snapshot;` to the project, so `Snap(...)` needs no `using`. Set `<SnapItImplicitUsings>false</SnapItImplicitUsings>` in the project file to turn this off. Types such as `Line` and `Replacement` need `using SnapIt;`.
+
+`SnapIt.Tool` is the `snapit` command that shows and accepts snapshots. It is optional: you can also rename the files by hand.
+
+## The first snapshot
+
+1. Write a test that returns the result of `Snap(...)`:
+
+   ```csharp
+   [Test]
+   public Task Summary() => Snap(CreateOrder().ToSummary());
+   ```
+
+   In an `async` test, await it: `await Snap(...);`.
+
+2. Run the test. There is no expected file yet, so it fails and writes `OrderTests.Summary.received.txt` next to `OrderTests.cs`:
+
+   ```text
+   Snapshot expected file not found: OrderTests.Summary
+     expected: C:\src\Shop.Tests\OrderTests.Summary.expected.txt
+     received: C:\src\Shop.Tests\OrderTests.Summary.received.txt
+     rename the received file to expected to accept it.
+   Run `snapit diff "C:\src\Shop.Tests\OrderTests.Summary.received.txt"` to see the full diff.
+   ```
+
+3. Look at the content with `snapit diff`. When it is right, run `snapit accept`. This renames the received file to `OrderTests.Summary.expected.txt`.
+
+4. Commit the expected file. From now on the test passes while the content is the same, and fails with the place of the first difference when it is not:
+
+   ```text
+   Snapshot mismatch: OrderTests.Summary
+     expected: C:\src\Shop.Tests\OrderTests.Summary.expected.txt
+     received: C:\src\Shop.Tests\OrderTests.Summary.received.txt
+     first difference at line 3, column 9
+   Run `snapit diff "C:\src\Shop.Tests\OrderTests.Summary.received.txt"` to see the full diff.
+   ```
+
+`Snap(...)` only compares when its result is returned or awaited. A call whose result is thrown away is a compile error (SNAP009).
+
+Line endings are not compared: `\r\n`, `\r` and `\n` are the same, and one newline at the end of the content is ignored.
+
+### Git
+
+Add the received files to `.gitignore`, and mark binary snapshots as binary in `.gitattributes`, so git never changes their bytes:
+
+```gitignore
+*.received.txt
+*.received.bin
+```
+
+```gitattributes
+*.expected.bin binary
+```
+
+## The `snapit` tool
+
+```shell
+snapit diff [path]      # show how received snapshots differ from expected ones
+snapit accept [path]    # rename received snapshots to expected, replacing the expected files
+```
+
+`path` is a directory, which is searched recursively except for `bin/` and `obj/`, or one received or expected file. The default is the current directory.
+
+```text
+--- expected: C:\src\Shop.Tests\OrderTests.Summary.expected.txt
++++ received: C:\src\Shop.Tests\OrderTests.Summary.received.txt
+@@ -1,4 +1,4 @@
+ Order 1042
+ Customer: Ada
+-Total: 10.00
++Total: 12.50
+ Status: Shipped
+```
+
+- A received file without an expected file is shown as a new snapshot, with every line added.
+- For a binary snapshot, `snapit diff` shows the length of both files and a hex dump around the first different byte.
+- Color is used on a terminal. Set `NO_COLOR` to turn it off.
+- Exit codes: `0` no differences, `1` differences found, `2` usage or IO error.
+
+Without installing it, the tool runs with `dnx SnapIt.Tool diff`.
+
+## File names and location
+
+The default name is `{ClassName}.{MethodName}`, followed by the arguments of a parameterized test:
+
+| Test | File |
+| --- | --- |
+| `OrderTests.Summary()` | `OrderTests.Summary.expected.txt` |
+| `OrderTests.Discount("gold")` with parameter `level` | `OrderTests.Discount@level=gold.expected.txt` |
+| `OrderTests.Mixed(2.5, "a/b")` with parameters `number`, `text` | `OrderTests.Mixed@number=2.5@text=a_b.expected.txt` |
+
+Names only use characters that need no quoting in PowerShell or bash. Other characters in a value become `_`, and a value is cut at 50 characters.
+
+```csharp
+[Test]
+[Arguments(1)]
+public async Task Ship(int id)
+{
+    Order order = Create(id);
+    await Snap(order).WithCaseName($"before_{id}");   // OrderTests.Ship@before_1.expected.txt
+    order.Ship();
+    await Snap(order).WithCaseName($"after_{id}");    // OrderTests.Ship@after_1.expected.txt
+}
+```
+
+- `WithCaseName(name)` replaces the argument part. Use it for several snapshots in one test, and for arguments that are long or do not format well. In a parameterized test, build the name from the arguments, so each case keeps its own file.
+- `WithName(name)` replaces the `{ClassName}.{MethodName}` part. It is needed when `Snap` is called outside a test method, for example in a shared helper.
+
+Snapshot files are written next to the source file of the test class. To put them somewhere else:
+
+| Option | Test class file | Snapshot directory |
+| --- | --- | --- |
+| none | `<project>/Features/OrderTests.cs` | `<project>/Features/` |
+| `[SnapItOptions(Directory = "Snapshots")]` on the class | `<project>/Features/OrderTests.cs` | `<project>/Features/Snapshots/` |
+| `[assembly: SnapItGlobalOptions(Directory = "Snapshots")]` | `<project>/Features/OrderTests.cs` | `<project>/Snapshots/Features/` |
+
+The tests need their source directory at run time. Running only the build output on another machine fails with `SnapshotConfigurationException`.
+
+## What you can snapshot
+
+| Input | Result |
+| --- | --- |
+| `string`, `ReadOnlySpan<char>` | The text |
+| `Snap($"...")` | The text, formatted with the invariant culture |
+| Any object: `Snap(value)` | `value.ToString()`, with the invariant culture. Records work well. SNAP002 warns when the type does not override `ToString()` |
+| `Snap(value, MyJsonContext.Default.Order)` | Indented JSON, see [JSON](#json) |
+| `Utf8JsonReader` | One JSON value, written again as indented JSON |
+| `Snap(value, (writer, v) => ...)` | The text that your code writes to a `TextWriter` |
+| `ReadOnlySpan<byte>`, `ReadOnlySequence<byte>` | The bytes decoded as UTF-8 |
+| `Stream`, `TextReader`, `PipeReader` | Read asynchronously, in chunks, and disposed afterwards |
+| `IEnumerable<string>`, `IAsyncEnumerable<string>` | The elements joined **without** separators, for sources that produce text piece by piece |
+| `SnapLines(lines)` | Each element is one line |
+
+Every byte input also takes an `Encoding`: `Snap(File.OpenRead("legacy.txt"), Encoding.Latin1)`. The snapshot file itself is always UTF-8.
+
+Asynchronous sources take a cancellation token: `await Snap(stream).WithCancellation(token);`.
+
+### Lines
+
+Use `SnapLines` when each element is one line:
+
+```csharp
+[Test]
+public Task Names() => SnapLines(customers.Select(c => c.Name));
+```
+
+For text that ends with a newline, use `Snap(text).Split()`, not `SnapLines(text.Split('\n'))`. The last element of that split is an empty string, and `SnapLines` keeps it as an empty line.
+
+## Selecting a part of the content
+
+`From` and `To` cut the content at the first match of a marker. Both markers are kept.
+
+```csharp
+[Test]
+public Task Items() =>
+    Snap(File.OpenRead("big.json"))
+        .From("\"items\"")
+        .To("]");
+```
+
+A stream with only string markers is not read into memory, and reading stops at the `To` marker. For positions that a string marker cannot express, `FromIndex(s => ...)` and `ToIndex(s => ...)` take a callback on the content. A marker that is not found fails the test with `SnapshotFilterException`.
+
+`Split()` changes to line mode, where filters work on lines:
+
+```csharp
+using SnapIt;
+
+[Test]
+public Task Region() =>
+    Snap(code)
+        .Split()
+        .Exclude(Line.StartsWith("using "))
+        .From(Line.Contains("#region Orders"))
+        .To(l => l.Contains("#endregion", StringComparison.OrdinalIgnoreCase));
+```
+
+- `Include(...)` keeps the lines that match, and `Exclude(...)` removes them.
+- `From(...)` and `To(...)` keep the first block between two lines; both lines are kept.
+- `Line` has ready-made predicates: `Contains`, `StartsWith`, `EndsWith`, `Is`, `Matches(regex)` and `IsBlank`. They compare ordinally. For anything else, write a lambda on `ReadOnlySpan<char>`.
+- All steps run in the order you write them, and each step sees what the earlier steps kept.
+
+## Scrubbing values that change
+
+Mask IDs, times and machine names, so the snapshot stays the same on every run:
+
+```csharp
+public partial class LogTests
+{
+    [GeneratedRegex(@"\d{2}:\d{2}:\d{2}")]
+    private static partial Regex Time { get; }
+
+    [Test]
+    public Task Log() =>
+        Snap(log)
+            .ScrubGuids()                                      // Guid_1, Guid_2, ...
+            .Replace(Time, "<time>")
+            .Replace(Environment.MachineName, "<machine>");
+}
+```
+
+- `ScrubGuids()` gives the same GUID the same number, so the snapshot still shows which IDs are equal.
+- `Replace` takes a `Regex` and a replacement, a `Regex` and a `MatchEvaluator`, or two plain strings.
+- To share scrubbers between tests, put them in an array of `Replacement` and pass it to `Replace`:
+
+  ```csharp
+  public static readonly Replacement[] Scrubbers =
+  [
+      Replacement.Guids,
+      new(Time, "<time>"),
+      new(Environment.MachineName, "<machine>"),
+  ];
+
+  Snap(log).Replace(Scrubbers);
+  ```
+
+There is no global setting: tests that run in parallel must not change each other's results.
+
+## JSON
+
+Pass the `JsonTypeInfo` of a `JsonSerializerContext`. This is safe under NativeAOT:
+
+```csharp
+[JsonSerializable(typeof(Order))]
+public partial class MyJsonContext : JsonSerializerContext;
+
+[Test]
+public Task Json() => Snap(order, MyJsonContext.Default.Order);
+```
+
+The output is always indented with 2 spaces, and non-ASCII text is not escaped. Property order is kept.
+
+To leave out a property or change a value, add a modifier to the resolver. No SnapIt API is needed:
+
+```csharp
+private static readonly JsonSerializerOptions Options = new()
+{
+    TypeInfoResolver = MyJsonContext.Default.WithAddedModifier(static typeInfo =>
+    {
+        if (typeInfo.Type != typeof(Order))
+        {
+            return;
+        }
+
+        foreach (JsonPropertyInfo property in typeInfo.Properties)
+        {
+            if (property.Name == "CreatedAt")
+            {
+                property.ShouldSerialize = static (_, _) => false;
+            }
+        }
+    }),
+};
+
+[Test]
+public Task JsonWithoutDate() => Snap(order, (JsonTypeInfo<Order>)Options.GetTypeInfo(typeof(Order)));
+```
+
+To format JSON that you already have as bytes, wrap it in a reader: `Snap(new Utf8JsonReader(bytes))`.
+
+## Binary snapshots
+
+`SnapBinary` compares bytes exactly, for example to check that a wire format does not change. The files are `*.expected.bin` and `*.received.bin`.
+
+```csharp
+[Test]
+public Task Wire() => SnapBinary(order, (writer, v) => MessagePackSerializer.Serialize(writer, v));
+```
+
+It takes `ReadOnlySpan<byte>`, `byte[]`, `ReadOnlySequence<byte>`, a `Stream`, or a value with a writer on `IBufferWriter<byte>`. There is no `From`, `To`, `Split` or `Replace`: they work on text.
+
+## Exceptions
+
+`SnapItException` has three subclasses:
+
+| Exception | When |
+| --- | --- |
+| `SnapshotMismatchException` | The content differs, or there is no expected file |
+| `SnapshotFilterException` | A `From`/`To` marker is not found, or an index is out of range |
+| `SnapshotConfigurationException` | The source directory is missing, two snapshots use the same file, and similar setup problems |
+
+Errors in the input or in the arguments are **not** `SnapItException`, so `catch (SnapItException)` does not catch them:
+
+| Exception | When |
+| --- | --- |
+| `JsonException` | Invalid JSON in a `Utf8JsonReader`, or a failure in the serializer |
+| `ArgumentException`, `ArgumentNullException` | A `null` or empty argument, such as an empty marker |
+| `InvalidOperationException` | A `Snap` call that the generator did not intercept, or a `default` builder |
+| `RegexMatchTimeoutException` | A regex in `Replace` or `Line.Matches` that takes too long |
+
+Exceptions from your own code, such as a writer or an iterator, are not wrapped either.
+
+## Diagnostics
+
+The generator reports mistakes at compile time:
+
+| ID | Severity | Meaning |
+| --- | --- | --- |
+| SNAP001 | Error | `Snap` outside a test method without `WithName` |
+| SNAP002 | Warning | The type does not override `ToString()` |
+| SNAP003 | Error | Several `Snap` calls in one test without `WithCaseName` or `WithName` |
+| SNAP004 | Error | The test framework version cannot give the arguments of a parameterized test |
+| SNAP005 | Error | Code uses a type from `SnapIt.Internal` |
+| SNAP006 | Error | A `Snap` call cannot be resolved while the generator runs; cast the argument |
+| SNAP007 | Error | Two `Snap` calls would use the same file |
+| SNAP008 | Warning | A parameter type does not override `ToString()`, so every case gets the same file name |
+| SNAP009 | Error | The result of `Snap` is thrown away, so nothing is compared |
+| SNAP010 | Warning | `Snap` gets a string collection such as `string[]`; `SnapLines` is probably meant |
+| SNAP011 | Warning | A parameterized test gives `WithCaseName` a constant |
+
+## License
+
+[MIT](LICENSE)

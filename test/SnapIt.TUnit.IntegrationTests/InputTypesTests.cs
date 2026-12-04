@@ -4,6 +4,7 @@ using System.IO.Pipelines;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace SnapIt.TUnit.IntegrationTests;
 
@@ -29,6 +30,29 @@ public class InputTypesTests
 
     [Test]
     public Task Json() => Snap(Sample, OrderContext.Default.Order);
+
+    // The README's way to leave out a property: a modifier on the resolver, no SnapIt API
+    private static readonly JsonSerializerOptions WithoutTotal = new()
+    {
+        TypeInfoResolver = OrderContext.Default.WithAddedModifier(static typeInfo =>
+        {
+            if (typeInfo.Type != typeof(Order))
+            {
+                return;
+            }
+
+            foreach (JsonPropertyInfo property in typeInfo.Properties)
+            {
+                if (property.Name == "Total")
+                {
+                    property.ShouldSerialize = static (_, _) => false;
+                }
+            }
+        }),
+    };
+
+    [Test]
+    public Task JsonWithModifier() => Snap(Sample, (JsonTypeInfo<Order>)WithoutTotal.GetTypeInfo(typeof(Order)));
 
     [Test]
     public Task Lines() => SnapLines(["first", "second", "third"]).Exclude(l => l.SequenceEqual("second"));
