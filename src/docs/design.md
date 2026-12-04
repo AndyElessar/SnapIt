@@ -7,7 +7,7 @@ SnapIt is a C# snapshot testing library. It runs on Microsoft.Testing.Platform (
 | Item | Decision |
 | --- | --- |
 | Library target frameworks | `net10.0;net11.0` |
-| Test project target framework | `net10.0` only, so test runs never write the same snapshot file concurrently |
+| Test project target framework | `net10.0` only, so test runs never write the same snapshot file concurrently. `SnapIt.Tool.Tests` targets `net11.0`, like the tool (§11.5) |
 | .NET SDK | 11.0.100 (pinned in `global.json`) |
 | Test frameworks | MSTest ≥ 4.2, TUnit (stable), NUnit (with NUnit3TestAdapter's MTP runner, `EnableNUnitRunner=true`) and xUnit v3 (`xunit.v3.mtp-v2`), all running on MTP. VSTest-based setups are not supported |
 | MTP extension | Not in the MVP (options such as `--snapit-accept` can come later) |
@@ -656,15 +656,16 @@ Reads `*.received.txt` and `*.expected.txt` (and the `.bin` files of binary snap
 
 ### 11.5 Packaging
 
+- The tool targets `net11.0` only, and so does `SnapIt.Tool.Tests`, which references it. A machine without the .NET 11 runtime can still run the NativeAOT packages; only the `any` fallback needs the runtime.
 - Set `PackAsTool=true`, `ToolCommandName=snapit`, and `PublishAot=true`.
 - Set `ToolPackageRuntimeIdentifiers=win-x64;linux-x64;osx-arm64;any`. This uses the RID-specific tool feature of the .NET 10 SDK; `any` is the CoreCLR fallback.
-- `RuntimeIdentifiers` lists the three real RIDs too. Without it, `dotnet pack` fails with NETSDK1047 (no `net10.0/win-x64` target in the assets file).
+- `RuntimeIdentifiers` lists the three real RIDs too. Without it, `dotnet pack` fails with NETSDK1047 (no `win-x64` target in the assets file).
 - `InvariantGlobalization=true`: the tool only uses ordinal string operations.
 - AOT packages must be packed on the matching OS with `dotnet pack -r <RID>`, so CI needs a matrix.
 - The commands, as they behave with SDK 11.0.100:
   - `dotnet pack src/SnapIt.Tool` gives the top-level package and the NativeAOT package of the RID of the machine it runs on. (The .NET 10 documentation says it gives only the top-level package.)
   - `dotnet pack src/SnapIt.Tool -r <RID>` gives the NativeAOT package of another RID with the same OS.
-  - `dotnet pack src/SnapIt.Tool -r any -p:PublishAot=false` gives the CoreCLR fallback; it needs the .NET 10 runtime.
+  - `dotnet pack src/SnapIt.Tool -r any -p:PublishAot=false` gives the CoreCLR fallback; it needs the .NET 11 runtime.
 - The top-level package holds no program, only the list of the four RID packages. Installing it on Windows gives a `snapit.cmd` that starts the native `SnapIt.Tool.exe`.
 - Publish order: push every RID-specific package first, and the top-level package last.
 - The tool version matches the SnapIt library version.
