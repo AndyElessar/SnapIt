@@ -117,7 +117,7 @@ public class AsyncMarkerTests
     {
         string received = await Received(() => Chunked("a\nb\nc\nd", 2).From("b").To("c").Split().Exclude(l => l.SequenceEqual("c")));
 
-        await Assert.That(received).IsEqualTo("b");
+        await Assert.That(received).IsEqualTo("b\n");
     }
 
     [Test]

@@ -150,7 +150,7 @@ public partial class ReplaceTests
             .Replace(Digits, "#")
             .Exclude(l => l.SequenceEqual("b #")));
 
-        await Assert.That(received).IsEqualTo("a #\nc #");
+        await Assert.That(received).IsEqualTo("a #\nc #\n");
     }
 
     [Test]
@@ -161,7 +161,7 @@ public partial class ReplaceTests
             .From(l => l.EndsWith("2"))
             .Replace("b", "B"));
 
-        await Assert.That(received).IsEqualTo("B 2\nc 3");
+        await Assert.That(received).IsEqualTo("B 2\nc 3\n");
     }
 
     [Test]
@@ -169,7 +169,7 @@ public partial class ReplaceTests
     {
         string received = await Received(() => SnapFactory.Create("a\nb", Target).Split().Replace(TwoLines, "x").Replace("a\nb", "y"));
 
-        await Assert.That(received).IsEqualTo("a\nb");
+        await Assert.That(received).IsEqualTo("a\nb\n");
     }
 
     [Test]
@@ -180,7 +180,7 @@ public partial class ReplaceTests
             .Replace("a", "x\ny")
             .Exclude(l => l.SequenceEqual("y")));   // "x\ny" is still one line
 
-        await Assert.That(received).IsEqualTo("x\ny\nb");
+        await Assert.That(received).IsEqualTo("x\ny\nb\n");
     }
 
     [Test]
@@ -188,7 +188,7 @@ public partial class ReplaceTests
     {
         string received = await Received(() => SnapFactory.Create("a\nb\nc", Target).Replace("a\nb", "ab").Split().Exclude(l => l.SequenceEqual("c")));
 
-        await Assert.That(received).IsEqualTo("ab");
+        await Assert.That(received).IsEqualTo("ab\n");
     }
 
     [Test]
@@ -232,7 +232,7 @@ public partial class ReplaceTests
             .Replace(Digits, "#")
             .Replace("b", "B"));
 
-        await Assert.That(received).IsEqualTo("a #\nB #");
+        await Assert.That(received).IsEqualTo("a #\nB #\n");
     }
 
     [Test]
@@ -264,10 +264,11 @@ public partial class ReplaceTests
         string asyncWhole = await Received(() => SnapFactory.Create(Produce(content), Target).Replace(Digits, Doubled));
         string asyncLines = await Received(() => SnapFactory.Create(Produce(content), Target).Split().Replace(Digits, Doubled));
 
+        // Line mode ends every line with \n, also the last one (design.md §6.2)
         await Assert.That(whole).IsEqualTo("a 2\nb 42");
-        await Assert.That(lines).IsEqualTo(whole);
+        await Assert.That(lines).IsEqualTo(whole + "\n");
         await Assert.That(asyncWhole).IsEqualTo(whole);
-        await Assert.That(asyncLines).IsEqualTo(whole);
+        await Assert.That(asyncLines).IsEqualTo(whole + "\n");
     }
 
     [Test]
@@ -298,9 +299,9 @@ public partial class ReplaceTests
 
         await Assert.That(chained).IsEqualTo("a #\nB #");
         await Assert.That(whole).IsEqualTo(chained);
-        await Assert.That(lines).IsEqualTo(chained);
+        await Assert.That(lines).IsEqualTo(chained + "\n");
         await Assert.That(asyncWhole).IsEqualTo(chained);
-        await Assert.That(asyncLines).IsEqualTo(chained);
+        await Assert.That(asyncLines).IsEqualTo(chained + "\n");
     }
 
     [Test]

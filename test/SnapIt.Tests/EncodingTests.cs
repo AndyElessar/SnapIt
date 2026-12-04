@@ -91,7 +91,7 @@ public class EncodingTests
 
         string received = await Received(() => SnapFactory.Create(reader, Encoding.Latin1, Target).Split().Exclude(Line.Is("noise")));
 
-        await Assert.That(received).IsEqualTo("café\nthé");
+        await Assert.That(received).IsEqualTo("café\nthé\n");
     }
 
     // Byte order marks: the encoding's own BOM is skipped, another one is not detected

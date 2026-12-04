@@ -280,7 +280,7 @@ public class InputTypesTests
                 .Split()
                 .Exclude(l => l.SequenceEqual("skip")));
 
-        await Assert.That(received).IsEqualTo("name=<name>\nage=30");
+        await Assert.That(received).IsEqualTo("name=<name>\nage=30\n");
     }
 
     // Utf8JsonReader (design.md §5.1)
@@ -400,6 +400,77 @@ public class InputTypesTests
             .Exclude(l => l.SequenceEqual("skip"))
             .To(l => l.SequenceEqual("b")));
 
-        await Assert.That(received).IsEqualTo("a\nb");
+        await Assert.That(received).IsEqualTo("a\nb\n");
+    }
+
+    public static IEnumerable<Func<(string?[] Elements, string Received)>> LineElements() =>
+    [
+        () => ([], ""),
+        () => ([""], "\n"),                      // An empty element is an empty line
+        () => (["", ""], "\n\n"),
+        () => (["a", ""], "a\n\n"),              // Also when it is the last element
+        () => (["", "a"], "\na\n"),
+        () => (["a", "", "b"], "a\n\nb\n"),
+        () => (["a\nb", "c"], "a\nb\nc\n"),      // An element is cut at every \n
+        () => (["a\n"], "a\n\n"),                // Nothing is dropped: "a" and an empty line
+        () => (["a\n", "b"], "a\n\nb\n"),
+        () => (["\n"], "\n\n"),
+        () => (["a", null, "b"], "a\n\nb\n"),    // null is an empty line
+    ];
+
+    private static async IAsyncEnumerable<string> ProduceLines(string?[] elements)
+    {
+        foreach (string? element in elements)
+        {
+            await Task.Yield();
+            yield return element!;
+        }
+    }
+
+    /// <summary>Each element is one line, and no element is dropped (design.md §5). Every line ends with \n (design.md §6.2).</summary>
+    [Test]
+    [MethodDataSource(nameof(LineElements))]
+    public async Task Lines_AreOneElementPerLine_AlsoEmptyElements(string?[] elements, string received)
+    {
+        string lines = await Received(() => SnapFactory.CreateLines(elements!, Target));
+        File.Delete(Target.ReceivedPath);
+
+        string asyncLines = await Received(() => SnapFactory.CreateLines(ProduceLines(elements), Target));
+
+        await Assert.That(lines).IsEqualTo(received);
+        await Assert.That(asyncLines).IsEqualTo(received);
+    }
+
+    [Test]
+    public async Task Lines_WithAnEmptyLastElement_DoNotMatchTheLinesWithoutIt()
+    {
+        File.WriteAllText(Target.ExpectedPath, "a\n");
+
+        await SnapFactory.CreateLines(["a"], Target);
+        await Assert.ThrowsAsync<SnapshotMismatchException>(() => SnapFactory.CreateLines(["a", ""], Target));
+        await Assert.ThrowsAsync<SnapshotMismatchException>(() => SnapFactory.CreateLines(ProduceLines(["a", ""]), Target));
+    }
+
+    [Test]
+    public async Task Lines_AreReadWhenSnapLinesIsCalled()
+    {
+        List<string> elements = ["a"];
+
+        string received = await Received(() =>
+        {
+            LineSnap snap = SnapFactory.CreateLines(elements, Target);
+            elements.Add("added later");
+            return snap;
+        });
+
+        await Assert.That(received).IsEqualTo("a\n");
+    }
+
+    [Test]
+    public async Task Lines_StopAtTo_AlsoInsideAnElement()
+    {
+        string received = await Received(() => SnapFactory.CreateLines(["a\nend\nb", "c"], Target).To(l => l.SequenceEqual("end")));
+
+        await Assert.That(received).IsEqualTo("a\nend\n");
     }
 }

@@ -57,11 +57,12 @@ public class ScrubGuidsTests
         string replacementLines = await Received(() => SnapFactory.Create(content, Target).Split().Replace(Replacement.Guids));
 
         await Assert.That(whole).IsEqualTo("x Guid_1\ny Guid_2\nz Guid_1");
-        await Assert.That(lines).IsEqualTo(whole);
+        // Line mode ends every line with \n, also the last one (design.md §6.2)
+        await Assert.That(lines).IsEqualTo(whole + "\n");
         await Assert.That(asyncWhole).IsEqualTo(whole);
-        await Assert.That(asyncLines).IsEqualTo(whole);
+        await Assert.That(asyncLines).IsEqualTo(whole + "\n");
         await Assert.That(replacement).IsEqualTo(whole);
-        await Assert.That(replacementLines).IsEqualTo(whole);
+        await Assert.That(replacementLines).IsEqualTo(whole + "\n");
     }
 
     [Test]
@@ -72,7 +73,7 @@ public class ScrubGuidsTests
             .ScrubGuids()
             .Exclude(Line.EndsWith("Guid_1")));
 
-        await Assert.That(received).IsEqualTo("b Guid_2");
+        await Assert.That(received).IsEqualTo("b Guid_2\n");
     }
 
     [Test]
@@ -84,7 +85,7 @@ public class ScrubGuidsTests
         string linesFirst = await Received(() => SnapFactory.Create(A, Target).Split().Replace(Replacement.Guids));
         string linesSecond = await Received(() => SnapFactory.Create(B, Target).Split().Replace(Replacement.Guids));
 
-        await Assert.That([wholeFirst, wholeSecond, linesFirst, linesSecond]).IsEquivalentTo(["Guid_1", "Guid_1", "Guid_1", "Guid_1"]);
+        await Assert.That([wholeFirst, wholeSecond, linesFirst, linesSecond]).IsEquivalentTo(["Guid_1", "Guid_1", "Guid_1\n", "Guid_1\n"]);
     }
 
     [Test]

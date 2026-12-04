@@ -36,9 +36,32 @@ internal sealed record AsyncSnapState(
     public static InvalidOperationException NotCreatedBySnap() =>
         new("This snapshot was not created by Snap(...). Do not use default(AsyncWholeSnap) or default(AsyncLineSnap).");
 
-    public Task RunAsync() =>
+    /// <summary>
+    /// The elements of <c>SnapLines(IAsyncEnumerable&lt;string&gt;)</c>, which replace
+    /// <see cref="Source"/>: each element is one line (design.md §5).
+    /// </summary>
+    public IAsyncEnumerable<string>? Lines { get; init; }
+
+    public Task RunAsync() => Lines is not null
+        ? ReadLinesThenCompareAsync(Lines)
         // FromIndex/ToIndex, Replace and Split need the whole content; string markers alone are streamed
-        WholeFilters.All(f => f.Marker is not null) && Separators.IsDefaultOrEmpty ? StreamAsync() : ReadAllThenCompareAsync();
+        : WholeFilters.All(f => f.Marker is not null) && Separators.IsDefaultOrEmpty ? StreamAsync() : ReadAllThenCompareAsync();
+
+    /// <summary>Reads all elements, then compares them as the synchronous <c>SnapLines</c> does.</summary>
+    private async Task ReadLinesThenCompareAsync(IAsyncEnumerable<string> lines)
+    {
+        List<string> elements = [];
+        await foreach (string element in lines.WithCancellation(CancellationToken).ConfigureAwait(false))
+        {
+            CancellationToken.ThrowIfCancellationRequested();
+            elements.Add(element);
+        }
+
+        await CompareLines([.. elements]).ConfigureAwait(false);
+    }
+
+    /// <summary>A separate method, because the line mode builder is a ref struct (see <see cref="Compare"/>).</summary>
+    private Task CompareLines(string[] elements) => new LineSnap(default, Target, Separators, LineFilters, null, elements);
 
     /// <summary>Compares chunk by chunk with bounded memory, running string markers on the way.</summary>
     private async Task StreamAsync()

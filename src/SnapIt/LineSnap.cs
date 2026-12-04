@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
-using System.Text;
 using System.Text.RegularExpressions;
 using SnapIt.Internal;
 
@@ -9,7 +8,7 @@ namespace SnapIt;
 /// <summary>
 /// A snapshot in line mode, created by <see cref="WholeSnap.Split()"/>. Filters are recorded in call
 /// order and run line by line when the snapshot is converted to <see cref="Task"/> (design.md §6.2).
-/// Kept lines are joined with <c>\n</c>.
+/// Every kept line ends with <c>\n</c>.
 /// </summary>
 public readonly ref struct LineSnap
 {
@@ -18,19 +17,22 @@ public readonly ref struct LineSnap
     private readonly ImmutableArray<string> _separators;
     private readonly ImmutableArray<LineFilter> _filters;
     private readonly string? _filterError;   // From whole-mode filters before Split
+    private readonly string[]? _lines;       // The elements of SnapLines, instead of content and separators
 
     internal LineSnap(
         ReadOnlySpan<char> content,
         SnapshotTarget target,
         ImmutableArray<string> separators,
         ImmutableArray<LineFilter> filters,
-        string? filterError)
+        string? filterError,
+        string[]? lines = null)
     {
         _content = content;
         _target = target;
         _separators = separators;
         _filters = filters;
         _filterError = filterError;
+        _lines = lines;
     }
 
     /// <summary>Removes every line that matches.</summary>
@@ -89,11 +91,11 @@ public readonly ref struct LineSnap
 
     /// <inheritdoc cref="WholeSnap.WithName"/>
     public LineSnap WithName(string name) =>
-        new(_content, _target.WithName(name), _separators, _filters, _filterError);
+        new(_content, _target.WithName(name), _separators, _filters, _filterError, _lines);
 
     /// <inheritdoc cref="WholeSnap.WithCaseName"/>
     public LineSnap WithCaseName(string name) =>
-        new(_content, _target.WithCaseName(name), _separators, _filters, _filterError);
+        new(_content, _target.WithCaseName(name), _separators, _filters, _filterError, _lines);
 
     /// <summary>Allows <c>await Snap(...)</c> in async test methods.</summary>
     public TaskAwaiter GetAwaiter() => ((Task)this).GetAwaiter();
@@ -118,7 +120,7 @@ public readonly ref struct LineSnap
     }
 
     // A new array per call, so a builder that is reused for two chains is not changed by either
-    private LineSnap Add(LineFilter filter) => new(_content, _target, _separators, _filters.Add(filter), _filterError);
+    private LineSnap Add(LineFilter filter) => new(_content, _target, _separators, _filters.Add(filter), _filterError, _lines);
 
     private void Run()
     {
@@ -128,35 +130,69 @@ public readonly ref struct LineSnap
         }
 
         LinePipeline pipeline = new(_filters);
-        LineSplitter splitter = new(_content, _separators);
-        SnapshotSession.Prepare(_target);
+        using SnapshotSession session = SnapshotSession.Open(_target);
 
-        // Kept lines are joined with \n (design.md §6.2), then compared in memory
-        StringBuilder kept = new();
-        bool first = true;
-        while (!pipeline.IsFinished && splitter.TryNext(out ReadOnlySpan<char> line))
+        // Kept lines are compared as they come: nothing is kept in memory, and a match creates no
+        // file (design.md §8)
+        if (_lines is null)
         {
-            if (!pipeline.Pass(ref line))
+            LineSplitter splitter = new(_content, _separators);
+            while (!pipeline.IsFinished && splitter.TryNext(out ReadOnlySpan<char> line))
             {
-                continue;
+                Keep(line, pipeline, session);
             }
-
-            if (!first)
-            {
-                kept.Append('\n');
-            }
-
-            kept.Append(line);
-            first = false;
+        }
+        else
+        {
+            KeepElements(_lines, pipeline, session);
         }
 
         if (pipeline.GetError() is { } error)
         {
             // A received file from an earlier run would no longer match this run, so it is removed
-            File.Delete(_target.ReceivedPath);
+            session.Abort();
             throw new SnapshotFilterException($"{error} (snapshot '{_target.Name}')");
         }
 
-        InMemoryComparison.Run(_target, kept.ToString());
+        session.Complete();
+    }
+
+    /// <summary>Runs the filters on one line and writes it when it is kept. Every kept line ends with \n (design.md §6.2).</summary>
+    private static void Keep(ReadOnlySpan<char> line, LinePipeline pipeline, SnapshotSession session)
+    {
+        if (pipeline.Pass(ref line))
+        {
+            session.Write(line);
+            session.Write("\n");
+        }
+    }
+
+    /// <summary>
+    /// The lines of <c>SnapLines</c> (design.md §5): each element is one line, also an empty one. An
+    /// element is cut at every \n it contains, and nothing is dropped.
+    /// </summary>
+    private static void KeepElements(string[] elements, LinePipeline pipeline, SnapshotSession session)
+    {
+        foreach (string element in elements)
+        {
+            ReadOnlySpan<char> rest = element;   // A null element is an empty line
+            while (true)
+            {
+                if (pipeline.IsFinished)
+                {
+                    return;
+                }
+
+                int newline = rest.IndexOf('\n');
+                if (newline < 0)
+                {
+                    Keep(rest, pipeline, session);
+                    break;
+                }
+
+                Keep(rest[..newline], pipeline, session);
+                rest = rest[(newline + 1)..];
+            }
+        }
     }
 }

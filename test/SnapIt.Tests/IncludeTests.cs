@@ -25,7 +25,7 @@ public class IncludeTests
     {
         string received = await Received(() => SnapFactory.Create(Log, Target).Split().Include(Line.StartsWith("ERROR")));
 
-        await Assert.That(received).IsEqualTo("ERROR disk\nERROR net");
+        await Assert.That(received).IsEqualTo("ERROR disk\nERROR net\n");
     }
 
     [Test]
@@ -38,7 +38,7 @@ public class IncludeTests
             .Replace("ERROR", "E")                   // Later steps only see the kept lines
             .Exclude(Line.Is("E disk")));            // Was dropped by From already
 
-        await Assert.That(received).IsEqualTo("E net");
+        await Assert.That(received).IsEqualTo("E net\n");
     }
 
     [Test]
@@ -49,7 +49,7 @@ public class IncludeTests
             .Replace("INFO", "I")
             .Include(l => l.StartsWith("I ")));
 
-        await Assert.That(received).IsEqualTo("I start\nI retry\nI end");
+        await Assert.That(received).IsEqualTo("I start\nI retry\nI end\n");
     }
 
     [Test]
@@ -66,7 +66,7 @@ public class IncludeTests
         string received = await Received(() =>
             SnapFactory.Create(new StringReader(Log), Target).Split().Include(Line.StartsWith("ERROR")).Exclude(Line.EndsWith("net")));
 
-        await Assert.That(received).IsEqualTo("ERROR disk");
+        await Assert.That(received).IsEqualTo("ERROR disk\n");
     }
 
     [Test]

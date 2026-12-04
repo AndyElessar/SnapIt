@@ -130,7 +130,7 @@ Diagnostic rules are tracked in `AnalyzerReleases.Shipped.md` / `AnalyzerRelease
 | `ReadOnlySequence<byte>` | Whole | Same as `ReadOnlySpan<byte>`. Decoded in one call with `Encoding.UTF8.GetString(in ReadOnlySequence<byte>)`, so a character (or the byte order mark) may span two segments |
 | `IEnumerable<string>` / `IAsyncEnumerable<string>` | Whole | Each element is a **fragment**; fragments are concatenated. SNAP010 warns when a synchronous call gets a concrete collection such as `string[]`, which usually holds lines (§4) |
 | `IEnumerable` / `IAsyncEnumerable` of `ReadOnlyMemory<char>` or `ReadOnlyMemory<byte>` | Whole | Same as above. UTF-8 fragments use a stateful decoder, so a character may span two fragments |
-| `SnapLines(IEnumerable<string>)` / `SnapLines(IAsyncEnumerable<string>)` | Line | Each element is one line (an element that contains `\n` becomes several lines). The asynchronous version is read whole before comparing, like an asynchronous source with `Split()` |
+| `SnapLines(IEnumerable<string>)` / `SnapLines(IAsyncEnumerable<string>)` | Line | Each element is one line, also an empty one and also the last one: `["a", ""]` is the line `a` and an empty line. An element is cut at every `\n` it contains and nothing is dropped, so `"a\nb"` is two lines and `"a\n"` is `a` and an empty line. To snapshot text that ends with a newline, use `Snap(text).Split()`, not `SnapLines(text.Split('\n'))`: the last element of that split is an empty string, which is a line. The asynchronous version reads all elements before comparing, like an asynchronous source with `Split()` |
 | `Stream` | Whole | Read as UTF-8, asynchronously |
 | `TextReader` | Whole | Read asynchronously |
 | `PipeReader` | Whole | Read as UTF-8, asynchronously, the same way as `Stream` (§5.2) |
@@ -273,7 +273,8 @@ All operations form a pipeline **in call order**. `From`/`To` always keep their 
 - `Split()`: splits on `\r\n`, `\n`, and `\r`.
 - `Split(params ReadOnlySpan<string> separators)`: custom separators, for example `.Split("\r", "\r\n")`. At each position the earliest separator wins; when several start at the same position, the longest wins. At least one non-empty separator is required.
 - A separator at the very end does not start an empty last line.
-- Kept lines are joined with `\n`.
+- Every kept line ends with `\n`, also the last one, as lines in a text file do. So a received file of line mode ends with a newline, and no kept line gives an empty file.
+  - Why not join the lines with `\n` between them: the comparison ignores one final newline (§7.3), so an empty last line would not be compared. Lines `a` and an empty line would be `a\n`, the same as the single line `a`; and content `a\n\n` would match an expected file `a` with `Split()` but not without it. With a newline after every line, the two are `a\n\n` and `a\n`, and `Split()` alone never changes the result of a snapshot.
 - `Exclude(l => ...)`: removes matching lines.
 - `Include(l => ...)`: keeps only matching lines, the opposite of `Exclude`. When no line matches, the result is empty; that is not an error, as with an `Exclude` that removes every line.
 - Line-based `From(l => ...)` / `To(l => ...)`:

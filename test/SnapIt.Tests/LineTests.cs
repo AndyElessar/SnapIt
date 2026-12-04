@@ -89,6 +89,6 @@ public partial class LineTests
             .From(Line.Contains("#region"))
             .To(Line.Is("#endregion")));
 
-        await Assert.That(File.ReadAllText(Target.ReceivedPath)).IsEqualTo("#region R1\nint a = 1;\n#endregion");
+        await Assert.That(File.ReadAllText(Target.ReceivedPath)).IsEqualTo("#region R1\nint a = 1;\n#endregion\n");
     }
 }

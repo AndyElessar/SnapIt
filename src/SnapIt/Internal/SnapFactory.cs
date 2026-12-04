@@ -169,8 +169,9 @@ public static class SnapFactory
     {
         ArgumentNullException.ThrowIfNull(lines);
 
-        // Each element is one line: joined with \n and split on \n again
-        return new(string.Join('\n', lines), target, LineSeparator, [], null);
+        // The elements are read now, as every synchronous input is; only the references are copied,
+        // not the text (design.md §8)
+        return new(default, target, LineSeparator, [], null, [.. lines]);
     }
 
     // Binary inputs (design.md §6.4)
@@ -242,27 +243,16 @@ public static class SnapFactory
     public static AsyncLineSnap CreateLines(IAsyncEnumerable<string> lines, SnapshotTarget target)
     {
         ArgumentNullException.ThrowIfNull(lines);
-        return new(new AsyncSnapState((_, ct) => JoinLines(lines, ct), target) with { Separators = LineSeparator });
+
+        // The elements are the source, not chunks of text: the state reads them when the snapshot runs
+        return new(new AsyncSnapState(static (_, _) => throw new System.Diagnostics.UnreachableException(), target) with
+        {
+            Separators = LineSeparator,
+            Lines = lines,
+        });
     }
 
     private static AsyncWholeSnap Async(ChunkSource source, SnapshotTarget target) => new(new AsyncSnapState(source, target));
-
-    /// <summary>The elements with \n between them, split on \n again by line mode.</summary>
-    private static async IAsyncEnumerable<ReadOnlyMemory<char>> JoinLines(
-        IAsyncEnumerable<string> lines, [EnumeratorCancellation] CancellationToken ct)
-    {
-        bool first = true;
-        await foreach (string line in lines.WithCancellation(ct).ConfigureAwait(false))
-        {
-            if (!first)
-            {
-                yield return "\n".AsMemory();
-            }
-
-            yield return line.AsMemory();
-            first = false;
-        }
-    }
 
     private static async IAsyncEnumerable<ReadOnlyMemory<char>> ReadStrings(
         IAsyncEnumerable<string> fragments, [EnumeratorCancellation] CancellationToken ct)

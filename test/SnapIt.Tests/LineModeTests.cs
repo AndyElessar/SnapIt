@@ -34,11 +34,32 @@ public class LineModeTests
     }
 
     [Test]
-    public async Task Split_JoinsLinesWithLf()
+    public async Task Split_EndsEveryLineWithLf()
     {
         string received = await Received(() => Snap("a\r\nb\rc").Split());
 
-        await Assert.That(received).IsEqualTo("a\nb\nc");
+        await Assert.That(received).IsEqualTo("a\nb\nc\n");
+    }
+
+    [Test]
+    public async Task EmptyLastLine_IsCompared()
+    {
+        // Only one final newline is ignored (design.md §7.3): the empty line after "a" is content
+        File.WriteAllText(Target.ExpectedPath, "a\n");
+        await Assert.ThrowsAsync<SnapshotMismatchException>(() => Snap("a\n\n").Split());
+        await Assert.That(File.ReadAllText(Target.ReceivedPath)).IsEqualTo("a\n\n");
+
+        File.WriteAllText(Target.ExpectedPath, "a\n\n");
+        await Snap("a\n\n").Split();
+    }
+
+    [Test]
+    public async Task EmptyLastLine_LeftByAFilter_IsCompared()
+    {
+        File.WriteAllText(Target.ExpectedPath, "a\n");
+
+        await Assert.ThrowsAsync<SnapshotMismatchException>(() => Snap("a\n\ndebug").Split().Exclude(l => l.SequenceEqual("debug")));
+        await Snap("a\ndebug").Split().Exclude(l => l.SequenceEqual("debug"));
     }
 
     [Test]
@@ -46,7 +67,7 @@ public class LineModeTests
     {
         string received = await Received(() => Snap("a;b,c").Split(";", ","));
 
-        await Assert.That(received).IsEqualTo("a\nb\nc");
+        await Assert.That(received).IsEqualTo("a\nb\nc\n");
     }
 
     [Test]
@@ -64,7 +85,7 @@ public class LineModeTests
             .From(l => l.StartsWith("#region"))
             .To(l => l.StartsWith("#endregion")));
 
-        await Assert.That(received).IsEqualTo("#region R1\nint a = 1;\n#endregion");
+        await Assert.That(received).IsEqualTo("#region R1\nint a = 1;\n#endregion\n");
     }
 
     [Test]
@@ -72,7 +93,7 @@ public class LineModeTests
     {
         string received = await Received(() => Snap(Code).Split().From(l => l.SequenceEqual("#region R2")));
 
-        await Assert.That(received).IsEqualTo("#region R2\nint b = 2;\n#endregion");
+        await Assert.That(received).IsEqualTo("#region R2\nint b = 2;\n#endregion\n");
     }
 
     [Test]
@@ -80,7 +101,7 @@ public class LineModeTests
     {
         string received = await Received(() => Snap(Code).Split().To(l => l.StartsWith("namespace")));
 
-        await Assert.That(received).IsEqualTo("using System;\nusing System.IO;\nnamespace Demo;");
+        await Assert.That(received).IsEqualTo("using System;\nusing System.IO;\nnamespace Demo;\n");
     }
 
     [Test]
@@ -92,7 +113,7 @@ public class LineModeTests
             .From(l => l.StartsWith("#region"))
             .To(l => l.StartsWith("#endregion")));
 
-        await Assert.That(excludeFirst).IsEqualTo("#region R2\nint b = 2;\n#endregion");
+        await Assert.That(excludeFirst).IsEqualTo("#region R2\nint b = 2;\n#endregion\n");
     }
 
     [Test]
@@ -103,7 +124,7 @@ public class LineModeTests
             .To(l => l.StartsWith("#endregion"))
             .Exclude(l => l.StartsWith("#")));
 
-        await Assert.That(received).IsEqualTo("int a = 1;");
+        await Assert.That(received).IsEqualTo("int a = 1;\n");
     }
 
     [Test]
@@ -114,7 +135,7 @@ public class LineModeTests
             .Split()
             .Exclude(l => l.StartsWith("#")));
 
-        await Assert.That(received).IsEqualTo("int b = 2;");
+        await Assert.That(received).IsEqualTo("int b = 2;\n");
     }
 
     [Test]
@@ -152,7 +173,7 @@ public class LineModeTests
             return lines;
         });
 
-        await Assert.That(received).IsEqualTo("a\nb");
+        await Assert.That(received).IsEqualTo("a\nb\n");
     }
 
     [Test]

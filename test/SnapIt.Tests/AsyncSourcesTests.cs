@@ -90,7 +90,7 @@ public class AsyncSourcesTests
             .To(l => l.SequenceEqual("c")));
 
         // An element that contains \n becomes several lines, as in the synchronous SnapLines
-        await Assert.That(received).IsEqualTo("a\nb\nc");
+        await Assert.That(received).IsEqualTo("a\nb\nc\n");
     }
 
     [Test]
@@ -176,7 +176,7 @@ public class AsyncSourcesTests
             .Exclude(l => l.SequenceEqual("skip"))
             .To(l => l.SequenceEqual("b")));
 
-        await Assert.That(received).IsEqualTo("a\nb");
+        await Assert.That(received).IsEqualTo("a\nb\n");
     }
 
     [Test]
