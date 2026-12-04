@@ -156,13 +156,13 @@ public static class SnapFactory
 
     private static string WriteIndented(JavaScriptEncoder encoder, Action<Utf8JsonWriter> write)
     {
-        using MemoryStream stream = new();
-        using (Utf8JsonWriter writer = new(stream, new JsonWriterOptions { Indented = true, Encoder = encoder }))
+        using PooledBufferWriter buffer = new();
+        using (Utf8JsonWriter writer = new(buffer, new JsonWriterOptions { Indented = true, Encoder = encoder }))
         {
             write(writer);
         }
 
-        return Encoding.UTF8.GetString(stream.GetBuffer(), 0, (int)stream.Length);
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 
     public static LineSnap CreateLines(IEnumerable<string> lines, SnapshotTarget target)

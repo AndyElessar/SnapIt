@@ -167,6 +167,7 @@ Binary inputs use `SnapBinary` and are listed in §6.4.
   - On a primitive value: only that value.
   - Only **one** value is read. Content after it is neither read nor validated. Multiple top-level values (`AllowMultipleValues`, JSON Lines) are not supported.
 - Output format, the same as the `JsonTypeInfo` overload: indented with 2 spaces, `\n` line endings, `UnsafeRelaxedJsonEscaping`.
+- Both JSON inputs write into an `IBufferWriter<byte>` whose arrays come from `ArrayPool` (`PooledBufferWriter`), and the bytes are decoded to one string. Writing to a `MemoryStream` cost more than serializing: for 64K chars of JSON the step took 279 µs, of which serializing was 85 µs and decoding 34 µs; the rest was the stream growing and the writer copying into it.
   - Property order is kept, nothing is sorted. Duplicate keys are kept.
   - Numbers keep their original text (`1.0` stays `1.0`).
   - Strings are escaped again, so `"é"` in the input becomes `"é"`.

@@ -394,6 +394,38 @@ public class InputTypesTests
     }
 
     [Test]
+    public async Task Json_LargerThanTheFirstPooledBuffer_IsComplete()
+    {
+        // About 180K chars of output: the pooled buffer grows several times (design.md §5.1)
+        int[] numbers = [.. Enumerable.Range(0, 20_000)];
+        byte[] json = Encoding.UTF8.GetBytes($"[{string.Join(',', numbers)}]");
+
+        string received = await Received(() => SnapFactory.Create(new Utf8JsonReader(json), Target));
+
+        await Assert.That(received).IsEqualTo($"[\n  {string.Join(",\n  ", numbers)}\n]");
+    }
+
+    [Test]
+    public async Task PooledBufferWriter_KeepsWhatWasWritten_WhenItGrows()
+    {
+        byte[] expected = new byte[300_000];
+        Random.Shared.NextBytes(expected);
+
+        using PooledBufferWriter writer = new();
+        for (int offset = 0; offset < expected.Length;)
+        {
+            // Small writes without a size hint, and one that is larger than the whole buffer
+            int count = offset == 5_000 ? 100_000 : Math.Min(1_000, expected.Length - offset);
+            Span<byte> span = offset % 2_000 == 0 ? writer.GetSpan(count) : writer.GetMemory(count).Span;
+            expected.AsSpan(offset, count).CopyTo(span);
+            writer.Advance(count);
+            offset += count;
+        }
+
+        await Assert.That(writer.WrittenSpan.SequenceEqual(expected)).IsTrue();
+    }
+
+    [Test]
     public async Task Lines_AreOneElementPerLine_AndSupportLineFilters()
     {
         string received = await Received(() => SnapFactory.CreateLines(["a", "skip", "b", "c"], Target)
