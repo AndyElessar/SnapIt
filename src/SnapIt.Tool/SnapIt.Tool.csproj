@@ -8,9 +8,9 @@
   </PropertyGroup>
 
   <!--
-    A RID-specific .NET tool (design.md §11.5). Packing takes one command per package:
-      dotnet pack src/SnapIt.Tool                                the top-level package, on any OS
-      dotnet pack src/SnapIt.Tool -r win-x64                     NativeAOT, on the OS of the RID
+    A RID-specific .NET tool (design.md §11.5). Packing, as it behaves with SDK 11.0.100:
+      dotnet pack src/SnapIt.Tool                                the top-level package, and NativeAOT for this machine's RID
+      dotnet pack src/SnapIt.Tool -r linux-x64                   NativeAOT for another RID, on an OS that matches it
       dotnet pack src/SnapIt.Tool -r any -p:PublishAot=false     the CoreCLR fallback
   -->
   <PropertyGroup>
