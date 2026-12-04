@@ -195,6 +195,21 @@ public class InputTypesTests
             """.ReplaceLineEndings("\n"));
     }
 
+    [Test]
+    public async Task Json_UsesLfOnEveryOs_SoMarkersSeeTheSameText()
+    {
+        // FromIndex sees the content before line endings are normalized
+        string received = await Received(() =>
+            SnapFactory.Create(new Person("安", 30), PersonContext.Default.Person, Target)
+                .FromIndex(json => json.IndexOf(",\n  \"Age\"")));
+        string fromReader = await Received(() =>
+            SnapFactory.Create(new Utf8JsonReader("""{"a":1,"b":2}"""u8), Target)
+                .FromIndex(json => json.IndexOf(",\n  \"b\"")));
+
+        await Assert.That(received).IsEqualTo(",\n  \"Age\": 30\n}");
+        await Assert.That(fromReader).IsEqualTo(",\n  \"b\": 2\n}");
+    }
+
     // Custom writers (design.md §5.4)
 
     [Test]

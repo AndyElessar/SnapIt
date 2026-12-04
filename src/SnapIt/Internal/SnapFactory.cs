@@ -157,7 +157,10 @@ public static class SnapFactory
     private static string WriteIndented(JavaScriptEncoder encoder, Action<Utf8JsonWriter> write)
     {
         using PooledBufferWriter buffer = new();
-        using (Utf8JsonWriter writer = new(buffer, new JsonWriterOptions { Indented = true, Encoder = encoder }))
+        // "\n" on every OS (the default is Environment.NewLine), so markers and index callbacks see
+        // the same text everywhere
+        JsonWriterOptions options = new() { Indented = true, NewLine = "\n", Encoder = encoder };
+        using (Utf8JsonWriter writer = new(buffer, options))
         {
             write(writer);
         }
