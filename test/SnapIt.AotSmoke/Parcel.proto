@@ -1,0 +1,9 @@
+syntax = "proto3";
+
+option csharp_namespace = "SnapIt.AotSmoke";
+
+message Parcel {
+  int32 id = 1;
+  string customer = 2;
+  double weight = 3;
+}

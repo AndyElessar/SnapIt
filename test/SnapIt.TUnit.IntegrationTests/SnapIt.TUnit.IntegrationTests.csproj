@@ -15,6 +15,9 @@
                       ReferenceOutputAssembly="false" />
     <PackageReference Include="TUnit" />
     <PackageReference Include="MessagePack" />
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
+    <Protobuf Include="Parcel.proto" GrpcServices="None" />
   </ItemGroup>
 
   <Import Project="..\..\src\SnapIt\build\SnapIt.targets" />

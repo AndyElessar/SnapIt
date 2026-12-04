@@ -197,13 +197,13 @@ Snapshot content must not depend on the culture of the machine that runs the tes
 
 ### 5.4 Custom Writers
 
-For values that SnapIt cannot turn into text itself, for example a type serialized with MessagePack.
+For values that SnapIt cannot turn into text itself, for example a type that writes its own text format.
 
 ```csharp
 public delegate void SnapWriter<in T>(TextWriter writer, T value);
 
-Snap(order, (w, v) => w.Write(MessagePackSerializer.ConvertToJson(MessagePackSerializer.Serialize(v))));
-Snap(order, Writers.MsgPackJson);   // a static field or method, to share one writer
+Snap(order, (w, v) => v.WriteTo(w));
+Snap(order, Writers.Order);   // a static field or method, to share one writer
 ```
 
 - The writer is passed **on each call**, like `JsonTypeInfo<T>`. There is no registration by type and no global setting: parallel tests could affect each other (§6.3), and an explicit argument is NativeAOT-safe and does not change how `Snap(object?)` binds.
@@ -214,7 +214,7 @@ Snap(order, Writers.MsgPackJson);   // a static field or method, to share one wr
 - Not provided:
   - An asynchronous writer. Serialize to a `Stream` or `PipeReader` and snapshot that; it is streamed with bounded memory. It can be added later without a breaking change.
   - `Func<T, string>`: it would be the same as `Snap(Convert(value))`.
-  - A MessagePack package. SnapIt stays one package without third-party dependencies (§2); MessagePack is only used in the integration tests as an example.
+  - A package for a serializer such as MessagePack or Protobuf. SnapIt stays one package without third-party dependencies (§2); these two are only used in the integration and AOT smoke tests, as examples of binary snapshots (§6.4).
 
 ### 5.5 Encodings
 
@@ -367,11 +367,12 @@ Compares bytes exactly, for example to check that a wire format does not change.
 ```csharp
 public delegate void SnapBinaryWriter<in T>(IBufferWriter<byte> writer, T value);
 
-SnapBinary(order, (w, v) => MessagePackSerializer.Serialize(w, v));
+SnapBinary(order, (w, v) => MessagePackSerializer.Serialize(w, v));   // MessagePack
+SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobuf
 ```
 
 - A separate method name is needed: `Snap(ReadOnlySpan<byte>)` and `Snap(Stream)` already mean UTF-8 text.
-- `IBufferWriter<byte>` is what binary serializers write to (`MessagePackSerializer.Serialize`, `Utf8JsonWriter`).
+- `IBufferWriter<byte>` is what binary serializers write to (`MessagePackSerializer.Serialize`, Protobuf's `IMessage.WriteTo`, `Utf8JsonWriter`).
 - The builders only have `WithName` and `WithCaseName` (and `WithCancellation` on `AsyncBinarySnap`). There is no `From`/`To`/`Split`/`Replace`: they work on text.
 - Writer arguments follow §5.4: a `null` writer throws at once, a `null` value is passed on, and writing nothing gives a valid empty snapshot. Culture is not changed.
 - Files are `*.expected.bin` / `*.received.bin` (§7.1), compared byte by byte without any normalization (§7.3).
