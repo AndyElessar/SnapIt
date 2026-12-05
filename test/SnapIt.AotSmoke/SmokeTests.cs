@@ -89,6 +89,32 @@ public partial class SmokeTests
     public Task BinaryStream() => SnapBinary(new MemoryStream([0, 1, 2, 255]));
 
     [Test]
+    public Task AsyncWriter() => Snap(Sample, async (w, v, ct) =>
+    {
+        await w.WriteAsync($"#{v.Id} {v.Customer}: ".AsMemory(), ct);
+        await Task.Yield();
+        await w.WriteAsync($"{v.Total}");
+    });
+
+    [Test]
+    public Task AsyncBinaryWriter() =>
+        SnapBinary(Sample, (s, v, ct) => JsonSerializer.SerializeAsync(s, v, OrderContext.Default.Order, ct)).WithExtension("json");
+
+    [Test]
+    public Task BinaryAsyncFragments() => SnapBinary(AsyncBytes());
+
+    private static async IAsyncEnumerable<ReadOnlyMemory<byte>> AsyncBytes()
+    {
+        yield return new byte[] { 0, 1 };
+        await Task.Yield();
+        yield return new byte[] { 2, 255 };
+    }
+
+    [Test]
+    public Task JsonPipeReader() =>
+        SnapJson(PipeReader.Create(new ReadOnlySequence<byte>("""{"b":1,"a":"pipe"}"""u8.ToArray())), SnapJsonOptions.SortKeys);
+
+    [Test]
     public Task Interpolated()
     {
         decimal total = 12.5m;

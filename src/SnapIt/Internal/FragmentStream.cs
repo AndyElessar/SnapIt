@@ -2,27 +2,12 @@ namespace SnapIt.Internal;
 
 /// <summary>
 /// Reads asynchronously produced byte fragments as a stream, so they use the stream path of binary
-/// snapshots (design.md §6.4). Only <see cref="ReadAsync(Memory{byte}, CancellationToken)"/> and
-/// <see cref="DisposeAsync"/> are supported, which is all that path calls.
+/// snapshots (design.md §6.4).
 /// </summary>
-internal sealed class FragmentStream(IAsyncEnumerable<ReadOnlyMemory<byte>> fragments) : Stream
+internal sealed class FragmentStream(IAsyncEnumerable<ReadOnlyMemory<byte>> fragments) : ReadOnlyAsyncStream
 {
     private IAsyncEnumerator<ReadOnlyMemory<byte>>? _enumerator;
     private ReadOnlyMemory<byte> _current;   // What is left of the current fragment
-
-    public override bool CanRead => true;
-
-    public override bool CanSeek => false;
-
-    public override bool CanWrite => false;
-
-    public override long Length => throw new NotSupportedException();
-
-    public override long Position
-    {
-        get => throw new NotSupportedException();
-        set => throw new NotSupportedException();
-    }
 
     /// <summary>The source starts at the first read and gets the token of that read.</summary>
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
@@ -53,16 +38,4 @@ internal sealed class FragmentStream(IAsyncEnumerable<ReadOnlyMemory<byte>> frag
 
         await base.DisposeAsync().ConfigureAwait(false);
     }
-
-    public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-    public override void Flush()
-    {
-    }
-
-    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-
-    public override void SetLength(long value) => throw new NotSupportedException();
-
-    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 }

@@ -105,12 +105,13 @@ The generator references `Microsoft.CodeAnalysis.CSharp` 5.0, so consumers need 
 | SNAP003 | Error | One test method (including its lambdas and local functions) contains more than one `Snap` call without `WithName` or `WithCaseName`. Reported on every such call after the first. The message suggests `.WithCaseName("...")`, which keeps the generated `{ClassName}.{MethodName}`, so renaming the class or method still renames the file |
 | SNAP004 | Error | A parameterized test calls `Snap`, but the referenced test framework version does not have the API for reading argument values (for example MSTest before 4.2, or xUnit v2) |
 | SNAP005 | Error | User code uses a type from the `SnapIt.Internal` namespace (reported by an analyzer; generated code is not checked) |
-| SNAP006 | Error | A call to SnapIt's `Snap`/`SnapLines` cannot be resolved while the generator runs, so it would not be intercepted and would fail at run time. Two causes: another compile error in the call (the generator cannot tell this from the next cause, so the message names both), or an argument type that another source generator adds. Fix for the second: cast the argument, for example `Snap((object)value)`. The generic overloads (`SnapJson(value, jsonTypeInfo)` and the writers) are resolved by their shape instead (§5) |
+| SNAP006 | Error | A call to SnapIt's `Snap`/`SnapLines` cannot be resolved while the generator runs, so it would not be intercepted and would fail at run time. Two causes: another compile error in the call (the generator cannot tell this from the next cause, so the message names both), or an argument type that another source generator adds. Fix for the second: cast the argument, for example `Snap((object)value)`, or pass a writer as a lambda. The generic overloads (`SnapJson(value, jsonTypeInfo)` and the writers) are resolved by their shape instead (§5) |
 | SNAP007 | Error | Two intercepted calls would use the same snapshot file: same snapshot directory and same compile-time name, ignoring case. Covers classes with the same name in different namespaces, overloads with the same parameter names, and equal constant `WithName`/`WithCaseName` values (after making them shell-safe). Unnamed calls in one method are left to SNAP003. Not checked when a non-constant `WithName`/`WithCaseName` decides the name |
 | SNAP008 | Warning | A parameterized test has a parameter (or collection element) type that does not override `ToString()`, so every case would get the same file name. Not reported when the chain has `WithCaseName`. The message suggests overriding `ToString()` or building a case name from the parameters with `WithCaseName` |
 | SNAP009 | Error | The result of a `Snap`/`SnapLines` chain is thrown away, so the comparison never runs and the test passes without checking anything (§3). Reported for an expression statement (`Snap(x);`, also in an async method without `await`), a `void` expression body (`void M() => Snap(x);`, `Action a = () => Snap(x);`), and a discard (`_ = Snap(x);`). Not reported when the result is stored and then never used (`Task t = Snap(x);` without `await`), which would need flow analysis |
 | SNAP010 | Warning | A synchronous `Snap` gets a string collection whose static type is not exactly `IEnumerable<string>` (`string[]`, `List<string>`, `IReadOnlyList<string>`, ...). Its elements are joined without separators, which is rarely what `Snap(File.ReadAllLines(path))` means. The message suggests `SnapLines(...)`. To join on purpose, cast to `IEnumerable<string>` (`Snap((IEnumerable<string>)lines)`) or use `string.Concat`. Not reported when the static type is `IEnumerable<string>`, as for iterators and LINQ that stream tokens, nor for `ReadOnlyMemory` fragments |
 | SNAP011 | Warning | A parameterized test (parameters other than `CancellationToken`) gives `WithCaseName` a compile-time constant, so every case gets the same file name. The message suggests building the name from the parameters, for example `WithCaseName($"after_{id}")`. Only checks whether the argument is constant; no flow analysis. The run-time registry (§8) also catches non-constant names that turn out equal |
+| SNAP012 | Error | An `async` lambda is the writer of the synchronous `Snap(value, writer)` or `SnapBinary(value, writer)`. It becomes an `async void` lambda: the snapshot compares what was written before the first `await` that does not complete at once, and the test can pass on incomplete content. The message suggests the asynchronous writer, which has a `CancellationToken` parameter (§5.4). Only checks the `async` modifier of a lambda, not an `async void` method that is passed by name |
 
 - Every rule that names `Snap` also covers `SnapLines`, `SnapJson` and `SnapBinary`. The messages of SNAP001, SNAP003, SNAP006, SNAP007 and SNAP009 name the method that was called.
 - SNAP002 and SNAP010 only check the one-argument `Snap(object?)` and `Snap(IEnumerable<string>)` overloads, so they never fire for a writer overload (§5.4, §6.4).
@@ -137,6 +138,7 @@ Generated code is in the user's assembly, so the APIs it calls must be public. A
 | Interpolated string: `Snap($"...")` | Whole | Formatted with `InvariantCulture` through `InvariantInterpolatedStringHandler` (§5.3) |
 | class / struct / record: `Snap(object? value)` | Whole | Uses `ToString()` with `CultureInfo.CurrentCulture` set to `InvariantCulture` during the call (§5.3). `null` becomes the text `null`. SNAP002 warns when the type does not override `ToString()` |
 | `Snap<T>(T value, SnapWriter<T> writer)` | Whole | The writer turns the value into text (§5.4) |
+| `Snap<T>(T value, AsyncSnapWriter<T> writer)` | Whole | The same with an asynchronous writer, which runs when the snapshot runs (§5.4) |
 | Any byte input with an `Encoding`: `Snap(bytes, encoding)` | Whole | Decoded with that encoding instead of UTF-8 (§5.5) |
 
 JSON inputs use `SnapJson` and are listed in §5.1. Binary inputs use `SnapBinary` and are listed in §6.4.
@@ -163,7 +165,10 @@ JSON inputs use `SnapJson` and are listed in §5.1. Binary inputs use `SnapBinar
 - SnapIt reads a `Stream` as UTF-8 unless it starts with a byte order mark of another encoding.
 - Generators do not see each other's output. `MyContext.Default.Type` comes from the System.Text.Json source generator. It does not exist while SnapIt's generator runs, so `SnapJson(value, MyContext.Default.Type)` does not bind yet. The same happens to a writer lambda whose body calls code that another generator adds.
   - SnapIt's generator then resolves the generic call itself and takes `T` from the first argument. In the final compilation the call binds to the same method.
-  - Each entry point has only one generic overload: `SnapJson<T>(T, JsonTypeInfo<T>, SnapJsonOptions)`, `Snap<T>(T, SnapWriter<T>)` and `SnapBinary<T>(T, SnapBinaryWriter<T>)`. So the generator finds the overload from the method name and the number of arguments (two, or three with the options of `SnapJson`). It does not need the type of the second argument, which can be unknown. This is one reason why JSON has its own method name (§5.1).
+  - The generator finds the overload from the method name and the number of arguments (two, or three with the options of `SnapJson`). It does not need the type of the second argument, which can be unknown. This is one reason why JSON has its own method name (§5.1).
+    - `SnapJson` has one generic overload: `SnapJson<T>(T, JsonTypeInfo<T>, SnapJsonOptions)`.
+    - `Snap` and `SnapBinary` each have two, the synchronous and the asynchronous writer (§5.4, §6.4). Their delegates have 2 and 3 parameters, so the generator counts the parameters of the lambda. It only reads the syntax for that.
+    - A writer that is not a lambda and whose type the generator cannot see (for example a static field that another generator adds) cannot be told apart. The call then reports SNAP006. The fix is to pass a lambda.
 - `ReadOnlyMemory<byte>`, `ReadOnlySequence<byte>` and `PipeReader` have their own overloads. Without them they would bind to `Snap(object?)`, which prints the type name. `System.IO.Pipelines` is part of the shared framework on `net10.0` and later, so SnapIt needs no extra package.
   - A `Memory<byte>` or `ReadOnlyMemory<byte>` is the whole content, like a span, and not one fragment of a collection.
   - `SnapJson` and `SnapBinary` have the same overload, so the byte inputs of the entry points match. They have no `object` overload, so the call would be a compile error without it, not a wrong snapshot. Their span overloads have `[OverloadResolutionPriority(1)]`, so an `ArraySegment<byte>` binds to the span there and is not ambiguous.
@@ -190,7 +195,7 @@ JSON inputs use `SnapJson` and are listed in §5.1. Binary inputs use `SnapBinar
   - `Snap(string)` and `Snap(Stream)` already mean "this text as it is", so "format this JSON text" cannot be an overload of `Snap`.
   - A JSON overload on `Snap` would be hard to find, and the caller would have to wrap JSON text in a `Utf8JsonReader`.
   - All JSON snapshots have one name, so the options and the file extension (§7.1) follow one rule.
-  - `Snap<T>(T, X)` has only one generic overload, the writer. So the generator does not have to tell `JsonTypeInfo<T>` from `SnapWriter<T>` (§5).
+  - The generic overloads of `Snap<T>(T, X)` are only the writers. So the generator does not have to tell a `JsonTypeInfo<T>` from a writer (§5).
   - `Snap` has no alias for the value and reader overloads, so each task has only one way to write it.
 - There is no `SnapJson(object)`. It would need reflection-based serialization, which is not NativeAOT-safe. `SnapJson(order)` is a compile error, and the fix is to add the `JsonTypeInfo`.
 - The output format is the same for every input: indented with 2 spaces, with `\n` line endings on every OS, and escaped with `UnsafeRelaxedJsonEscaping`. The line ending is fixed because markers and index callbacks see the content before normalization (§6.1).
@@ -252,8 +257,25 @@ Snap(order, Writers.Order);   // a static field or method, to share one writer
 - The writer runs when `Snap()` is called, like every synchronous source (§5). The result is a `WholeSnap`, so every whole-mode and line-mode operation is available. The `Snap()` call throws an exception from the writer as it is, without wrapping.
 - Culture (§5.3): the `TextWriter` has `InvariantCulture` as its `FormatProvider`, and `CultureInfo.CurrentCulture` is `InvariantCulture` while the writer runs.
 - Arguments: a `null` writer throws `ArgumentNullException` at once. A `null` value is passed to the writer as is. A writer that writes nothing gives an empty snapshot, which is valid.
+- An asynchronous writer is for a serializer that only has an asynchronous API, or for a value that is produced asynchronously:
+
+  ```csharp
+  public delegate Task AsyncSnapWriter<in T>(TextWriter writer, T value, CancellationToken cancellationToken);
+
+  Snap(report, (w, v, ct) => v.WriteToAsync(w, ct));
+  ```
+
+  - It is an overload of `Snap` and not a new method name. The name says what kind of snapshot it is, and the arguments say if it is synchronous or not, as for every other input. The two delegates differ in the number of parameters (2 and 3), so a lambda or a method group fits only one of them. That is why the `CancellationToken` parameter is required.
+  - The result is an `AsyncWholeSnap`. The writer runs when the snapshot runs, not when `Snap()` is called, like every asynchronous source (§5). The token is the one from `WithCancellation`.
+  - SnapIt connects the writer to the comparison with a `Pipe`, and both run at the same time. The writer waits when the comparison is behind, so memory stays bounded as for a `Stream` (§6.1). A test could build this itself, but few do. The usual way, a `MemoryStream` and `Position = 0`, holds the whole content.
+    - The text goes through the pipe as UTF-8, so it uses the whole `Stream` path. A lone surrogate does not survive that.
+    - The writer runs on a thread pool thread. A writer that only writes synchronously would otherwise block the thread that has to read.
+  - It returns `Task`, not `ValueTask`. Most asynchronous serializer methods return `Task`, so `(w, v, ct) => v.WriteToAsync(w, ct)` needs no `async`.
+  - Culture is the same as for the synchronous writer: the `TextWriter` formats with `InvariantCulture`, and `CurrentCulture` is `InvariantCulture` while the writer runs, also after an `await`.
+  - An exception from the writer fails the snapshot as it is, without wrapping, as a faulted `Task`. A `null` writer throws `ArgumentNullException` from the call.
+  - When a `To` marker stops reading early, the writer still runs to its end, and what it writes after that is dropped. SnapIt does not cancel it, because a cancelled writer would turn a passing snapshot into an `OperationCanceledException`.
+  - SNAP012 (§4) reports an `async` lambda that is given to the synchronous writer. It has two parameters, so it binds to `SnapWriter<T>` as an `async void` lambda, and the snapshot would compare before the lambda has finished.
 - Not provided:
-  - An asynchronous writer. Serialize to a `Stream` or `PipeReader` and snapshot that. SnapIt streams it with bounded memory. An asynchronous writer can be added without a breaking change.
   - `Func<T, string>`: it would be the same as `Snap(Convert(value))`.
   - A package for a serializer such as MessagePack or Protobuf. SnapIt stays one package without third-party dependencies (§2). Only the integration tests and the AOT smoke test use these two, as examples of binary snapshots (§6.4).
 
@@ -384,6 +406,7 @@ All operations form a pipeline in call order. `From`/`To` always keep their mark
 | `SnapBinary(ReadOnlySequence<byte>)` | `BinarySnap` | |
 | `SnapBinary(IEnumerable<ReadOnlyMemory<byte>>)` | `BinarySnap` | The fragments are concatenated. Enumerated when `SnapBinary()` is called |
 | `SnapBinary<T>(T value, SnapBinaryWriter<T> writer)` | `BinarySnap` | The writer runs when `SnapBinary()` is called |
+| `SnapBinary<T>(T value, AsyncSnapBinaryWriter<T> writer)` | `AsyncBinarySnap` | The writer runs when the snapshot runs (below) |
 | `SnapBinary(Stream)` | `AsyncBinarySnap` | Read asynchronously when the snapshot runs, then disposed |
 | `SnapBinary(PipeReader)` | `AsyncBinarySnap` | Read through `PipeReader.AsStream()`, the same way as a `Stream` (§5.2), then completed |
 | `SnapBinary(IAsyncEnumerable<ReadOnlyMemory<byte>>)` | `AsyncBinarySnap` | The fragments are concatenated. Read when the snapshot runs, fragment by fragment, so memory stays bounded |
@@ -403,7 +426,15 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
 - Git: a repository that normalizes line endings (`* text=auto`) can change the `\r\n` bytes of a `.bin` file that has no NUL bytes. So users must mark the files as binary in `.gitattributes`: `*.expected.bin binary`. A binary snapshot with its own extension needs its own line, for example `*.expected.msgpack binary`.
 - The byte inputs are the same as those of `Snap` (§5), so a test that has bytes in any of these forms can pass them as they are. The span overload has `[OverloadResolutionPriority(1)]`, as on `SnapJson`, so an `ArraySegment<byte>` binds to it.
 - `WithExtension("msgpack")` gives the files the extension of the format, so a tool that opens the file knows it (§7.1).
-- Not provided: an asynchronous writer. It can be added without a breaking change.
+- `SnapBinary<T>(T value, AsyncSnapBinaryWriter<T> writer)` is the asynchronous writer. It returns an `AsyncBinarySnap` and follows the rules of the asynchronous text writer (§5.4), except that culture is not changed.
+
+  ```csharp
+  public delegate Task AsyncSnapBinaryWriter<in T>(Stream stream, T value, CancellationToken cancellationToken);
+
+  SnapBinary(order, (s, v, ct) => JsonSerializer.SerializeAsync(s, v, OrderContext.Default.Order, ct));
+  ```
+
+  - It writes to a `Stream`, not to a `PipeWriter`. Every asynchronous serializer takes a `Stream`. Each write to this stream also flushes, which is what makes the writer wait for the comparison. A writer that got the `PipeWriter` and did not call `FlushAsync` would hold the whole content in memory.
 
 ## 7. Snapshot files
 

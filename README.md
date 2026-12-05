@@ -197,6 +197,7 @@ The tests need their source directory at run time. If you copy only the build ou
 | Any object: `Snap(value)` | `value.ToString()`, with the invariant culture. Records work well. SNAP002 warns when the type does not override `ToString()` |
 | `SnapJson(...)` | Indented JSON, from a value or from JSON that you already have, see [JSON](#json) |
 | `Snap(value, (writer, v) => ...)` | The text that your code writes to a `TextWriter` |
+| `Snap(value, async (writer, v, cancellationToken) => ...)` | The same with an asynchronous writer. It runs when the snapshot runs, and SnapIt compares the text while your code writes it |
 | `ReadOnlySpan<byte>`, `byte[]`, `ReadOnlyMemory<byte>`, `Memory<byte>`, `ReadOnlySequence<byte>` | The bytes decoded as UTF-8 |
 | `Stream`, `TextReader`, `PipeReader` | Read asynchronously, in chunks, and disposed afterwards. A `Stream` is read from its current position |
 | `IEnumerable<string>`, `IAsyncEnumerable<string>` | The elements joined **without** separators, for sources that produce text piece by piece |
@@ -380,7 +381,15 @@ public Task JsonWithoutDate() => SnapJson(order, (JsonTypeInfo<Order>)Options.Ge
 public Task Wire() => SnapBinary(order, (writer, v) => MessagePackSerializer.Serialize(writer, v));
 ```
 
-It takes the same byte inputs as `Snap`: `ReadOnlySpan<byte>`, `byte[]`, `ReadOnlyMemory<byte>`, `ReadOnlySequence<byte>`, a `Stream`, a `PipeReader`, and an `IEnumerable` or `IAsyncEnumerable` of `ReadOnlyMemory<byte>` fragments. It also takes a value with a writer on `IBufferWriter<byte>`. There is no `From`, `To`, `Split` or `Replace`: they work on text.
+It takes the same byte inputs as `Snap`: `ReadOnlySpan<byte>`, `byte[]`, `ReadOnlyMemory<byte>`, `ReadOnlySequence<byte>`, a `Stream`, a `PipeReader`, and an `IEnumerable` or `IAsyncEnumerable` of `ReadOnlyMemory<byte>` fragments. It also takes a value with a writer on `IBufferWriter<byte>`, or with an asynchronous writer on a `Stream`:
+
+```csharp
+[Test]
+public Task WireAsync() =>
+    SnapBinary(order, (stream, v, cancellationToken) => MessagePackSerializer.SerializeAsync(stream, v, cancellationToken: cancellationToken));
+```
+
+An asynchronous writer has a `CancellationToken` parameter. An `async` lambda without it would be the synchronous writer, and SNAP012 reports that. There is no `From`, `To`, `Split` or `Replace`: they work on text.
 
 ## Exceptions
 
@@ -420,6 +429,7 @@ The generator reports mistakes at compile time:
 | SNAP009 | Error | The result of `Snap` is thrown away, so nothing is compared |
 | SNAP010 | Warning | `Snap` gets a string collection such as `string[]`. You probably want `SnapLines` |
 | SNAP011 | Warning | A parameterized test gives `WithCaseName` a constant |
+| SNAP012 | Error | An `async` lambda is the writer of the synchronous `Snap(value, writer)` or `SnapBinary(value, writer)`. Add a `CancellationToken` parameter to use the asynchronous writer |
 
 ## License
 

@@ -33,6 +33,7 @@ namespace SnapIt.Generator;
 /// the requirement text for SNAP004. Empty otherwise.
 /// </param>
 /// <param name="IsDiscarded">Whether the chain's result is thrown away, so it never compares (SNAP009).</param>
+/// <param name="HasAsyncLambdaForSyncWriter">Whether an <c>async</c> lambda is the writer of a synchronous writer overload (SNAP012).</param>
 internal sealed record SnapCall(
     int LocationVersion,
     string LocationData,
@@ -61,6 +62,7 @@ internal sealed record SnapCall(
     string UnsupportedFramework,
     string UnsupportedRequirement,
     bool IsDiscarded,
+    bool HasAsyncLambdaForSyncWriter,
     string FilePath,
     TextSpan Span,
     LinePositionSpan LineSpan)

@@ -157,6 +157,22 @@ public class InputTypesTests
     [Test]
     public Task BinaryExtension() => SnapBinary(new byte[] { 0x93, 1, 0xA3, 0x41, 0x6E, 0x6E, 0 }).WithExtension(".msgpack");
 
+    // Asynchronous writers (design.md §5.4, §6.4): the lambda has a CancellationToken parameter
+
+    [Test]
+    public Task AsyncWriter() => Snap(Sample, async (w, v, ct) =>
+    {
+        await w.WriteLineAsync($"order {v.Id} for {v.Customer}".AsMemory(), ct);
+        await Task.Yield();
+        await w.WriteAsync($"total {v.Total}");   // Invariant culture, also after an await
+    });
+
+    [Test]
+    // OrderContext comes from another source generator, so SnapIt's generator picks the overload
+    // from the three parameters of the lambda
+    public Task AsyncBinaryWriter() =>
+        SnapBinary(Sample, (s, v, ct) => JsonSerializer.SerializeAsync(s, v, OrderContext.Default.Order, ct)).WithExtension("json");
+
     [Test]
     public Task PipeReaderLines() =>
         Snap(PipeReader.Create(new ReadOnlySequence<byte>("first\r\nnoise\r\nlast"u8.ToArray())))

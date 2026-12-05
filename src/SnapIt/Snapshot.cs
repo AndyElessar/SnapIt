@@ -63,6 +63,13 @@ public static class Snapshot
     /// </summary>
     public static WholeSnap Snap<T>(T value, SnapWriter<T> writer) => throw NotIntercepted();
 
+    /// <summary>
+    /// Creates a snapshot of the text that an asynchronous <paramref name="writer"/> writes for the
+    /// value. The writer runs when the snapshot runs, with the invariant culture, and the text is
+    /// compared while it is written.
+    /// </summary>
+    public static AsyncWholeSnap Snap<T>(T value, AsyncSnapWriter<T> writer) => throw NotIntercepted();
+
     /// <summary>Creates a snapshot of asynchronously produced text fragments, which are concatenated.</summary>
     public static AsyncWholeSnap Snap(IAsyncEnumerable<string> fragments) => throw NotIntercepted();
 
@@ -205,6 +212,13 @@ public static class Snapshot
     /// example with a binary serializer. The writer runs at once.
     /// </summary>
     public static BinarySnap SnapBinary<T>(T value, SnapBinaryWriter<T> writer) => throw NotIntercepted();
+
+    /// <summary>
+    /// Creates a binary snapshot of the bytes that an asynchronous <paramref name="writer"/> writes
+    /// for the value. The writer runs when the snapshot runs, and the bytes are compared while they
+    /// are written.
+    /// </summary>
+    public static AsyncBinarySnap SnapBinary<T>(T value, AsyncSnapBinaryWriter<T> writer) => throw NotIntercepted();
 
     /// <summary>
     /// Creates a binary snapshot of a stream and disposes the stream. The stream is read asynchronously

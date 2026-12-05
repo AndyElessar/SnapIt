@@ -277,6 +277,51 @@ public static class SnapFactory
         return new(text.ToString(), target);
     }
 
+    /// <summary>
+    /// Runs the writer when the snapshot runs, with the invariant culture, and reads its text while
+    /// it writes (design.md §5.4). The text goes through a pipe as UTF-8, so it uses the stream path.
+    /// </summary>
+    public static AsyncWholeSnap Create<T>(T value, AsyncSnapWriter<T> writer, SnapshotTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        return Async((size, ct) => ReadWritten(new WriterStream((stream, token) => WriteTextAsync(stream, value, writer, token)), size, ct), target);
+    }
+
+    private static async Task WriteTextAsync<T>(Stream stream, T value, AsyncSnapWriter<T> writer, CancellationToken ct)
+    {
+        // Flows to the continuations of the writer, and not back to the caller
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+
+        InvariantStreamWriter text = new(stream);
+        await using (text.ConfigureAwait(false))
+        {
+            await writer(text, value, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>UTF-8 without a byte order mark, with the invariant culture as its format provider.</summary>
+    private sealed class InvariantStreamWriter(Stream stream) : StreamWriter(stream, Utf8NoBom)
+    {
+        public override IFormatProvider FormatProvider => CultureInfo.InvariantCulture;
+    }
+
+    /// <summary>Without a preamble, so the reader keeps a U+FEFF that the writer wrote, as the synchronous writer does.</summary>
+    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
+    /// <summary>Reads the text of a writer, then waits for the writer to end.</summary>
+    private static async IAsyncEnumerable<ReadOnlyMemory<char>> ReadWritten(
+        WriterStream stream, int bufferSize, [EnumeratorCancellation] CancellationToken ct)
+    {
+        await using (stream.ConfigureAwait(false))
+        {
+            StreamReader reader = new(stream, Utf8NoBom, detectEncodingFromByteOrderMarks: false, bufferSize: -1, leaveOpen: true);
+            await foreach (ReadOnlyMemory<char> chunk in ReadText(reader, bufferSize, ct).ConfigureAwait(false))
+            {
+                yield return chunk;
+            }
+        }
+    }
+
     private static string WriteIndented(JavaScriptEncoder encoder, Action<Utf8JsonWriter> write)
     {
         using PooledBufferWriter buffer = new();
@@ -347,6 +392,13 @@ public static class SnapFactory
     {
         ArgumentNullException.ThrowIfNull(reader);
         return CreateBinary(reader.AsStream(), target);
+    }
+
+    /// <summary>Runs the writer when the snapshot runs and reads its bytes while it writes (design.md §6.4).</summary>
+    public static AsyncBinarySnap CreateBinary<T>(T value, AsyncSnapBinaryWriter<T> writer, SnapshotTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        return CreateBinary(new WriterStream((stream, ct) => writer(stream, value, ct)), target);
     }
 
     /// <summary>Reads the fragments when the snapshot runs, one at a time, and concatenates them.</summary>

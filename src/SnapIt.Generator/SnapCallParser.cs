@@ -148,6 +148,7 @@ internal static class SnapCallParser
             unsupported ? framework!.DisplayPath : "",
             unsupported ? framework!.Requirement : "",
             IsDiscarded(chain.Outermost, model, ct),
+            IsAsyncLambdaForSyncWriter(invocation, target),
             invocation.SyntaxTree.FilePath,
             nameSyntax.Span,
             lineSpan.Span);
@@ -191,13 +192,45 @@ internal static class SnapCallParser
             return null;
         }
 
-        return methods
+        IMethodSymbol[] generic = [.. methods
             .Where(m => m.ContainingType?.ToDisplayString() == SnapshotType
                 && m.TypeParameters.Length == 1
-                && m.Parameters.Length >= count)
-            .Select(m => m.OriginalDefinition.Construct(valueType))
-            .FirstOrDefault();
+                && m.Parameters.Length >= count)];
+
+        // Snap and SnapBinary have a synchronous and an asynchronous writer overload. Their delegates
+        // have 2 and 3 parameters, so the parameters of the lambda say which one is meant. Any other
+        // writer expression cannot be told apart here and becomes SNAP006.
+        if (generic.Length > 1)
+        {
+            int? lambdaParameters = LambdaParameterCount(invocation.ArgumentList.Arguments[1].Expression);
+            generic = [.. generic.Where(m =>
+                m.Parameters[1].Type is INamedTypeSymbol { DelegateInvokeMethod: { } invoke }
+                && invoke.Parameters.Length == lambdaParameters)];
+        }
+
+        return generic.Length == 1 ? generic[0].OriginalDefinition.Construct(valueType) : null;
     }
+
+    /// <summary>The number of parameters of a lambda or anonymous method; null for any other expression.</summary>
+    private static int? LambdaParameterCount(ExpressionSyntax expression) => expression switch
+    {
+        ParenthesizedLambdaExpressionSyntax lambda => lambda.ParameterList.Parameters.Count,
+        SimpleLambdaExpressionSyntax => 1,
+        AnonymousMethodExpressionSyntax { ParameterList: { } parameters } => parameters.Parameters.Count,
+        _ => null,
+    };
+
+    /// <summary>
+    /// SNAP012: an <c>async</c> lambda as the writer of the synchronous <c>Snap(value, writer)</c> or
+    /// <c>SnapBinary(value, writer)</c>. It is an <c>async void</c> lambda there, so the snapshot
+    /// would compare before it has finished writing.
+    /// </summary>
+    private static bool IsAsyncLambdaForSyncWriter(InvocationExpressionSyntax invocation, IMethodSymbol target) =>
+        target.Parameters.Length == 2
+        && target.Parameters[1].Type.Name is "SnapWriter" or "SnapBinaryWriter"
+        && invocation.ArgumentList.Arguments.Count == 2
+        && invocation.ArgumentList.Arguments[1].Expression is AnonymousFunctionExpressionSyntax function
+        && function.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword);
 
     /// <summary>
     /// For <c>Snap(object)</c>: the display name of the argument's type when it does not override

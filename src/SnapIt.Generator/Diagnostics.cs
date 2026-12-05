@@ -45,6 +45,11 @@ internal static class Diagnostics
         {
             yield return new DiagnosticInfo(DiscardedResult, call.Source, call.EntryName);
         }
+
+        if (call.HasAsyncLambdaForSyncWriter)
+        {
+            yield return new DiagnosticInfo(AsyncLambdaForSyncWriter, call.Source, call.EntryName);
+        }
     }
 
     /// <summary>{0}: Snap, SnapLines, SnapJson or SnapBinary.</summary>
@@ -96,7 +101,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor UnresolvedSnap = new(
         id: "SNAP006",
         title: "Snap call cannot be intercepted",
-        messageFormat: "SnapIt cannot tell which {0} overload this call uses, so it cannot intercept the call. If the call has another compile error, fix that first. If an argument's type comes from another source generator, SnapIt cannot see that type: cast the argument, for example {0}((object)value).",
+        messageFormat: "SnapIt cannot tell which {0} overload this call uses, so it cannot intercept the call. If the call has another compile error, fix that first. If an argument's type comes from another source generator, SnapIt cannot see that type: cast the argument, for example {0}((object)value), or pass a writer as a lambda.",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -144,5 +149,14 @@ internal static class Diagnostics
         messageFormat: "'{0}' is a parameterized test, but WithCaseName gets a constant, so every case would use the same snapshot file. Build the name from the parameters, for example WithCaseName($\"after_{{id}}\").",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    /// <summary>{0}: Snap or SnapBinary.</summary>
+    public static readonly DiagnosticDescriptor AsyncLambdaForSyncWriter = new(
+        id: "SNAP012",
+        title: "Async lambda is used as a synchronous writer",
+        messageFormat: "This async lambda is the synchronous writer of {0}, so the snapshot is compared before the lambda has finished writing. Add a CancellationToken parameter to use the asynchronous writer: {0}(value, async (writer, v, cancellationToken) => ...).",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 }
