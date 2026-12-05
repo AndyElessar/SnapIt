@@ -66,20 +66,21 @@ public static class Snapshot
     public static AsyncWholeSnap Snap(IAsyncEnumerable<ReadOnlyMemory<byte>> utf8Fragments) => throw NotIntercepted();
 
     /// <summary>
-    /// Creates a snapshot of a UTF-8 stream, read asynchronously when the snapshot runs. The stream is
-    /// disposed after reading.
+    /// Creates a snapshot of a UTF-8 stream and disposes the stream. The stream is read asynchronously
+    /// when the snapshot runs, from its current position. A seekable stream that is already at its end
+    /// throws <see cref="ArgumentException"/>: set <c>Position = 0</c> after writing to it.
     /// </summary>
     public static AsyncWholeSnap Snap(Stream utf8) => throw NotIntercepted();
 
     /// <summary>
-    /// Creates a snapshot of a UTF-8 pipe, read asynchronously when the snapshot runs, the same way as a
-    /// <see cref="Stream"/>. The reader is completed after reading.
+    /// Creates a snapshot of a UTF-8 pipe and completes the reader. The pipe is read asynchronously
+    /// when the snapshot runs, the same way as a <see cref="Stream"/>.
     /// </summary>
     public static AsyncWholeSnap Snap(PipeReader utf8) => throw NotIntercepted();
 
     /// <summary>
-    /// Creates a snapshot of a text reader, read asynchronously when the snapshot runs. The reader is
-    /// disposed after reading.
+    /// Creates a snapshot of a text reader and disposes the reader. The reader is read asynchronously
+    /// when the snapshot runs.
     /// </summary>
     public static AsyncWholeSnap Snap(TextReader reader) => throw NotIntercepted();
 
@@ -99,14 +100,15 @@ public static class Snapshot
     public static AsyncWholeSnap Snap(IAsyncEnumerable<ReadOnlyMemory<byte>> fragments, Encoding encoding) => throw NotIntercepted();
 
     /// <summary>
-    /// Creates a snapshot of a stream in the given encoding, read asynchronously when the snapshot
-    /// runs. The stream is disposed after reading.
+    /// Creates a snapshot of a stream in the given encoding and disposes the stream. The stream is read
+    /// asynchronously when the snapshot runs, from its current position. A seekable stream that is
+    /// already at its end throws <see cref="ArgumentException"/>.
     /// </summary>
     public static AsyncWholeSnap Snap(Stream stream, Encoding encoding) => throw NotIntercepted();
 
     /// <summary>
-    /// Creates a snapshot of a pipe in the given encoding, read asynchronously when the snapshot runs.
-    /// The reader is completed after reading.
+    /// Creates a snapshot of a pipe in the given encoding and completes the reader. The pipe is read
+    /// asynchronously when the snapshot runs.
     /// </summary>
     public static AsyncWholeSnap Snap(PipeReader reader, Encoding encoding) => throw NotIntercepted();
 
@@ -139,9 +141,10 @@ public static class Snapshot
     public static WholeSnap SnapJson<T>(T value, JsonTypeInfo<T> typeInfo, SnapJsonOptions options = SnapJsonOptions.None) => throw NotIntercepted();
 
     /// <summary>
-    /// Creates a snapshot of a UTF-8 JSON stream, rewritten as indented JSON. The stream is read
-    /// asynchronously when the snapshot runs, so invalid JSON throws <see cref="JsonException"/> there.
-    /// The stream is disposed after reading. A leading byte order mark is ignored.
+    /// Creates a snapshot of a UTF-8 JSON stream, rewritten as indented JSON, and disposes the stream.
+    /// The stream is read asynchronously when the snapshot runs, from its current position, so invalid
+    /// JSON throws <see cref="JsonException"/> there. A leading byte order mark is ignored. A seekable
+    /// stream that is already at its end throws <see cref="ArgumentException"/>.
     /// </summary>
     public static AsyncWholeSnap SnapJson(Stream utf8Json, SnapJsonOptions options = SnapJsonOptions.None) => throw NotIntercepted();
 
@@ -170,8 +173,9 @@ public static class Snapshot
     public static BinarySnap SnapBinary<T>(T value, SnapBinaryWriter<T> writer) => throw NotIntercepted();
 
     /// <summary>
-    /// Creates a binary snapshot of a stream, read asynchronously when the snapshot runs. The stream is
-    /// disposed after reading.
+    /// Creates a binary snapshot of a stream and disposes the stream. The stream is read asynchronously
+    /// when the snapshot runs, from its current position. A seekable stream that is already at its end
+    /// throws <see cref="ArgumentException"/>.
     /// </summary>
     public static AsyncBinarySnap SnapBinary(Stream stream) => throw NotIntercepted();
 

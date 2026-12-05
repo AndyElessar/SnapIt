@@ -182,13 +182,17 @@ The tests need their source directory at run time. If you copy only the build ou
 | `SnapJson(...)` | Indented JSON, from a value or from JSON that you already have, see [JSON](#json) |
 | `Snap(value, (writer, v) => ...)` | The text that your code writes to a `TextWriter` |
 | `ReadOnlySpan<byte>`, `ReadOnlySequence<byte>` | The bytes decoded as UTF-8 |
-| `Stream`, `TextReader`, `PipeReader` | Read asynchronously, in chunks, and disposed afterwards |
+| `Stream`, `TextReader`, `PipeReader` | Read asynchronously, in chunks, and disposed afterwards. A `Stream` is read from its current position |
 | `IEnumerable<string>`, `IAsyncEnumerable<string>` | The elements joined **without** separators, for sources that produce text piece by piece |
 | `SnapLines(lines)` | Each element is one line |
 
 Every byte input also takes an `Encoding`: `Snap(File.OpenRead("legacy.txt"), Encoding.Latin1)`. The snapshot file itself is always UTF-8.
 
 Asynchronous sources take a cancellation token: `await Snap(stream).WithCancellation(token);`.
+
+SnapIt disposes a `Stream`, `TextReader` or `PipeReader` after it reads it, so `return Snap(File.OpenRead(path));` needs no `using`. Do not add one: SnapIt reads the source after the test method returns, and a `using` would close it too early.
+
+After you write to a `MemoryStream`, set `Position = 0` before you pass it. A stream that is already at its end throws `ArgumentException`, because the snapshot would be empty.
 
 ### Lines
 
@@ -369,7 +373,7 @@ Errors in the input or in the arguments are **not** `SnapItException`, so `catch
 | Exception | When |
 | --- | --- |
 | `JsonException` | Invalid JSON given to `SnapJson`, or a failure in the serializer |
-| `ArgumentException`, `ArgumentNullException` | A `null` or empty argument, such as an empty marker |
+| `ArgumentException`, `ArgumentNullException` | A `null` or empty argument, such as an empty marker, or a stream that is already at its end |
 | `InvalidOperationException` | A `Snap` call that the generator did not intercept, or a `default` builder |
 | `RegexMatchTimeoutException` | A regex in `Replace` or `Line.Matches` that takes too long |
 

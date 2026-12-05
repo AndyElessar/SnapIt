@@ -148,7 +148,18 @@ JSON inputs use `SnapJson` and are listed in §5.1. Binary inputs use `SnapBinar
   - So the `Snap()` call itself throws an exception that happens while reading, such as an iterator that throws or invalid JSON. Asynchronous sources return it as a faulted `Task`.
   - A test fails in both cases. `Assert.ThrowsAsync(() => Snap(...))` catches both, because it runs the call inside the lambda.
   - `WholeSnap` is not lazy. It must stay a ref struct to hold span sources, and a lambda cannot capture a ref struct. The only gain of a lazy version would be the same exception timing as asynchronous sources. Speed and memory would stay the same.
-- The snapshot owns `Stream` and `TextReader` sources and disposes them after reading, so `Snap(File.OpenRead(path))` needs no `using`. SnapIt reads a `Stream` as UTF-8 unless it starts with a byte order mark of another encoding.
+- The snapshot owns `Stream`, `TextReader` and `PipeReader` sources. SnapIt disposes them after reading, and it completes a `PipeReader`.
+  - The reason is the lazy builder. SnapIt reads an asynchronous source when the snapshot runs. A test method with `return Snap(stream);` returns before that. So a `using` in that method would close the source before SnapIt reads it. Without a `using` and without this rule, a file handle would stay open until the garbage collector frees it.
+  - So `return Snap(File.OpenRead(path));` is correct as it is. A test that needs the content again reads it into memory first and passes the bytes.
+  - There is no option to leave the source open. Such an option can be added without a breaking change.
+  - A builder that never runs (SNAP009, §4) does not dispose its source. A builder that runs twice reads a closed source the second time.
+- SnapIt reads a `Stream` from its current position, as `StreamReader`, `Stream.CopyTo` and `JsonDocument.ParseAsync` do.
+  - A seekable stream that has content and is at its end throws `ArgumentException` from the call. The usual cause is a test that writes content to a `MemoryStream` and does not set `Position = 0`. Without the check, the snapshot would be empty, and an accepted empty snapshot passes from then on.
+  - The check is `CanSeek`, `Length > 0` and `Position >= Length`. SnapIt does not check a stream that cannot seek. A stream of length 0 is a valid empty snapshot.
+  - SnapIt does not dispose a stream that it rejects, as with a `null` argument. The caller can set the position and pass the stream again.
+  - SnapIt does not move the stream back to the start automatically. That would also change a position that the caller set on purpose, and nothing would show the change. `TextReader` and `PipeReader` sources cannot move back, so the sources would not behave the same.
+  - The rule covers every `Stream` input: `Snap(Stream)`, `Snap(Stream, Encoding)`, `SnapJson(Stream)` and `SnapBinary(Stream)`.
+- SnapIt reads a `Stream` as UTF-8 unless it starts with a byte order mark of another encoding.
 - Generators do not see each other's output. `MyContext.Default.Type` comes from the System.Text.Json source generator. It does not exist while SnapIt's generator runs, so `SnapJson(value, MyContext.Default.Type)` does not bind yet. The same happens to a writer lambda whose body calls code that another generator adds.
   - SnapIt's generator then resolves the generic call itself and takes `T` from the first argument. In the final compilation the call binds to the same method.
   - Each entry point has only one generic overload: `SnapJson<T>(T, JsonTypeInfo<T>, SnapJsonOptions)`, `Snap<T>(T, SnapWriter<T>)` and `SnapBinary<T>(T, SnapBinaryWriter<T>)`. So the generator finds the overload from the method name and the number of arguments (two, or three with the options of `SnapJson`). It does not need the type of the second argument, which can be unknown. This is one reason why JSON has its own method name (§5.1).
@@ -484,8 +495,8 @@ A test run can accept every snapshot that differs or has no expected file, in on
 - On a CI server SnapIt ignores the switch, and the failure message says so. A run that accepts everything can never fail, which is never wanted there. SnapIt recognizes a CI server by the environment variable `CI` or `TF_BUILD` with the value `1` or `true`.
 - There is no switch on a single call (`.AutoAccept()`), because it is easy to commit by mistake.
 - The option does not make the core depend on Microsoft.Testing.Platform. The generator emits the extension into the test assembly, which references the platform anyway. It reads test arguments from the test framework in the same way (§4).
-  - The extension reads the options that the platform has parsed, so an option in a response file (`MyTests.exe @args.rsp`) works too.
-  - The generator only emits the extension when the compilation references Microsoft.Testing.Platform. Set `SnapItTestingPlatformExtension=false` to turn off its registration, for a project with its own entry point that does not call `SelfRegisteredExtensions`.
+  - The extension reads the parsed options of the platform, so an option in a response file (`MyTests.exe @args.rsp`) works too.
+  - The generator only emits the extension when the compilation references Microsoft.Testing.Platform. Set `SnapItTestingPlatformExtension=false` to disable its registration, for a project with its own entry point that does not call `SelfRegisteredExtensions`.
   - xUnit v3: `dotnet test --snapit-accept` works, because it starts the test application on the platform. Running the test executable directly starts xUnit's own console runner unless the project sets `UseMicrosoftTestingPlatformRunner`. That runner knows no platform options and rejects `--snapit-accept`. `SNAPIT_ACCEPT` works in both cases.
 - The four integration test projects and the NativeAOT smoke test verified the option, given directly and in a response file.
 
@@ -547,7 +558,7 @@ Two snapshots that use the same file overwrite each other. SnapIt finds them as 
 - With `WithCaseName`, the raw name also contains the original parameter part next to the case name: the argument values before cutting and replacing. So two cases with different argument values but the same case name throw, even when the name is not a constant. (SNAP011 only catches constants.)
 - The registry only lives in memory for one run and does not compare with earlier runs. If an argument value changes and the case name stays, that is not an error. SnapIt compares the snapshot with the existing expected file as usual.
 - The check is deterministic: the result is the same if the two tests run at the same time or not.
-- Running the same snapshot again (a TUnit retry or repeat, or two identical argument rows) has the same raw name and is not an error. This is why the registry compares names, not "the current test": TUnit retries reuse the test context.
+- Running the same snapshot again (a TUnit retry or repeat, or two equal argument rows) has the same raw name and is not an error. This is why the registry compares names, not "the current test": TUnit retries reuse the test context.
 - Not found: `Snap` in a loop without names, two non-constant `WithName` values that are equal, and parameter values whose own `ToString()` returns the same text. The last one includes a non-constant `WithCaseName` that gives the same name to cases whose parameter types do not override `ToString()` (SNAP008). Their original parameter parts are all the type name, so the raw names match. These snapshots compare against the same expected file: different content fails as a mismatch, and the same content does no harm.
 
 ## 9. Exception hierarchy

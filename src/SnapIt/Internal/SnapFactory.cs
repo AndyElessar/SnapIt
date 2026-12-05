@@ -76,7 +76,7 @@ public static class SnapFactory
     /// </summary>
     public static AsyncWholeSnap Create(Stream stream, Encoding encoding, SnapshotTarget target)
     {
-        ArgumentNullException.ThrowIfNull(stream);
+        ThrowIfNullOrAtEnd(stream);
         ArgumentNullException.ThrowIfNull(encoding);
         return Async(
             (size, ct) => SkipByteOrderMark(ReadText(new StreamReader(stream, encoding, detectEncodingFromByteOrderMarks: false), size, ct)),
@@ -173,7 +173,7 @@ public static class SnapFactory
     /// </summary>
     public static AsyncWholeSnap CreateJson(Stream utf8Json, SnapJsonOptions options, SnapshotTarget target)
     {
-        ArgumentNullException.ThrowIfNull(utf8Json);
+        ThrowIfNullOrAtEnd(utf8Json);
         return Async((_, ct) => ReadJson(utf8Json, options, ct), Json(target));
     }
 
@@ -290,7 +290,7 @@ public static class SnapFactory
     /// <summary>Reads the stream when the snapshot runs and disposes it.</summary>
     public static AsyncBinarySnap CreateBinary(Stream stream, SnapshotTarget target)
     {
-        ArgumentNullException.ThrowIfNull(stream);
+        ThrowIfNullOrAtEnd(stream);
         return new(new AsyncBinaryState(stream, target with { Format = SnapshotFormat.Binary }, CancellationToken.None));
     }
 
@@ -316,7 +316,7 @@ public static class SnapFactory
     /// <summary>Reads the stream as UTF-8 (a byte order mark selects its encoding) and disposes it.</summary>
     public static AsyncWholeSnap Create(Stream utf8, SnapshotTarget target)
     {
-        ArgumentNullException.ThrowIfNull(utf8);
+        ThrowIfNullOrAtEnd(utf8);
         return Async((size, ct) => ReadText(new StreamReader(utf8, Encoding.UTF8, detectEncodingFromByteOrderMarks: true), size, ct), target);
     }
 
@@ -348,6 +348,25 @@ public static class SnapFactory
     }
 
     private static AsyncWholeSnap Async(ChunkSource source, SnapshotTarget target) => new(new AsyncSnapState(source, target));
+
+    /// <summary>
+    /// Rejects a seekable stream that has content and is already at its end (design.md §5). The
+    /// snapshot would be empty, and the usual cause is content that was just written to the stream
+    /// without <c>Position = 0</c>. The stream is read from its position and never moved back, so a
+    /// position that the caller set on purpose is kept. A rejected stream is not disposed.
+    /// </summary>
+    private static void ThrowIfNullOrAtEnd(Stream stream, [CallerArgumentExpression(nameof(stream))] string? paramName = null)
+    {
+        ArgumentNullException.ThrowIfNull(stream, paramName);
+        if (stream.CanSeek && stream.Length > 0 && stream.Position >= stream.Length)
+        {
+            throw new ArgumentException(
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"The stream is at its end (position {stream.Position} of {stream.Length}), so the snapshot would be empty. If the content was just written to it, set Position = 0 before the call."),
+                paramName);
+        }
+    }
 
     private static async IAsyncEnumerable<ReadOnlyMemory<char>> ReadStrings(
         IAsyncEnumerable<string> fragments, [EnumeratorCancellation] CancellationToken ct)
