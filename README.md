@@ -52,20 +52,31 @@ The package adds `using static SnapIt.Snapshot;` to the project, so `Snap(...)` 
    Snapshot expected file not found: OrderTests.Summary
      expected: C:\src\Shop.Tests\OrderTests.Summary.expected.txt
      received: C:\src\Shop.Tests\OrderTests.Summary.received.txt
-   Run `snapit diff "C:\src\Shop.Tests\OrderTests.Summary.received.txt"` to see the content, and `snapit accept "C:\src\Shop.Tests\OrderTests.Summary.received.txt"` to accept it.
+   @@ -0,0 +1,3 @@
+   +Order 1001
+   +Items: 2
+   +Total: 40.00
+   Run `snapit accept "C:\src\Shop.Tests\OrderTests.Summary.received.txt"` to accept it.
    ```
 
-3. Run the two commands from the message. Read the content with `snapit diff`. When it is right, run `snapit accept`. This renames the received file to `OrderTests.Summary.expected.txt`.
+3. Read the content in the message. When it is right, run the `snapit accept` command from the message. This renames the received file to `OrderTests.Summary.expected.txt`.
 
-4. Commit the expected file. From now on the test passes while the content is the same, and fails with the place of the first difference when it is not:
+4. Commit the expected file. From now on the test passes while the content is the same, and fails with a diff when it is not:
 
    ```text
    Snapshot mismatch: OrderTests.Summary
      expected: C:\src\Shop.Tests\OrderTests.Summary.expected.txt
      received: C:\src\Shop.Tests\OrderTests.Summary.received.txt
      first difference at line 3, column 9
-   Run `snapit diff "C:\src\Shop.Tests\OrderTests.Summary.received.txt"` to see the full diff.
+   @@ -1,3 +1,3 @@
+    Order 1001
+    Items: 2
+   -Total: 40.00
+   +Total: 45.00
+   Run `snapit accept "C:\src\Shop.Tests\OrderTests.Summary.received.txt"` to accept it.
    ```
+
+   The message shows at most 60 lines of the diff, and no diff for a file larger than 1 MB. It then names `snapit diff`, which shows all of it.
 
 `Snap(...)` only compares when the test returns or awaits its result. A call that throws the result away is a compile error (SNAP009).
 

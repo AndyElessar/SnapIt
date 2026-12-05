@@ -307,17 +307,24 @@ internal sealed class SnapshotSession : IDisposable
             sb.AppendLine($"  first difference at line {line}, column {column}");
         }
 
-        sb.Append(NextStep(target, hasExpected));
+        bool hasFullDiff = MismatchDiff.TryAppend(sb, hasExpected ? target.ExpectedPath : null, target.ReceivedPath);
+        sb.Append(WithCiNote(hasFullDiff
+            ? $"Run `snapit accept \"{target.ReceivedPath}\"` to accept it."
+            : $"Run `snapit diff \"{target.ReceivedPath}\"` to see the full diff, and `snapit accept \"{target.ReceivedPath}\"` to accept it."));
         return new SnapshotMismatchException(sb.ToString(), target.ExpectedPath, target.ReceivedPath);
     }
 
-    /// <summary>The last line of a failure message: the commands to run next, for users and AI agents.</summary>
-    public static string NextStep(SnapshotTarget target, bool hasExpected)
-    {
-        string nextStep = hasExpected
+    /// <summary>
+    /// The last line of the failure message of a binary snapshot, which has no diff: the commands
+    /// to run next, for users and AI agents.
+    /// </summary>
+    public static string NextStep(SnapshotTarget target, bool hasExpected) =>
+        WithCiNote(hasExpected
             ? $"Run `snapit diff \"{target.ReceivedPath}\"` to see the full diff."
-            : $"Run `snapit diff \"{target.ReceivedPath}\"` to see the content, and `snapit accept \"{target.ReceivedPath}\"` to accept it.";
+            : $"Run `snapit diff \"{target.ReceivedPath}\"` to see the content, and `snapit accept \"{target.ReceivedPath}\"` to accept it.");
 
+    private static string WithCiNote(string nextStep)
+    {
         return SnapshotAcceptance.IsIgnoredOnCi
             ? nextStep + Environment.NewLine + "--snapit-accept and SNAPIT_ACCEPT are ignored on a CI server (CI or TF_BUILD is set)."
             : nextStep;

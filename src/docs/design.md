@@ -575,11 +575,36 @@ SnapItException                    C# 15 closed class
 The failure message includes:
 
 - The full paths of the received and expected files
-- The first difference: line and column. The message shows only the first one, and `snapit diff` shows the rest (§11)
+- The first difference: line and column
 - Without an expected file, the first line is `Snapshot expected file not found: <name>`, and there is no line for a first difference
+- The diff of a text or JSON snapshot (below)
 - A final hint line, so users and AI agents know the next step:
-  - On a mismatch: ``Run `snapit diff "<received path>"` to see the full diff.``
-  - Without an expected file: ``Run `snapit diff "<received path>"` to see the content, and `snapit accept "<received path>"` to accept it.``
+  - When the message has the complete diff: ``Run `snapit accept "<received path>"` to accept it.``
+  - Otherwise: ``Run `snapit diff "<received path>"` to see the full diff, and `snapit accept "<received path>"` to accept it.``
+
+```text
+Snapshot mismatch: MyTest.Method
+  expected: <path>.expected.txt
+  received: <path>.received.txt
+  first difference at line 2, column 1
+@@ -1,3 +1,3 @@
+ a
+-b
++x
+ c
+Run `snapit accept "<path>.received.txt"` to accept it.
+```
+
+The diff is for a reader who only has the message: someone who reads a CI log, where the received file is on another machine, or an AI agent, which then needs no extra step to see what changed.
+
+- The format is that of `snapit diff` (§11.2) without the file header and without color: unified diff hunks with 3 lines of context.
+- At most 60 lines are shown. The diff is cut there, also inside a hunk, and a line such as `... 240 more lines` follows.
+- A snapshot without an expected file shows its content as added lines, with the same limit. Empty content shows no diff.
+- There is no diff when a file is larger than 1 MB. SnapIt reads both files again from disk to make the diff, and 60 lines are not worth that for a large file. The line and column are still there.
+- There is no diff when the files cannot be read again, for example because another process holds one. The failure is still a `SnapshotMismatchException`, and the message does not mention the diff.
+- The line with the first difference stays next to the diff. It is the only place with a column, and a diff does not show a difference in white space at the end of a line.
+- There is no setting for the diff. A global setting could make parallel tests affect each other (§6.3), and the limit of 60 lines covers the worst case.
+- The text of a message is not a stable interface and can change in any version. Code must not parse it.
 
 A `SnapshotFilterException` has the same shape, with the snapshot name first and the step that failed on the second line:
 
@@ -588,7 +613,7 @@ Snapshot filter failed: MyTest.Method
   From: the marker "x" was not found
 ```
 
-For a binary snapshot (§6.4) the first difference is a byte offset in hexadecimal instead of a line and column. The message also gives the length of both sides:
+For a binary snapshot (§6.4) the first difference is a byte offset in hexadecimal instead of a line and column. The message also gives the length of both sides. It has no diff or hex dump, so the hint always names `snapit diff`:
 
 ```text
 Snapshot mismatch: MyTest.Wire

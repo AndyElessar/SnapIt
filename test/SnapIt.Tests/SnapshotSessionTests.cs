@@ -21,8 +21,7 @@ public class SnapshotSessionTests
 
         await Assert.That(File.ReadAllText(Target.ReceivedPath)).IsEqualTo("hello");
         await Assert.That(ex!.Message).Contains("expected file not found");
-        await Assert.That(ex.Message).EndsWith(
-            $"Run `snapit diff \"{Target.ReceivedPath}\"` to see the content, and `snapit accept \"{Target.ReceivedPath}\"` to accept it.");
+        await Assert.That(ex.Message).EndsWith($"Run `snapit accept \"{Target.ReceivedPath}\"` to accept it.");
     }
 
     [Test]
