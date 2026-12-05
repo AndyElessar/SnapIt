@@ -22,6 +22,14 @@ public class InputTypesTests
     public Task Utf8() => Snap("utf-8 bytes"u8);
 
     [Test]
+    // A byte[] must bind to the ReadOnlySpan<byte> overload, not to Snap(object?)
+    public Task Utf8Array() => Snap(Encoding.UTF8.GetBytes("utf-8 array: café"));
+
+    [Test]
+    // A Memory<byte> must bind to the ReadOnlyMemory<byte> overload, not to Snap(object?)
+    public Task Utf8Memory() => Snap(Encoding.UTF8.GetBytes("utf-8 memory: café").AsMemory());
+
+    [Test]
     // The cast says the elements are joined on purpose, so SNAP010 is not reported
     public Task Fragments() => Snap((IEnumerable<string>)new List<string> { "streamed ", "tokens ", "joined" });
 

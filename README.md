@@ -192,7 +192,7 @@ The tests need their source directory at run time. If you copy only the build ou
 | Any object: `Snap(value)` | `value.ToString()`, with the invariant culture. Records work well. SNAP002 warns when the type does not override `ToString()` |
 | `SnapJson(...)` | Indented JSON, from a value or from JSON that you already have, see [JSON](#json) |
 | `Snap(value, (writer, v) => ...)` | The text that your code writes to a `TextWriter` |
-| `ReadOnlySpan<byte>`, `ReadOnlySequence<byte>` | The bytes decoded as UTF-8 |
+| `ReadOnlySpan<byte>`, `byte[]`, `ReadOnlyMemory<byte>`, `Memory<byte>`, `ReadOnlySequence<byte>` | The bytes decoded as UTF-8 |
 | `Stream`, `TextReader`, `PipeReader` | Read asynchronously, in chunks, and disposed afterwards. A `Stream` is read from its current position |
 | `IEnumerable<string>`, `IAsyncEnumerable<string>` | The elements joined **without** separators, for sources that produce text piece by piece |
 | `SnapLines(lines)` | Each element is one line |

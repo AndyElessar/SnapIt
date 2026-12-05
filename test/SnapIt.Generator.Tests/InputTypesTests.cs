@@ -47,6 +47,23 @@ public class InputTypesTests
     }
 
     [Test]
+    [Arguments("new byte[] { 1 }.AsMemory()")]
+    [Arguments("new ReadOnlyMemory<byte>(new byte[] { 1 })")]
+    public async Task ByteMemory_BindsToItsOwnOverload_NotToObject(string argument)
+    {
+        GeneratorHarness.Result result = GeneratorHarness.Run($$"""
+            public class MyTest
+            {
+                [TUnit.Core.Test] public Task Memory() => Snap({{argument}});
+            }
+            """);
+
+        await Assert.That(result.CompilationErrors).IsEmpty();
+        await Assert.That(result.GeneratorDiagnostics).IsEmpty();
+        await Assert.That(result.GeneratedSource!).Contains("(global::System.ReadOnlyMemory<byte> arg0)");
+    }
+
+    [Test]
     [Arguments("(w, p) => w.Write(p.Id)")]
     [Arguments("Write")]
     [Arguments("Field")]
@@ -137,6 +154,7 @@ public class InputTypesTests
                 static async IAsyncEnumerable<ReadOnlyMemory<byte>> Bytes() { await Task.Yield(); yield return new byte[] { 1 }; }
 
                 [TUnit.Core.Test] public Task Array() => Snap(new byte[] { 1 }, Encoding.Latin1);
+                [TUnit.Core.Test] public Task Memory() => Snap(new byte[] { 1 }.AsMemory(), Encoding.Latin1);
                 [TUnit.Core.Test] public Task Sequence() => Snap(new ReadOnlySequence<byte>(new byte[] { 1 }), Encoding.Latin1);
                 [TUnit.Core.Test] public Task Fragments() => Snap(new List<ReadOnlyMemory<byte>>(), Encoding.Latin1);
                 [TUnit.Core.Test] public Task AsyncFragments() => Snap(Bytes(), Encoding.Latin1);
@@ -149,6 +167,7 @@ public class InputTypesTests
         await Assert.That(result.GeneratorDiagnostics).IsEmpty();
         await Assert.That(result.GeneratedCodeWarnings).IsEmpty();
         await Assert.That(result.GeneratedSource!).Contains("(global::System.ReadOnlySpan<byte> arg0, global::System.Text.Encoding arg1)");
+        await Assert.That(result.GeneratedSource!).Contains("(global::System.ReadOnlyMemory<byte> arg0, global::System.Text.Encoding arg1)");
         await Assert.That(result.GeneratedSource!).Contains("(global::System.IO.Stream arg0, global::System.Text.Encoding arg1)");
         await Assert.That(result.GeneratedSource!).Contains("SnapFactory.Create(arg0, arg1, ");
     }

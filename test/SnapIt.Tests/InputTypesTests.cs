@@ -44,6 +44,26 @@ public class InputTypesTests
     }
 
     [Test]
+    public async Task Utf8Memory_IsDecoded_AndBomIsIgnored()
+    {
+        ReadOnlyMemory<byte> memory = (byte[])[.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes("中文 text")];
+
+        string received = await Received(() => SnapFactory.Create(memory, Target));
+
+        await Assert.That(received).IsEqualTo("中文 text");
+    }
+
+    [Test]
+    public async Task Memory_WithEncoding_IsDecoded()
+    {
+        ReadOnlyMemory<byte> memory = Encoding.Latin1.GetBytes("École");
+
+        string received = await Received(() => SnapFactory.Create(memory, Encoding.Latin1, Target));
+
+        await Assert.That(received).IsEqualTo("École");
+    }
+
+    [Test]
     public async Task Utf8Sequence_SingleSegment_IsDecoded()
     {
         ReadOnlySequence<byte> sequence = new(Encoding.UTF8.GetBytes("中文 text"));

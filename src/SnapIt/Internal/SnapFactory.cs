@@ -30,6 +30,8 @@ public static class SnapFactory
 
     public static WholeSnap Create(ReadOnlySpan<byte> utf8, SnapshotTarget target) => Create(utf8, Encoding.UTF8, target);
 
+    public static WholeSnap Create(ReadOnlyMemory<byte> utf8, SnapshotTarget target) => Create(utf8.Span, Encoding.UTF8, target);
+
     public static WholeSnap Create(ReadOnlySequence<byte> utf8, SnapshotTarget target) => Create(utf8, Encoding.UTF8, target);
 
     // Byte inputs with an explicit encoding (design.md §5.5): its own byte order mark is dropped
@@ -39,6 +41,9 @@ public static class SnapFactory
         ArgumentNullException.ThrowIfNull(encoding);
         return new(new FragmentDecoder(encoding).Decode(bytes, flush: true).Span, target);
     }
+
+    public static WholeSnap Create(ReadOnlyMemory<byte> bytes, Encoding encoding, SnapshotTarget target) =>
+        Create(bytes.Span, encoding, target);
 
     /// <summary>Decodes all segments in one call, so a character may span two segments.</summary>
     public static WholeSnap Create(ReadOnlySequence<byte> bytes, Encoding encoding, SnapshotTarget target)

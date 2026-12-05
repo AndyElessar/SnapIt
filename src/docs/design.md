@@ -125,7 +125,8 @@ Generated code is in the user's assembly, so the APIs it calls must be public. A
 | Input | Initial mode | Notes |
 | --- | --- | --- |
 | `string`, `ReadOnlySpan<char>` | Whole | |
-| `ReadOnlySpan<byte>` | Whole | Decoded as UTF-8. A leading byte order mark is ignored |
+| `ReadOnlySpan<byte>` | Whole | Decoded as UTF-8. A leading byte order mark is ignored. Also takes `byte[]` |
+| `ReadOnlyMemory<byte>` | Whole | Same as `ReadOnlySpan<byte>`. Also takes `Memory<byte>` |
 | `ReadOnlySequence<byte>` | Whole | Same as `ReadOnlySpan<byte>`. A character (or the byte order mark) may span two segments |
 | `IEnumerable<string>` / `IAsyncEnumerable<string>` | Whole | Each element is a fragment, and the fragments are concatenated. SNAP010 warns when a synchronous call gets a concrete collection such as `string[]`, which usually holds lines (§4) |
 | `IEnumerable` / `IAsyncEnumerable` of `ReadOnlyMemory<char>` or `ReadOnlyMemory<byte>` | Whole | Same as above. UTF-8 fragments use a stateful decoder, so a character may span two fragments |
@@ -163,7 +164,12 @@ JSON inputs use `SnapJson` and are listed in §5.1. Binary inputs use `SnapBinar
 - Generators do not see each other's output. `MyContext.Default.Type` comes from the System.Text.Json source generator. It does not exist while SnapIt's generator runs, so `SnapJson(value, MyContext.Default.Type)` does not bind yet. The same happens to a writer lambda whose body calls code that another generator adds.
   - SnapIt's generator then resolves the generic call itself and takes `T` from the first argument. In the final compilation the call binds to the same method.
   - Each entry point has only one generic overload: `SnapJson<T>(T, JsonTypeInfo<T>, SnapJsonOptions)`, `Snap<T>(T, SnapWriter<T>)` and `SnapBinary<T>(T, SnapBinaryWriter<T>)`. So the generator finds the overload from the method name and the number of arguments (two, or three with the options of `SnapJson`). It does not need the type of the second argument, which can be unknown. This is one reason why JSON has its own method name (§5.1).
-- `ReadOnlySequence<byte>` and `PipeReader` have their own overloads. Without them they would bind to `Snap(object?)`, which prints the type name. `System.IO.Pipelines` is part of the shared framework on `net10.0` and later, so SnapIt needs no extra package.
+- `ReadOnlyMemory<byte>`, `ReadOnlySequence<byte>` and `PipeReader` have their own overloads. Without them they would bind to `Snap(object?)`, which prints the type name. `System.IO.Pipelines` is part of the shared framework on `net10.0` and later, so SnapIt needs no extra package.
+  - A `Memory<byte>` or `ReadOnlyMemory<byte>` is the whole content, like a span, and not one fragment of a collection.
+  - `SnapJson` and `SnapBinary` have no `object` overload, so a `Memory<byte>` is a compile error there and needs `.Span`. They have no overload for it yet.
+  - `Memory<char>` and `ReadOnlyMemory<char>` need no overload: their `ToString()` returns the text.
+  - An `ArraySegment<byte>` converts to both a span and a memory, so the call is ambiguous and does not compile. Use `.AsSpan()`.
+  - A `byte[]` binds to the span overloads in C# 14, the default of `net10.0`. With an older `LangVersion` the call is ambiguous between the span and `object`, and needs `.AsSpan()`.
 
 ### 5.1 JSON (`SnapJson`)
 
@@ -256,7 +262,7 @@ Snap(File.OpenRead("legacy.txt"), Encoding.Latin1);
 Snap(bytes, Encoding.Unicode);
 ```
 
-- Inputs: `ReadOnlySpan<byte>`, `ReadOnlySequence<byte>`, `IEnumerable<ReadOnlyMemory<byte>>`, `IAsyncEnumerable<ReadOnlyMemory<byte>>`, `Stream` and `PipeReader`. Everything else about them (mode, ownership, streaming) is the same as without an encoding.
+- Inputs: `ReadOnlySpan<byte>`, `ReadOnlyMemory<byte>`, `ReadOnlySequence<byte>`, `IEnumerable<ReadOnlyMemory<byte>>`, `IAsyncEnumerable<ReadOnlyMemory<byte>>`, `Stream` and `PipeReader`. Everything else about them (mode, ownership, streaming) is the same as without an encoding.
 - The encoding only applies to the input. Snapshot files stay UTF-8 without a byte order mark (§7.3), because the CLI and git rely on one fixed encoding.
 - Byte order marks: the content never replaces an explicit encoding. SnapIt skips a leading byte order mark of that encoding (it decodes to U+FEFF). It does not detect the byte order mark of another encoding and decodes it like any other bytes. The overloads without an encoding keep their behaviour: a `Stream` or `PipeReader` still switches encoding on a byte order mark.
 - Characters may span fragments or segments, as with UTF-8.

@@ -29,6 +29,12 @@ public static class Snapshot
     public static WholeSnap Snap(ReadOnlySpan<byte> utf8) => throw NotIntercepted();
 
     /// <summary>
+    /// Creates a snapshot of UTF-8 text. A leading byte order mark is ignored. Also takes a
+    /// <see cref="Memory{T}"/>, which would otherwise bind to <see cref="Snap(object?)"/>.
+    /// </summary>
+    public static WholeSnap Snap(ReadOnlyMemory<byte> utf8) => throw NotIntercepted();
+
+    /// <summary>
     /// Creates a snapshot of UTF-8 text in one or more segments. A leading byte order mark is ignored,
     /// and a character may span two segments.
     /// </summary>
@@ -89,6 +95,9 @@ public static class Snapshot
 
     /// <summary>Creates a snapshot of text in the given encoding.</summary>
     public static WholeSnap Snap(ReadOnlySpan<byte> bytes, Encoding encoding) => throw NotIntercepted();
+
+    /// <inheritdoc cref="Snap(ReadOnlySpan{byte}, Encoding)"/>
+    public static WholeSnap Snap(ReadOnlyMemory<byte> bytes, Encoding encoding) => throw NotIntercepted();
 
     /// <summary>Creates a snapshot of text in the given encoding, in one or more segments. A character may span two segments.</summary>
     public static WholeSnap Snap(ReadOnlySequence<byte> bytes, Encoding encoding) => throw NotIntercepted();
