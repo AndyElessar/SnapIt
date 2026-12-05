@@ -375,7 +375,7 @@ public Task JsonWithoutDate() => SnapJson(order, (JsonTypeInfo<Order>)Options.Ge
 public Task Wire() => SnapBinary(order, (writer, v) => MessagePackSerializer.Serialize(writer, v));
 ```
 
-It takes `ReadOnlySpan<byte>`, `byte[]`, `ReadOnlySequence<byte>`, a `Stream`, or a value with a writer on `IBufferWriter<byte>`. There is no `From`, `To`, `Split` or `Replace`: they work on text.
+It takes the same byte inputs as `Snap`: `ReadOnlySpan<byte>`, `byte[]`, `ReadOnlyMemory<byte>`, `ReadOnlySequence<byte>`, a `Stream`, a `PipeReader`, and an `IEnumerable` or `IAsyncEnumerable` of `ReadOnlyMemory<byte>` fragments. It also takes a value with a writer on `IBufferWriter<byte>`. There is no `From`, `To`, `Split` or `Replace`: they work on text.
 
 ## Exceptions
 

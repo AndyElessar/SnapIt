@@ -302,11 +302,28 @@ public static class SnapFactory
 
     // Binary inputs (design.md §6.4)
 
+    [OverloadResolutionPriority(1)]   // As on Snapshot.SnapBinary
     public static BinarySnap CreateBinary(ReadOnlySpan<byte> bytes, SnapshotTarget target) =>
         new(bytes, target with { Format = SnapshotFormat.Binary });
 
+    public static BinarySnap CreateBinary(ReadOnlyMemory<byte> bytes, SnapshotTarget target) => CreateBinary(bytes.Span, target);
+
     public static BinarySnap CreateBinary(ReadOnlySequence<byte> bytes, SnapshotTarget target) =>
         new(bytes.ToArray(), target with { Format = SnapshotFormat.Binary });
+
+    /// <summary>Enumerates the fragments at once and concatenates them.</summary>
+    public static BinarySnap CreateBinary(IEnumerable<ReadOnlyMemory<byte>> fragments, SnapshotTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(fragments);
+
+        ArrayBufferWriter<byte> buffer = new();
+        foreach (ReadOnlyMemory<byte> fragment in fragments)
+        {
+            buffer.Write(fragment.Span);
+        }
+
+        return new(buffer.WrittenSpan, target with { Format = SnapshotFormat.Binary });
+    }
 
     /// <summary>Runs the writer at once.</summary>
     public static BinarySnap CreateBinary<T>(T value, SnapBinaryWriter<T> writer, SnapshotTarget target)
@@ -323,6 +340,20 @@ public static class SnapFactory
     {
         ThrowIfNullOrAtEnd(stream);
         return new(new AsyncBinaryState(stream, target with { Format = SnapshotFormat.Binary }, CancellationToken.None));
+    }
+
+    /// <summary>Reads the pipe the same way as a stream (design.md §5.2) and completes it.</summary>
+    public static AsyncBinarySnap CreateBinary(PipeReader reader, SnapshotTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        return CreateBinary(reader.AsStream(), target);
+    }
+
+    /// <summary>Reads the fragments when the snapshot runs, one at a time, and concatenates them.</summary>
+    public static AsyncBinarySnap CreateBinary(IAsyncEnumerable<ReadOnlyMemory<byte>> fragments, SnapshotTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(fragments);
+        return CreateBinary(new FragmentStream(fragments), target);
     }
 
     // Asynchronous sources (design.md §5): read when the snapshot runs

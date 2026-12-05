@@ -166,10 +166,9 @@ JSON inputs use `SnapJson` and are listed in §5.1. Binary inputs use `SnapBinar
   - Each entry point has only one generic overload: `SnapJson<T>(T, JsonTypeInfo<T>, SnapJsonOptions)`, `Snap<T>(T, SnapWriter<T>)` and `SnapBinary<T>(T, SnapBinaryWriter<T>)`. So the generator finds the overload from the method name and the number of arguments (two, or three with the options of `SnapJson`). It does not need the type of the second argument, which can be unknown. This is one reason why JSON has its own method name (§5.1).
 - `ReadOnlyMemory<byte>`, `ReadOnlySequence<byte>` and `PipeReader` have their own overloads. Without them they would bind to `Snap(object?)`, which prints the type name. `System.IO.Pipelines` is part of the shared framework on `net10.0` and later, so SnapIt needs no extra package.
   - A `Memory<byte>` or `ReadOnlyMemory<byte>` is the whole content, like a span, and not one fragment of a collection.
-  - `SnapJson` has the same overload, so the byte inputs of the entry points match. It has no `object` overload, so the call would be a compile error without it, not a wrong snapshot. Its span overload has `[OverloadResolutionPriority(1)]`, so an `ArraySegment<byte>` binds to the span there and is not ambiguous.
-  - `SnapBinary` has no `object` overload either, so a `Memory<byte>` is a compile error there and needs `.Span`. It has no overload for it yet.
+  - `SnapJson` and `SnapBinary` have the same overload, so the byte inputs of the entry points match. They have no `object` overload, so the call would be a compile error without it, not a wrong snapshot. Their span overloads have `[OverloadResolutionPriority(1)]`, so an `ArraySegment<byte>` binds to the span there and is not ambiguous.
   - `Memory<char>` and `ReadOnlyMemory<char>` need no overload: their `ToString()` returns the text.
-  - An `ArraySegment<byte>` converts to both a span and a memory, so the call is ambiguous and does not compile. Use `.AsSpan()`.
+  - On `Snap`, an `ArraySegment<byte>` converts to both a span and a memory, so the call is ambiguous and does not compile. Use `.AsSpan()`.
   - A `byte[]` binds to the span overloads in C# 14, the default of `net10.0`. With an older `LangVersion` the call is ambiguous between the span and `object`, and needs `.AsSpan()`.
 
 ### 5.1 JSON (`SnapJson`)
@@ -381,9 +380,13 @@ All operations form a pipeline in call order. `From`/`To` always keep their mark
 | Input | Builder | Notes |
 | --- | --- | --- |
 | `SnapBinary(ReadOnlySpan<byte>)` | `BinarySnap` | Also takes `byte[]` |
+| `SnapBinary(ReadOnlyMemory<byte>)` | `BinarySnap` | Also takes `Memory<byte>` |
 | `SnapBinary(ReadOnlySequence<byte>)` | `BinarySnap` | |
+| `SnapBinary(IEnumerable<ReadOnlyMemory<byte>>)` | `BinarySnap` | The fragments are concatenated. Enumerated when `SnapBinary()` is called |
 | `SnapBinary<T>(T value, SnapBinaryWriter<T> writer)` | `BinarySnap` | The writer runs when `SnapBinary()` is called |
 | `SnapBinary(Stream)` | `AsyncBinarySnap` | Read asynchronously when the snapshot runs, then disposed |
+| `SnapBinary(PipeReader)` | `AsyncBinarySnap` | Read through `PipeReader.AsStream()`, the same way as a `Stream` (§5.2), then completed |
+| `SnapBinary(IAsyncEnumerable<ReadOnlyMemory<byte>>)` | `AsyncBinarySnap` | The fragments are concatenated. Read when the snapshot runs, fragment by fragment, so memory stays bounded |
 
 ```csharp
 public delegate void SnapBinaryWriter<in T>(IBufferWriter<byte> writer, T value);
@@ -398,7 +401,8 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
 - Writer arguments follow §5.4: a `null` writer throws at once, a `null` value is passed on, and writing nothing gives a valid empty snapshot. Culture is not changed.
 - Files are `*.expected.bin` / `*.received.bin` (§7.1). SnapIt compares them byte by byte without any normalization (§7.3).
 - Git: a repository that normalizes line endings (`* text=auto`) can change the `\r\n` bytes of a `.bin` file that has no NUL bytes. So users must mark the files as binary in `.gitattributes`: `*.expected.bin binary`.
-- Not provided: `PipeReader` and `IAsyncEnumerable` inputs, an asynchronous writer, and a custom file extension (`WithExtension("msgpack")`). All can be added without a breaking change.
+- The byte inputs are the same as those of `Snap` (§5), so a test that has bytes in any of these forms can pass them as they are. The span overload has `[OverloadResolutionPriority(1)]`, as on `SnapJson`, so an `ArraySegment<byte>` binds to it.
+- Not provided: an asynchronous writer, and a custom file extension (`WithExtension("msgpack")`). Both can be added without a breaking change.
 
 ## 7. Snapshot files
 

@@ -113,6 +113,110 @@ public class BinarySnapTests
     }
 
     [Test]
+    public async Task Memory_Array_AndArraySegment()
+    {
+        byte[] bytes = [1, 2, 3];
+
+        byte[] memory = await Received(() => SnapFactory.CreateBinary(bytes.AsMemory(), Target));
+        byte[] readOnly = await Received(() => SnapFactory.CreateBinary((ReadOnlyMemory<byte>)bytes, Target));
+        byte[] array = await Received(() => SnapFactory.CreateBinary(bytes, Target));
+        byte[] segment = await Received(() => SnapFactory.CreateBinary(new ArraySegment<byte>(bytes, 1, 2), Target));
+
+        await Assert.That(memory).IsEquivalentTo(bytes);
+        await Assert.That(readOnly).IsEquivalentTo(bytes);
+        await Assert.That(array).IsEquivalentTo(bytes);
+        await Assert.That(segment).IsEquivalentTo(new byte[] { 2, 3 });
+    }
+
+    [Test]
+    public async Task Fragments_AreConcatenated_AndEnumeratedAtTheCall()
+    {
+        int enumerated = 0;
+        IEnumerable<ReadOnlyMemory<byte>> Fragments()
+        {
+            enumerated++;
+            yield return new byte[] { 1, 2 };
+            yield return ReadOnlyMemory<byte>.Empty;
+            yield return new byte[] { 3 };
+        }
+
+        _ = SnapFactory.CreateBinary(Fragments(), Target);   // Never runs
+        int enumeratedAtTheCall = enumerated;
+        await Assert.ThrowsAsync<SnapshotMismatchException>(() => SnapFactory.CreateBinary(Fragments(), Target));
+
+        await Assert.That(enumeratedAtTheCall).IsEqualTo(1);
+        await Assert.That(File.ReadAllBytes(ReceivedPath)).IsEquivalentTo(new byte[] { 1, 2, 3 });
+    }
+
+    [Test]
+    public async Task AsyncFragments_AreConcatenated_ReadWhenTheSnapshotRuns_AndDisposed()
+    {
+        bool started = false;
+        bool disposed = false;
+        async IAsyncEnumerable<ReadOnlyMemory<byte>> Fragments()
+        {
+            started = true;
+            try
+            {
+                yield return new byte[] { 1, 2 };
+                await Task.Yield();
+                yield return ReadOnlyMemory<byte>.Empty;
+                yield return new byte[] { 3 };
+            }
+            finally
+            {
+                disposed = true;
+            }
+        }
+
+        AsyncBinarySnap snap = SnapFactory.CreateBinary(Fragments(), Target);
+        bool startedAtTheCall = started;
+        byte[] received = await Received(() => snap);
+
+        await Assert.That(startedAtTheCall).IsFalse();
+        await Assert.That(received).IsEquivalentTo(new byte[] { 1, 2, 3 });
+        await Assert.That(disposed).IsTrue();
+    }
+
+    [Test]
+    public async Task AsyncFragments_Cancelled_PassTheTokenToTheSource()
+    {
+        static async IAsyncEnumerable<ReadOnlyMemory<byte>> Fragments(
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            yield return new byte[] { 1 };
+        }
+
+        using CancellationTokenSource cts = new(TimeSpan.FromMilliseconds(50));
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            SnapFactory.CreateBinary(Fragments(), Target).WithCancellation(cts.Token));
+
+        await Assert.That(File.Exists(ReceivedPath)).IsFalse();
+    }
+
+    [Test]
+    public async Task PipeReader_IsReadAndCompleted()
+    {
+        MemoryStream stream = new([1, 2, 3]);
+        System.IO.Pipelines.PipeReader reader = System.IO.Pipelines.PipeReader.Create(stream);   // Completing it disposes the stream
+
+        byte[] received = await Received(() => SnapFactory.CreateBinary(reader, Target));
+
+        await Assert.That(received).IsEquivalentTo(new byte[] { 1, 2, 3 });
+        await Assert.That(stream.CanRead).IsFalse();
+    }
+
+    [Test]
+    public async Task NullSources_ThrowAtOnce()
+    {
+        await Assert.That(() => { _ = SnapFactory.CreateBinary((IEnumerable<ReadOnlyMemory<byte>>)null!, Target); }).Throws<ArgumentNullException>();
+        await Assert.That(() => { _ = SnapFactory.CreateBinary((IAsyncEnumerable<ReadOnlyMemory<byte>>)null!, Target); }).Throws<ArgumentNullException>();
+        await Assert.That(() => { _ = SnapFactory.CreateBinary((System.IO.Pipelines.PipeReader)null!, Target); }).Throws<ArgumentNullException>();
+    }
+
+    [Test]
     public async Task Writer_WritesTheValue()
     {
         byte[] received = await Received(() =>
@@ -266,8 +370,23 @@ public class BinarySnapTests
         Outcome streamed = await Run("stream", expected, t => SnapFactory.CreateBinary(new MemoryStream(content), t));
         Outcome trickled = await Run("trickle", expected, t => SnapFactory.CreateBinary(new TrickleStream(content), t));
 
+        Outcome fragments = await Run("fragments", expected, t => SnapFactory.CreateBinary(Split(content), t));
+        Outcome asyncFragments = await Run("async-fragments", expected, t => SnapFactory.CreateBinary(Split(content).ToAsyncEnumerable(), t));
+
         await Assert.That(streamed).IsEqualTo(inMemory);
         await Assert.That(trickled).IsEqualTo(inMemory);
+        await Assert.That(fragments).IsEqualTo(inMemory);
+        await Assert.That(asyncFragments).IsEqualTo(inMemory);
+    }
+
+    /// <summary>Fragments of 1, 2, 3, ... up to 100,000 bytes, so they never line up with a buffer.</summary>
+    private static IEnumerable<ReadOnlyMemory<byte>> Split(byte[] content)
+    {
+        int size = 1;
+        for (int start = 0; start < content.Length; start += size, size = Math.Min(size * 7, 100_000))
+        {
+            yield return content.AsMemory(start, Math.Min(size, content.Length - start));
+        }
     }
 
     [Test]

@@ -8,17 +8,25 @@ public class BinaryTests
     {
         GeneratorHarness.Result result = GeneratorHarness.Run("""
             using System.Buffers;
+            using System.Collections.Generic;
             using System.IO;
 
             public record Person(string Name);
 
             public class MyTest
             {
+                static IAsyncEnumerable<ReadOnlyMemory<byte>> Source => null!;
+
                 [TUnit.Core.Test] public Task Array() => SnapBinary(new byte[] { 1 });
                 [TUnit.Core.Test] public Task Span() => SnapBinary("x"u8).WithCaseName("a");
                 [TUnit.Core.Test] public Task Sequence() => SnapBinary(new ReadOnlySequence<byte>(new byte[] { 1 }));
                 [TUnit.Core.Test] public Task Writer() => SnapBinary(new Person("a"), (w, p) => w.Write("x"u8));
                 [TUnit.Core.Test] public async Task Stream() => await SnapBinary(new MemoryStream()).WithCancellation(default);
+                [TUnit.Core.Test] public Task Memory() => SnapBinary(new byte[] { 1 }.AsMemory());
+                [TUnit.Core.Test] public Task Segment() => SnapBinary(new System.ArraySegment<byte>(new byte[] { 1 }));
+                [TUnit.Core.Test] public Task Fragments() => SnapBinary(new List<ReadOnlyMemory<byte>>());
+                [TUnit.Core.Test] public Task Pipe() => SnapBinary(System.IO.Pipelines.PipeReader.Create(new MemoryStream()));
+                [TUnit.Core.Test] public Task AsyncFragments() => SnapBinary(Source);
             }
             """);
 

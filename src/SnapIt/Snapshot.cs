@@ -188,10 +188,17 @@ public static class Snapshot
     /// Creates a binary snapshot: the bytes are compared with the expected <c>.bin</c> file as they
     /// are, without decoding or newline handling.
     /// </summary>
+    [OverloadResolutionPriority(1)]   // An ArraySegment<byte> converts to a span and to a memory: take the span
     public static BinarySnap SnapBinary(ReadOnlySpan<byte> bytes) => throw NotIntercepted();
 
     /// <inheritdoc cref="SnapBinary(ReadOnlySpan{byte})"/>
+    public static BinarySnap SnapBinary(ReadOnlyMemory<byte> bytes) => throw NotIntercepted();
+
+    /// <inheritdoc cref="SnapBinary(ReadOnlySpan{byte})"/>
     public static BinarySnap SnapBinary(ReadOnlySequence<byte> bytes) => throw NotIntercepted();
+
+    /// <summary>Creates a binary snapshot of byte fragments, which are concatenated.</summary>
+    public static BinarySnap SnapBinary(IEnumerable<ReadOnlyMemory<byte>> fragments) => throw NotIntercepted();
 
     /// <summary>
     /// Creates a binary snapshot of the bytes that <paramref name="writer"/> writes for the value, for
@@ -205,6 +212,18 @@ public static class Snapshot
     /// throws <see cref="ArgumentException"/>.
     /// </summary>
     public static AsyncBinarySnap SnapBinary(Stream stream) => throw NotIntercepted();
+
+    /// <summary>
+    /// Creates a binary snapshot of a pipe and completes the reader. The pipe is read asynchronously
+    /// when the snapshot runs, the same way as a <see cref="Stream"/>.
+    /// </summary>
+    public static AsyncBinarySnap SnapBinary(PipeReader reader) => throw NotIntercepted();
+
+    /// <summary>
+    /// Creates a binary snapshot of asynchronously produced byte fragments, which are concatenated.
+    /// The fragments are read when the snapshot runs.
+    /// </summary>
+    public static AsyncBinarySnap SnapBinary(IAsyncEnumerable<ReadOnlyMemory<byte>> fragments) => throw NotIntercepted();
 
     private static InvalidOperationException NotIntercepted() =>
         new("Snap() was not intercepted. Make sure the SnapIt source generator is enabled for this project.");

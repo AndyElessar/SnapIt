@@ -16,24 +16,44 @@ namespace SnapIt.Generated
 {
     file static class SnapInterceptors
     {
-        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "7fi17+aHQMTpKJABawiggS4BAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(10,49)
-        public static global::SnapIt.BinarySnap Snap0(global::System.Buffers.ReadOnlySequence<byte> arg0)
-            => global::SnapIt.Internal.SnapFactory.CreateBinary(arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Sequence"));
-
-        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "7fi17+aHQMTpKJABawiggZYBAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(11,47)
-        public static global::SnapIt.BinarySnap Snap1(global::Person arg0, global::SnapIt.SnapBinaryWriter<global::Person> arg1)
-            => global::SnapIt.Internal.SnapFactory.CreateBinary(arg0, arg1, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Writer"));
-
-        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "7fi17+aHQMTpKJABawiggQcCAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(12,59)
-        public static global::SnapIt.AsyncBinarySnap Snap2(global::System.IO.Stream arg0)
-            => global::SnapIt.Internal.SnapFactory.CreateBinary(arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Stream"));
-
-        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "7fi17+aHQMTpKJABawiggY8AAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(8,46)
-        public static global::SnapIt.BinarySnap Snap3(global::System.ReadOnlySpan<byte> arg0)
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "D9nimfSQiYxqwM7+OXHH5vUAAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(11,46)
+        public static global::SnapIt.BinarySnap Snap0(global::System.ReadOnlySpan<byte> arg0)
             => global::SnapIt.Internal.SnapFactory.CreateBinary(arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Array"));
 
-        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "7fi17+aHQMTpKJABawiggdkAAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(9,45)
-        public static global::SnapIt.BinarySnap Snap4(global::System.ReadOnlySpan<byte> arg0)
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "D9nimfSQiYxqwM7+OXHH5j8BAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(12,45)
+        public static global::SnapIt.BinarySnap Snap1(global::System.ReadOnlySpan<byte> arg0)
             => global::SnapIt.Internal.SnapFactory.CreateBinary(arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Span"));
+
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "D9nimfSQiYxqwM7+OXHH5pQBAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(13,49)
+        public static global::SnapIt.BinarySnap Snap2(global::System.Buffers.ReadOnlySequence<byte> arg0)
+            => global::SnapIt.Internal.SnapFactory.CreateBinary(arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Sequence"));
+
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "D9nimfSQiYxqwM7+OXHH5vwBAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(14,47)
+        public static global::SnapIt.BinarySnap Snap3(global::Person arg0, global::SnapIt.SnapBinaryWriter<global::Person> arg1)
+            => global::SnapIt.Internal.SnapFactory.CreateBinary(arg0, arg1, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Writer"));
+
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "D9nimfSQiYxqwM7+OXHH5m0CAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(15,59)
+        public static global::SnapIt.AsyncBinarySnap Snap4(global::System.IO.Stream arg0)
+            => global::SnapIt.Internal.SnapFactory.CreateBinary(arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Stream"));
+
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "D9nimfSQiYxqwM7+OXHH5tUCAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(16,47)
+        public static global::SnapIt.BinarySnap Snap5(global::System.ReadOnlyMemory<byte> arg0)
+            => global::SnapIt.Internal.SnapFactory.CreateBinary(arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Memory"));
+
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "D9nimfSQiYxqwM7+OXHH5i0DAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(17,48)
+        public static global::SnapIt.BinarySnap Snap6(global::System.ReadOnlySpan<byte> arg0)
+            => global::SnapIt.Internal.SnapFactory.CreateBinary(arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Segment"));
+
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "D9nimfSQiYxqwM7+OXHH5psDAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(18,50)
+        public static global::SnapIt.BinarySnap Snap7(global::System.Collections.Generic.IEnumerable<global::System.ReadOnlyMemory<byte>> arg0)
+            => global::SnapIt.Internal.SnapFactory.CreateBinary(arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Fragments"));
+
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "D9nimfSQiYxqwM7+OXHH5vUDAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(19,45)
+        public static global::SnapIt.AsyncBinarySnap Snap8(global::System.IO.Pipelines.PipeReader arg0)
+            => global::SnapIt.Internal.SnapFactory.CreateBinary(arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Pipe"));
+
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "D9nimfSQiYxqwM7+OXHH5nIEAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(20,55)
+        public static global::SnapIt.AsyncBinarySnap Snap9(global::System.Collections.Generic.IAsyncEnumerable<global::System.ReadOnlyMemory<byte>> arg0)
+            => global::SnapIt.Internal.SnapFactory.CreateBinary(arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.AsyncFragments"));
     }
 }

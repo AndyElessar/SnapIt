@@ -124,6 +124,31 @@ public class InputTypesTests
     [Test]
     public Task JsonReader() => SnapJson(new Utf8JsonReader("""{"id":1,"tags":["a","b"],"price":12.50}"""u8));
 
+    // Binary inputs (design.md §6.4)
+
+    [Test]
+    public Task BinaryMemory() => SnapBinary(new byte[] { 0, 1, 2, 255 }.AsMemory());
+
+    [Test]
+    // An ArraySegment<byte> converts to a span and to a memory; the span overload has priority
+    public Task BinaryArraySegment() => SnapBinary(new ArraySegment<byte>([9, 0, 1, 2, 255], 1, 4));
+
+    [Test]
+    public Task BinaryFragments() => SnapBinary(new List<ReadOnlyMemory<byte>> { new byte[] { 0, 1 }, new byte[] { 2, 255 } });
+
+    [Test]
+    public Task BinaryAsyncFragments() => SnapBinary(AsyncBytes());
+
+    [Test]
+    public Task BinaryPipeReader() => SnapBinary(PipeReader.Create(new ReadOnlySequence<byte>([0, 1, 2, 255])));
+
+    private static async IAsyncEnumerable<ReadOnlyMemory<byte>> AsyncBytes()
+    {
+        yield return new byte[] { 0, 1 };
+        await Task.Yield();
+        yield return new byte[] { 2, 255 };
+    }
+
     [Test]
     public Task PipeReaderLines() =>
         Snap(PipeReader.Create(new ReadOnlySequence<byte>("first\r\nnoise\r\nlast"u8.ToArray())))
