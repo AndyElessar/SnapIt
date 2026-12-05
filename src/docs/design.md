@@ -514,6 +514,10 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
 ### 7.3 Format
 
 - Encoding: UTF-8 without a byte order mark.
+  - UTF-8 cannot hold a lone surrogate, for example from a string that was cut in the middle of an emoji. The file has U+FFFD in its place.
+  - The comparison treats a lone surrogate in the content as that U+FFFD. Otherwise such a snapshot would still fail after it was accepted. So the content `"a\uD83Db"` matches the same file as a content that has U+FFFD in that place.
+  - A high surrogate at the end of one chunk and a low surrogate at the start of the next are a pair, as they are for the encoder that writes the file.
+  - SnapIt only checks this where the two sides differ, so a match does not pay for it.
 - SnapIt always writes files with `\n`. It normalizes both sides to `\n` before comparison.
 - The comparison ignores the final newline.
 - Binary snapshots (§6.4) are written and compared as they are: no encoding, no newline handling, and a different length is a mismatch.
@@ -529,7 +533,7 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
      - Line mode does not join the kept lines in memory. Each kept line goes to the comparison as the pipeline produces it. So the user's predicates and evaluators run once for each line.
      - `SnapLines` does not join its elements and split them again. That would drop an empty last element, and `["a", ""]` would pass where `["a"]` is expected.
    - Streamed: asynchronous sources otherwise (§6.1). SnapIt compares each chunk as it arrives and then forgets it, so memory stays bounded.
-     - The input may be enumerable only once, so SnapIt cannot read it again to write the received file. Up to the first difference, the content equals the start of the expected file. So SnapIt copies that part from the expected file and then writes the rest of the input.
+     - The input may be enumerable only once, so SnapIt cannot read it again to write the received file. Up to the first difference, the content equals the start of the expected file. So SnapIt copies that part from the expected file and then writes the rest of the input. A lone surrogate in that part is copied as the U+FFFD of the expected file, which is also what the encoder would write for it (§7.3).
      - Without an expected file, all content goes to the received file from the first chunk.
    - A match creates no file on either path. A temp file alone costs about 0.45 ms (see "Measurements").
    - SnapIt writes the received content to a unique temp file in the test output directory (`{AppContext.BaseDirectory}/snapit/{guid}.tmp`), only on a mismatch or when there is no expected file. So tests that run at the same time never share an open file. TUnit runs tests in parallel by default, and a multi-targeted test project runs one process for each target framework. A killed test process leaves nothing next to the source code, and `dotnet clean` removes leftovers. When the output and the snapshots are on different volumes, the move becomes a copy and delete, which still works.

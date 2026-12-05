@@ -92,13 +92,14 @@ internal sealed class SnapshotSession : IDisposable
         if (_received is null)
         {
             long matched = _expected!.Matched;
+            bool heldSurrogate = _expected.HoldsSurrogate;
             if (_expected.Append(chunk))
             {
                 _last = chunk[^1];
                 return;
             }
 
-            StartReceived(matched);
+            StartReceived(matched, heldSurrogate);
         }
 
         WriteNormalized(chunk);
@@ -122,7 +123,7 @@ internal sealed class SnapshotSession : IDisposable
             }
 
             // The expected file has more text: all of the content matched its start
-            StartReceived(_expected.Matched);
+            StartReceived(_expected.Matched, _expected.HoldsSurrogate);
         }
 
         bool hasExpected = _expected is not null;
@@ -156,9 +157,12 @@ internal sealed class SnapshotSession : IDisposable
     /// <summary>
     /// Starts the received file at the first difference. The content before the current chunk
     /// matched, so it is the first <paramref name="matched"/> chars of the expected file, plus a
-    /// newline at its end that was held back (design.md §8).
+    /// newline at its end that was held back (design.md §8). Before that newline comes a high
+    /// surrogate that the comparer did not count (<paramref name="heldSurrogate"/>). It is written
+    /// as it is, so that it makes a pair with a low surrogate at the start of the current chunk.
+    /// When a final newline followed it, it is alone, which is U+FFFD.
     /// </summary>
-    private void StartReceived(long matched)
+    private void StartReceived(long matched, bool heldSurrogate = false)
     {
         StartReceived();
         _positionLeft = _expected!.Matched;   // Includes what matched in the current chunk
@@ -174,6 +178,11 @@ internal sealed class SnapshotSession : IDisposable
 
             Emit(text);
             matched -= text.Length;
+        }
+
+        if (heldSurrogate)
+        {
+            Emit([char.IsHighSurrogate(_last) ? _last : ExpectedComparer.ReplacementChar]);
         }
 
         if (_last is '\r' or '\n')

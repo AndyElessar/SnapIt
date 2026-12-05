@@ -226,7 +226,7 @@ public class AsyncWriterTests
 
         await SnapFactory.Create("a\uD83Db", (w, v, _) => w.WriteAsync(v), Target);
 
-        await Assert.That(received).IsEqualTo("a�b");
+        await Assert.That(received).IsEqualTo($"a{ExpectedComparer.ReplacementChar}b");
     }
 
     [Test]

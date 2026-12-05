@@ -36,6 +36,31 @@ public class SnapshotSessionTests
     }
 
     [Test]
+    public async Task ALoneSurrogate_IsTheReplacementCharacterInTheFile_AndMatchesAfterAccepting()
+    {
+        await Assert.ThrowsAsync<SnapshotMismatchException>(() => Snap("a\uD83Db"));
+        string received = File.ReadAllText(Target.ReceivedPath);
+        File.Move(Target.ReceivedPath, Target.ExpectedPath);
+
+        await Snap("a\uD83Db");
+        await SnapFactory.Create("a\uD83Db", (w, v) => w.Write(v), Target);
+
+        await Assert.That(received).IsEqualTo($"a{ExpectedComparer.ReplacementChar}b");
+    }
+
+    [Test]
+    public async Task ALoneSurrogate_InASynchronousWriter_MatchesAfterAccepting()
+    {
+        await Assert.ThrowsAsync<SnapshotMismatchException>(
+            async () => await SnapFactory.Create("a\uD83Db", (w, v) => w.Write(v), Target));
+        File.Move(Target.ReceivedPath, Target.ExpectedPath);
+
+        await SnapFactory.Create("a\uD83Db", (w, v) => w.Write(v), Target);
+
+        await Assert.That(File.ReadAllText(Target.ExpectedPath)).IsEqualTo($"a{ExpectedComparer.ReplacementChar}b");
+    }
+
+    [Test]
     public async Task Match_DeletesReceived_WrittenByThisRun()
     {
         File.WriteAllText(Target.ExpectedPath, "hello");

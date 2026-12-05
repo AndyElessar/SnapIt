@@ -65,6 +65,10 @@ public class ComparisonPathsTests
     private static readonly string[] Texts =
     [
         "", "\n", "\r\n", "a", "a\n", "a\r\n", "a\r", "a\n\n", "ab", "a\nb", "a\r\nb", "a\rb", "a\n\nb", "a\r\nb\r\n", "中文\r\n😀x",
+
+        // Lone surrogates: each is U+FFFD in a file (design.md §7.3). As expected text, "\uD83D\uD83D"
+        // is a file with two U+FFFD, where the content "😀" must not match however it is cut
+        "a\uD83Db", "a\uDE00b", "a\uD83D", "a\uD83D\nb", "\uD83D\uD83D", "😀",
     ];
 
     /// <summary>
@@ -116,8 +120,8 @@ public class ComparisonPathsTests
                 Outcome lines = await Run($"{e}-{c}-lines", expected, target => SnapFactory.Create(content, target).Split());
 
                 // The received file differs only in its end: line mode ends every line with \n
-                string normalized = content.Replace("\r\n", "\n").Replace('\r', '\n');
-                string received = normalized.Length == 0 || normalized.EndsWith('\n') ? normalized : normalized + "\n";
+                string normalized = Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(content)).Replace("\r\n", "\n").Replace('\r', '\n');
+                string received =normalized.Length == 0 || normalized.EndsWith('\n') ? normalized : normalized + "\n";
                 Outcome wanted = whole with { Received = whole.Received is null ? null : received };
                 if (lines != wanted)
                 {

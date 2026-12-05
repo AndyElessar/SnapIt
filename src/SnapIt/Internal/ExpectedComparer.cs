@@ -7,10 +7,14 @@ namespace SnapIt.Internal;
 /// <summary>
 /// Compares content with the expected file, which is read block by block into pooled buffers
 /// (design.md §8). Gives the same result as comparing whole strings after normalizing both sides
-/// (\r\n and \r become \n) and dropping one final newline from each (design.md §7.3).
+/// (\r\n and \r become \n) and dropping one final newline from each (design.md §7.3). A lone
+/// surrogate in the content is the same as U+FFFD in the file, which is what the file holds for it.
 /// </summary>
 internal sealed class ExpectedComparer : IDisposable
 {
+    /// <summary>U+FFFD: what a snapshot file holds for a lone surrogate (design.md §7.3).</summary>
+    public const char ReplacementChar = (char)0xFFFD;
+
     private const int DefaultBufferSize = 32 * 1024;
 
     private readonly SafeFileHandle _handle;
@@ -44,6 +48,15 @@ internal sealed class ExpectedComparer : IDisposable
 
     /// <summary>The number of normalized chars that were the same on both sides, counted from the start.</summary>
     public long Matched { get; private set; }
+
+    /// <summary>
+    /// The content so far ends with a high surrogate that is not in <see cref="Matched"/>. While
+    /// the comparison runs, the expected file has U+FFFD there and the next char decides: a low
+    /// surrogate completes a pair, which is a difference. Anything else, or the end of the
+    /// content, leaves it alone, and it matches. After <see cref="Complete"/>, it is a lone
+    /// surrogate where the expected file has a pair.
+    /// </summary>
+    public bool HoldsSurrogate { get; private set; }
 
     /// <summary>Returns null when the file, or its directory, does not exist.</summary>
     /// <param name="bufferSize">Bytes per block, at least 4 (the longest byte order mark). Only tests set it.</param>
@@ -97,10 +110,16 @@ internal sealed class ExpectedComparer : IDisposable
     /// <summary>Ends the content. Returns whether all of it matched and the expected file has no text left.</summary>
     public bool Complete()
     {
+        if (HoldsSurrogate)
+        {
+            AcceptLoneSurrogate();
+        }
+
         // A \n still held back is the content's final newline, which is not compared
         if (!_mismatch && Fill())
         {
             _mismatch = true;
+            HoldsSurrogate = UncountHalfOfPair();
         }
 
         return !_mismatch;
@@ -159,6 +178,18 @@ internal sealed class ExpectedComparer : IDisposable
             return;
         }
 
+        if (HoldsSurrogate)
+        {
+            if (char.IsLowSurrogate(run[0]))
+            {
+                HoldsSurrogate = false;
+                _mismatch = true;   // A pair, where the expected file has U+FFFD
+                return;
+            }
+
+            AcceptLoneSurrogate();
+        }
+
         if (_contentHeldNewline)
         {
             _contentHeldNewline = false;
@@ -188,9 +219,63 @@ internal sealed class ExpectedComparer : IDisposable
             int same = text[..length].CommonPrefixLength(_chars.AsSpan(_start, length));
             Matched += same;
             _start += same;
-            _mismatch = same < length;
-            text = text[length..];
+            text = text[same..];
+            if (same == length)
+            {
+                continue;
+            }
+
+            // The chars differ. A snapshot file holds U+FFFD for a lone surrogate (design.md §7.3),
+            // so the two are the same. The decoded file has no lone surrogate: a low surrogate
+            // that meets U+FFFD cannot follow a high surrogate, and is always alone.
+            char c = text[0];
+            if (_chars[_start] != ReplacementChar || !char.IsSurrogate(c))
+            {
+                _mismatch = true;
+                if (!char.IsLowSurrogate(c))
+                {
+                    UncountHalfOfPair();
+                }
+            }
+            else if (char.IsHighSurrogate(c) && text.Length == 1 && !_contentHeldNewline)
+            {
+                HoldsSurrogate = true;   // The next char is not known yet; a \n held back would be the next
+                return;
+            }
+            else if (char.IsHighSurrogate(c) && text.Length > 1 && char.IsLowSurrogate(text[1]))
+            {
+                _mismatch = true;   // A pair
+            }
+            else
+            {
+                AcceptLoneSurrogate();
+                text = text[1..];
+            }
         }
+    }
+
+    /// <summary>
+    /// At a difference: when the expected file continues with a low surrogate, the content matched
+    /// only the high half of that pair. In a file the content has U+FFFD there, so the difference
+    /// is one char earlier. Returns whether that was so.
+    /// </summary>
+    private bool UncountHalfOfPair()
+    {
+        if (!char.IsLowSurrogate(_chars[_start]))
+        {
+            return false;
+        }
+
+        Matched--;
+        return true;
+    }
+
+    /// <summary>Counts a lone surrogate of the content as the same as the U+FFFD of the expected file.</summary>
+    private void AcceptLoneSurrogate()
+    {
+        HoldsSurrogate = false;
+        Matched++;
+        _start++;
     }
 
     /// <summary>Makes sure the current block has text left; returns false at the end of the file.</summary>

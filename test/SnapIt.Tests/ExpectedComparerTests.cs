@@ -16,6 +16,10 @@ public class ExpectedComparerTests
         "", "\n", "\r", "\r\n", "a", "a\n", "a\r\n", "a\r", "a\n\n", "a\r\n\r\n", "a\r\r", "ab",
         "a\nb", "a\r\nb", "a\rb", "a\n\nb", "a\r\rb", "a\r\n\nb", "a\nb\n", "a\r\nb\r\n",
         "\n\na", "\r\n\r\na", "\ra", "中文\r\n😀x", "中文\n😀y\n", "中文\r😀x\r",
+
+        // Lone surrogates: each is U+FFFD in a file, so as expected text these are files with U+FFFD
+        "a\uD83Db", "a\uDE00b", "a\uD83D", "a\uD83D\n", "a\uD83D\r\nb", "\uD83D\uD83D", "\uD83D\uD83D😀",
+        "\uD83D\r\uDE00", "😀", "a😀b",
     ];
 
     private readonly string _dir = Directory.CreateTempSubdirectory("snapit-").FullName;
@@ -30,11 +34,14 @@ public class ExpectedComparerTests
         return path;
     }
 
-    /// <summary>The comparison of whole strings that the comparer replaces.</summary>
+    /// <summary>
+    /// The comparison of whole strings that the comparer replaces. The content is compared as a
+    /// snapshot file holds it: a lone surrogate is U+FFFD (design.md §7.3).
+    /// </summary>
     private static (bool Match, long Matched) Reference(string content, byte[] expectedBytes)
     {
         using StreamReader reader = new(new MemoryStream(expectedBytes), Utf8NoBom, detectEncodingFromByteOrderMarks: true);
-        string actual = Prepare(content);
+        string actual = Prepare(Utf8NoBom.GetString(Utf8NoBom.GetBytes(content)));
         string expected = Prepare(reader.ReadToEnd());
         return (actual == expected, actual.AsSpan().CommonPrefixLength(expected));
 
@@ -74,7 +81,14 @@ public class ExpectedComparerTests
 
         return differences;
 
-        static string Escape(string text) => text.Replace("\r", "\\r").Replace("\n", "\\n");
+        static string Escape(string text) =>
+            string.Concat(text.Select(c => c switch
+            {
+                '\r' => "\\r",
+                '\n' => "\\n",
+                _ when char.IsSurrogate(c) => $"\\u{(int)c:X4}",
+                _ => c.ToString(),
+            }));
     }
 
     [Test]
