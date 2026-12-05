@@ -121,23 +121,115 @@ public static class SnapFactory
         return new(value?.ToString() ?? "null", target);
     }
 
-    public static WholeSnap Create<T>(T value, JsonTypeInfo<T> typeInfo, SnapshotTarget target)
+    // JSON inputs (design.md §5.1): always indented, in .json files. Invalid JSON throws JsonException.
+
+    /// <summary>The whole text must be one JSON value.</summary>
+    public static WholeSnap CreateJson(string json, SnapJsonOptions options, SnapshotTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        using JsonDocument document = JsonDocument.Parse(json);
+        return new(WriteIndented(document.RootElement, options), Json(target));
+    }
+
+    /// <summary>The bytes must be one JSON value. A leading byte order mark is skipped.</summary>
+    public static WholeSnap CreateJson(ReadOnlySpan<byte> utf8Json, SnapJsonOptions options, SnapshotTarget target)
+    {
+        ReadOnlySpan<byte> preamble = Encoding.UTF8.Preamble;
+        Utf8JsonReader reader = new(utf8Json.StartsWith(preamble) ? utf8Json[preamble.Length..] : utf8Json);
+        using JsonDocument document = JsonDocument.ParseValue(ref reader);
+        reader.Read();   // Throws when anything but white space follows the value
+        return new(WriteIndented(document.RootElement, options), Json(target));
+    }
+
+    /// <summary>
+    /// Reads one JSON value from a copy of the reader, as <see cref="JsonDocument.ParseValue"/> does.
+    /// What follows the value is not read.
+    /// </summary>
+    public static WholeSnap CreateJson(Utf8JsonReader reader, SnapJsonOptions options, SnapshotTarget target)
+    {
+        using JsonDocument document = JsonDocument.ParseValue(ref reader);
+        return new(WriteIndented(document.RootElement, options), Json(target));
+    }
+
+    public static WholeSnap CreateJson<T>(T value, JsonTypeInfo<T> typeInfo, SnapJsonOptions options, SnapshotTarget target)
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
 
         // Readable snapshots: keep non-ASCII text as is, unless the context sets its own encoder
         JavaScriptEncoder encoder = typeInfo.Options.Encoder ?? JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
-        return new(WriteIndented(encoder, writer => JsonSerializer.Serialize(writer, value, typeInfo)), target);
+        if (!options.HasFlag(SnapJsonOptions.SortKeys))
+        {
+            return new(WriteIndented(encoder, writer => JsonSerializer.Serialize(writer, value, typeInfo)), Json(target));
+        }
+
+        // Sorting needs the whole value as a document first
+        using JsonDocument document = JsonSerializer.SerializeToDocument(value, typeInfo);
+        return new(WriteIndented(encoder, writer => WriteSorted(writer, document.RootElement)), Json(target));
     }
 
     /// <summary>
-    /// Reads one JSON value from a copy of the reader, as <see cref="JsonDocument.ParseValue"/> does,
-    /// and writes it indented (design.md §5.1). Invalid JSON throws <see cref="JsonException"/>.
+    /// Reads the whole stream when the snapshot runs and disposes it. The stream must be one JSON
+    /// value; a leading byte order mark is skipped.
     /// </summary>
-    public static WholeSnap Create(Utf8JsonReader reader, SnapshotTarget target)
+    public static AsyncWholeSnap CreateJson(Stream utf8Json, SnapJsonOptions options, SnapshotTarget target)
     {
-        using JsonDocument document = JsonDocument.ParseValue(ref reader);
-        return new(WriteIndented(JavaScriptEncoder.UnsafeRelaxedJsonEscaping, document.RootElement.WriteTo), target);
+        ArgumentNullException.ThrowIfNull(utf8Json);
+        return Async((_, ct) => ReadJson(utf8Json, options, ct), Json(target));
+    }
+
+    private static SnapshotTarget Json(SnapshotTarget target) => target with { Format = SnapshotFormat.Json };
+
+    private static async IAsyncEnumerable<ReadOnlyMemory<char>> ReadJson(
+        Stream stream, SnapJsonOptions options, [EnumeratorCancellation] CancellationToken ct)
+    {
+        string json;
+        await using (stream.ConfigureAwait(false))
+        {
+            using JsonDocument document = await JsonDocument.ParseAsync(stream, default, ct).ConfigureAwait(false);
+            json = WriteIndented(document.RootElement, options);
+        }
+
+        yield return json.AsMemory();
+    }
+
+    private static string WriteIndented(JsonElement element, SnapJsonOptions options) =>
+        WriteIndented(
+            JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            options.HasFlag(SnapJsonOptions.SortKeys) ? writer => WriteSorted(writer, element) : element.WriteTo);
+
+    /// <summary>
+    /// Writes the properties of every object in ordinal order of their names. Array elements keep
+    /// their order, and so do properties with the same name (<c>OrderBy</c> is stable).
+    /// </summary>
+    private static void WriteSorted(Utf8JsonWriter writer, JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                writer.WriteStartObject();
+                foreach (JsonProperty property in element.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal))
+                {
+                    writer.WritePropertyName(property.Name);
+                    WriteSorted(writer, property.Value);
+                }
+
+                writer.WriteEndObject();
+                break;
+
+            case JsonValueKind.Array:
+                writer.WriteStartArray();
+                foreach (JsonElement item in element.EnumerateArray())
+                {
+                    WriteSorted(writer, item);
+                }
+
+                writer.WriteEndArray();
+                break;
+
+            default:
+                element.WriteTo(writer);
+                break;
+        }
     }
 
     /// <summary>Runs the writer at once, with the invariant culture (design.md §5.4).</summary>
@@ -180,10 +272,10 @@ public static class SnapFactory
     // Binary inputs (design.md §6.4)
 
     public static BinarySnap CreateBinary(ReadOnlySpan<byte> bytes, SnapshotTarget target) =>
-        new(bytes, target with { IsBinary = true });
+        new(bytes, target with { Format = SnapshotFormat.Binary });
 
     public static BinarySnap CreateBinary(ReadOnlySequence<byte> bytes, SnapshotTarget target) =>
-        new(bytes.ToArray(), target with { IsBinary = true });
+        new(bytes.ToArray(), target with { Format = SnapshotFormat.Binary });
 
     /// <summary>Runs the writer at once.</summary>
     public static BinarySnap CreateBinary<T>(T value, SnapBinaryWriter<T> writer, SnapshotTarget target)
@@ -192,14 +284,14 @@ public static class SnapFactory
 
         ArrayBufferWriter<byte> buffer = new();
         writer(buffer, value);
-        return new(buffer.WrittenSpan, target with { IsBinary = true });
+        return new(buffer.WrittenSpan, target with { Format = SnapshotFormat.Binary });
     }
 
     /// <summary>Reads the stream when the snapshot runs and disposes it.</summary>
     public static AsyncBinarySnap CreateBinary(Stream stream, SnapshotTarget target)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        return new(new AsyncBinaryState(stream, target with { IsBinary = true }, CancellationToken.None));
+        return new(new AsyncBinaryState(stream, target with { Format = SnapshotFormat.Binary }, CancellationToken.None));
     }
 
     // Asynchronous sources (design.md §5): read when the snapshot runs

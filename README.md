@@ -91,12 +91,15 @@ Add the received files to `.gitignore`, and mark binary snapshots as binary in `
 
 ```gitignore
 *.received.txt
+*.received.json
 *.received.bin
 ```
 
 ```gitattributes
 *.expected.bin binary
 ```
+
+If a tool formats the JSON files of your repository (Prettier, for example), tell it to ignore `*.expected.json`. A formatter can put a short array on one line, and then the snapshot no longer matches.
 
 ## The `snapit` tool
 
@@ -107,7 +110,7 @@ snapit accept [--filter <pattern>] [path...]    # rename received snapshots to e
 
 Each `path` is a directory or one received or expected file. The tool searches a directory recursively, except for `bin/` and `obj/`. The default is the current directory.
 
-`--filter` keeps the snapshots whose name matches a pattern. The name is the file name without `.received.txt` or `.received.bin`. `*` matches any number of characters, `?` matches one, and case is ignored. The pattern must match the whole name:
+`--filter` keeps the snapshots whose name matches a pattern. The name is the file name without `.received.txt`, `.received.json` or `.received.bin`. `*` matches any number of characters, `?` matches one, and case is ignored. The pattern must match the whole name:
 
 ```shell
 snapit accept --filter "OrderTests.*"      # every snapshot of OrderTests
@@ -176,8 +179,7 @@ The tests need their source directory at run time. If you copy only the build ou
 | `string`, `ReadOnlySpan<char>` | The text |
 | `Snap($"...")` | The text, formatted with the invariant culture |
 | Any object: `Snap(value)` | `value.ToString()`, with the invariant culture. Records work well. SNAP002 warns when the type does not override `ToString()` |
-| `Snap(value, MyJsonContext.Default.Order)` | Indented JSON, see [JSON](#json) |
-| `Utf8JsonReader` | One JSON value, written again as indented JSON |
+| `SnapJson(...)` | Indented JSON, from a value or from JSON that you already have, see [JSON](#json) |
 | `Snap(value, (writer, v) => ...)` | The text that your code writes to a `TextWriter` |
 | `ReadOnlySpan<byte>`, `ReadOnlySequence<byte>` | The bytes decoded as UTF-8 |
 | `Stream`, `TextReader`, `PipeReader` | Read asynchronously, in chunks, and disposed afterwards |
@@ -270,17 +272,50 @@ There is no global setting: tests that run in parallel must not change each othe
 
 ## JSON
 
-Pass the `JsonTypeInfo` of a `JsonSerializerContext`. This is safe under NativeAOT:
+`SnapJson` writes indented JSON to `*.expected.json` and `*.received.json`. For a value, pass the `JsonTypeInfo` of a `JsonSerializerContext`. This is safe under NativeAOT:
 
 ```csharp
 [JsonSerializable(typeof(Order))]
 public partial class MyJsonContext : JsonSerializerContext;
 
 [Test]
-public Task Json() => Snap(order, MyJsonContext.Default.Order);
+public Task Json() => SnapJson(order, MyJsonContext.Default.Order);
 ```
 
-SnapIt always indents the output with 2 spaces and does not escape non-ASCII text. It keeps the order of the properties.
+For JSON that you already have, pass the text, the UTF-8 bytes or a stream:
+
+```csharp
+[Test]
+public async Task Response()
+{
+    string body = await client.GetStringAsync("/orders/1");
+    await SnapJson(body);
+}
+
+[Test]
+public Task File() => SnapJson(System.IO.File.OpenRead("orders.json"));   // read asynchronously, then disposed
+```
+
+| Input | Notes |
+| --- | --- |
+| `SnapJson(value, jsonTypeInfo)` | Serializes the value |
+| `SnapJson(string)` | The text must be one JSON value |
+| `SnapJson(ReadOnlySpan<byte>)`, `byte[]` | UTF-8. A leading byte order mark is ignored |
+| `SnapJson(Stream)` | UTF-8, read when the snapshot runs. A leading byte order mark is ignored |
+| `SnapJson(Utf8JsonReader)` | One JSON value from the reader's position. What follows it is not read |
+
+SnapIt always indents the output with 2 spaces and does not escape non-ASCII text. It keeps the order of the properties and the text of numbers (`1.0` stays `1.0`).
+
+When the order of the properties is not stable, for example the keys of a `Dictionary` or the response of another service, sort them:
+
+```csharp
+[Test]
+public Task Sorted() => SnapJson(body, SnapJsonOptions.SortKeys);
+```
+
+`SortKeys` sorts the properties of every object by name, also in nested objects and in objects inside arrays. The comparison is ordinal, so upper-case letters come before lower-case letters. Array elements keep their order.
+
+`From`, `To`, `Split`, `Replace` and the other steps work on the indented text, as they do after `Snap`. The file keeps the `.json` extension, also when the content that is left is not valid JSON.
 
 To leave out a property or change a value, add a modifier to the resolver. This needs no SnapIt API:
 
@@ -305,10 +340,8 @@ private static readonly JsonSerializerOptions Options = new()
 };
 
 [Test]
-public Task JsonWithoutDate() => Snap(order, (JsonTypeInfo<Order>)Options.GetTypeInfo(typeof(Order)));
+public Task JsonWithoutDate() => SnapJson(order, (JsonTypeInfo<Order>)Options.GetTypeInfo(typeof(Order)));
 ```
-
-To format JSON that you already have as bytes, wrap it in a reader: `Snap(new Utf8JsonReader(bytes))`.
 
 ## Binary snapshots
 
@@ -335,7 +368,7 @@ Errors in the input or in the arguments are **not** `SnapItException`, so `catch
 
 | Exception | When |
 | --- | --- |
-| `JsonException` | Invalid JSON in a `Utf8JsonReader`, or a failure in the serializer |
+| `JsonException` | Invalid JSON given to `SnapJson`, or a failure in the serializer |
 | `ArgumentException`, `ArgumentNullException` | A `null` or empty argument, such as an empty marker |
 | `InvalidOperationException` | A `Snap` call that the generator did not intercept, or a `default` builder |
 | `RegexMatchTimeoutException` | A regex in `Replace` or `Line.Matches` that takes too long |

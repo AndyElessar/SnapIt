@@ -29,7 +29,19 @@ public class InputTypesTests
     public Task RecordToString() => Snap(Sample);
 
     [Test]
-    public Task Json() => Snap(Sample, OrderContext.Default.Order);
+    public Task Json() => SnapJson(Sample, OrderContext.Default.Order);
+
+    [Test]
+    public Task JsonSorted() => SnapJson(Sample, OrderContext.Default.Order, SnapJsonOptions.SortKeys);
+
+    [Test]
+    public Task JsonText() => SnapJson("""{"id":1,"tags":["a","b"],"price":12.50}""");
+
+    [Test]
+    public Task JsonBytesSorted() => SnapJson("""{"b":1,"a":{"d":2,"c":3}}"""u8, SnapJsonOptions.SortKeys);
+
+    [Test]
+    public Task JsonStream() => SnapJson(new MemoryStream("""{"id":1,"tags":["a","b"]}"""u8.ToArray()));
 
     // The README's way to leave out a property: a modifier on the resolver, no SnapIt API
     private static readonly JsonSerializerOptions WithoutTotal = new()
@@ -52,7 +64,7 @@ public class InputTypesTests
     };
 
     [Test]
-    public Task JsonWithModifier() => Snap(Sample, (JsonTypeInfo<Order>)WithoutTotal.GetTypeInfo(typeof(Order)));
+    public Task JsonWithModifier() => SnapJson(Sample, (JsonTypeInfo<Order>)WithoutTotal.GetTypeInfo(typeof(Order)));
 
     [Test]
     public Task Lines() => SnapLines(["first", "second", "third"]).Exclude(l => l.SequenceEqual("second"));
@@ -88,7 +100,7 @@ public class InputTypesTests
             .Include(Line.StartsWith("keep"));
 
     [Test]
-    public Task JsonReader() => Snap(new Utf8JsonReader("""{"id":1,"tags":["a","b"],"price":12.50}"""u8));
+    public Task JsonReader() => SnapJson(new Utf8JsonReader("""{"id":1,"tags":["a","b"],"price":12.50}"""u8));
 
     [Test]
     public Task PipeReaderLines() =>

@@ -5,8 +5,11 @@ namespace SnapIt.Tool;
 /// <summary>The received file of a snapshot and the expected file next to it (design.md §11.1).</summary>
 internal readonly record struct SnapshotPair(string ReceivedPath, string ExpectedPath, bool IsBinary)
 {
-    /// <summary>The snapshot name: the file name without <c>.received.txt</c> or <c>.received.bin</c>.</summary>
-    public string Name => Path.GetFileName(ReceivedPath)[..^".received.txt".Length];
+    /// <summary>The extensions of snapshot files: text, JSON (<c>SnapJson</c>) and binary (<c>SnapBinary</c>).</summary>
+    private static readonly string[] Extensions = [".txt", ".json", ".bin"];
+
+    /// <summary>The snapshot name: the file name without <c>.received</c> and the extension.</summary>
+    public string Name => Path.GetFileName(ReceivedPath)[..^(".received".Length + Path.GetExtension(ReceivedPath).Length)];
 
     /// <summary>
     /// The snapshots of all paths that have a received file, in the order of their paths. A snapshot
@@ -49,7 +52,7 @@ internal readonly record struct SnapshotPair(string ReceivedPath, string Expecte
         {
             throw new UsageException(
                 $"'{path}' is not a directory or a snapshot file " +
-                "(*.received.txt, *.expected.txt, *.received.bin, *.expected.bin).");
+                "(*.received.* or *.expected.*, ending in .txt, .json or .bin).");
         }
         else if (File.Exists(pair.ReceivedPath))
         {
@@ -83,7 +86,7 @@ internal readonly record struct SnapshotPair(string ReceivedPath, string Expecte
     /// <summary>The snapshot a file belongs to, from the end of its name.</summary>
     private static bool TryParse(string path, out SnapshotPair pair, out bool isReceived)
     {
-        foreach (string extension in (ReadOnlySpan<string>)[".txt", ".bin"])
+        foreach (string extension in Extensions)
         {
             foreach (string kind in (ReadOnlySpan<string>)[".received", ".expected"])
             {

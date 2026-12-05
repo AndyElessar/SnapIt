@@ -32,10 +32,10 @@ public class InputTypesTests
                 [TUnit.Core.Test] public Task CharMemory() => Snap(new[] { "a".AsMemory() });
                 [TUnit.Core.Test] public Task ByteMemory() => Snap(new[] { new ReadOnlyMemory<byte>([1]) });
                 [TUnit.Core.Test] public Task Object() => Snap(new Person("a"));
-                [TUnit.Core.Test] public Task Json() => Snap(new Person("a"), PersonContext.Default.Person);
+                [TUnit.Core.Test] public Task Json() => SnapJson(new Person("a"), PersonContext.Default.Person);
                 [TUnit.Core.Test] public Task Lines() => SnapLines(["a", "b"]);
                 [TUnit.Core.Test] public Task Sequence() => Snap(new System.Buffers.ReadOnlySequence<byte>(new byte[] { 1 }));
-                [TUnit.Core.Test] public Task JsonReader() => Snap(new System.Text.Json.Utf8JsonReader("{}"u8));
+                [TUnit.Core.Test] public Task JsonReader() => SnapJson(new System.Text.Json.Utf8JsonReader("{}"u8));
                 [TUnit.Core.Test] public Task Interpolated() => Snap($"n={1.5}");
                 [TUnit.Core.Test] public Task Writer() => Snap(new Person("a"), (w, p) => w.Write(p.Name));
             }
@@ -154,10 +154,48 @@ public class InputTypesTests
     }
 
     [Test]
-    public async Task JsonOverload_IsIntercepted_WhenTypeInfoComesFromAnotherGenerator()
+    public async Task JsonOverloads_AreIntercepted_WithAndWithoutOptions()
+    {
+        GeneratorHarness.Result result = GeneratorHarness.Run("""
+            using System.IO;
+            using System.Text.Json;
+            using System.Text.Json.Serialization.Metadata;
+            using SnapIt;
+
+            public record Person(string Name);
+
+            public class MyTest
+            {
+                static JsonTypeInfo<Person> Info => null!;
+
+                [TUnit.Core.Test] public Task Text() => SnapJson("{}");
+                [TUnit.Core.Test] public Task TextSorted() => SnapJson("{}", SnapJsonOptions.SortKeys);
+                [TUnit.Core.Test] public Task Utf8() => SnapJson("{}"u8);
+                [TUnit.Core.Test] public Task Array() => SnapJson(new byte[] { 1 }, SnapJsonOptions.SortKeys);
+                [TUnit.Core.Test] public Task Reader() => SnapJson(new Utf8JsonReader("{}"u8), SnapJsonOptions.SortKeys).From("{");
+                [TUnit.Core.Test] public Task Value() => SnapJson(new Person("a"), Info, SnapJsonOptions.SortKeys);
+                [TUnit.Core.Test] public Task Stream() => SnapJson(new MemoryStream());
+                [TUnit.Core.Test] public async Task StreamSorted() => await SnapJson(new MemoryStream(), SnapJsonOptions.SortKeys).WithCancellation(default);
+            }
+            """);
+
+        await Assert.That(result.CompilationErrors).IsEmpty();
+        await Assert.That(result.GeneratorDiagnostics).IsEmpty();
+        await Assert.That(result.GeneratedCodeWarnings).IsEmpty();
+        await Assert.That(result.GeneratedSource!).Contains("(string arg0, global::SnapIt.SnapJsonOptions arg1)");
+        await Assert.That(result.GeneratedSource!).Contains("(global::System.ReadOnlySpan<byte> arg0, global::SnapIt.SnapJsonOptions arg1)");
+        await Assert.That(result.GeneratedSource!).Contains("(global::System.Text.Json.Utf8JsonReader arg0, global::SnapIt.SnapJsonOptions arg1)");
+        await Assert.That(result.GeneratedSource!).Contains("(global::System.IO.Stream arg0, global::SnapIt.SnapJsonOptions arg1)");
+        await Assert.That(result.GeneratedSource!).Contains("SnapFactory.CreateJson(arg0, arg1, arg2, ");
+    }
+
+    [Test]
+    [Arguments("SnapJson(new Person(\"a\"), PersonContext.Default.Person)")]
+    [Arguments("SnapJson(new Person(\"a\"), PersonContext.Default.Person, SnapIt.SnapJsonOptions.SortKeys)")]
+    public async Task JsonOverload_IsIntercepted_WhenTypeInfoComesFromAnotherGenerator(string snap)
     {
         // PersonContext.Default does not exist yet: the System.Text.Json generator adds it later
-        GeneratorHarness.Result result = GeneratorHarness.Run("""
+        GeneratorHarness.Result result = GeneratorHarness.Run($$"""
             public record Person(string Name);
 
             public partial class PersonContext : System.Text.Json.Serialization.JsonSerializerContext;
@@ -165,12 +203,27 @@ public class InputTypesTests
             public class MyTest
             {
                 [TUnit.Core.Test]
-                public Task Json() => Snap(new Person("a"), PersonContext.Default.Person);
+                public Task Json() => {{snap}};
             }
             """);
 
+        await Assert.That(result.GeneratorDiagnostics).IsEmpty();
         await Assert.That(result.GeneratedSource!).Contains(
-            "Snap0(global::Person arg0, global::System.Text.Json.Serialization.Metadata.JsonTypeInfo<global::Person> arg1)");
+            "Snap0(global::Person arg0, global::System.Text.Json.Serialization.Metadata.JsonTypeInfo<global::Person> arg1, global::SnapIt.SnapJsonOptions arg2)");
+    }
+
+    [Test]
+    public async Task JsonCall_WithoutAName_OrDiscarded_ReportsTheMethodName()
+    {
+        GeneratorHarness.Result result = GeneratorHarness.Run("""
+            public class Helper
+            {
+                public void M() { SnapJson("{}"); }
+            }
+            """);
+
+        await Assert.That(result.GeneratorDiagnostics.Select(d => d.Id)).IsEquivalentTo(["SNAP001", "SNAP009"]);
+        await Assert.That(result.GeneratorDiagnostics.All(d => d.GetMessage().Contains("SnapJson"))).IsTrue();
     }
 
     [Test]
@@ -240,7 +293,7 @@ public class InputTypesTests
 
         Diagnostic diagnostic = result.GeneratorDiagnostics.Single();
         await Assert.That(diagnostic.Id).IsEqualTo("SNAP002");
-        await Assert.That(diagnostic.GetMessage()).Contains("Snap(value, MyJsonContext.Default.MyType)");
+        await Assert.That(diagnostic.GetMessage()).Contains("SnapJson(value, MyJsonContext.Default.MyType)");
         await Assert.That(diagnostic.GetMessage()).Contains("Snap(value, (writer, v) => ...)");
         await Assert.That(diagnostic.Severity).IsEqualTo(DiagnosticSeverity.Warning);
         // A warning only: the call is still intercepted

@@ -14,18 +14,18 @@ namespace SnapIt.Internal;
 internal static class SnapshotNameRegistry
 {
     // Case-insensitive on every OS, so a collision on Windows is also found on Linux
-    private static readonly ConcurrentDictionary<string, (string RawName, bool IsBinary)> Snapshots = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, (string RawName, SnapshotFormat Format)> Snapshots = new(StringComparer.OrdinalIgnoreCase);
 
     public static void Register(SnapshotTarget target)
     {
-        // Without the extension: a name belongs to one snapshot, text or binary (design.md §4)
+        // Without the extension: a name belongs to one snapshot, text, JSON or binary (design.md §4)
         string path = Path.GetFullPath(Path.Combine(target.Directory, target.Name));
         string raw = target.RawName;
-        (string existing, bool existingIsBinary) = Snapshots.GetOrAdd(path, (raw, target.IsBinary));
-        if (existing == raw && existingIsBinary != target.IsBinary)
+        (string existing, SnapshotFormat existingFormat) = Snapshots.GetOrAdd(path, (raw, target.Format));
+        if (existing == raw && existingFormat != target.Format)
         {
             throw new SnapshotConfigurationException(
-                $"The name '{target.Name}' is used by both a text snapshot and a binary snapshot. " +
+                $"The name '{target.Name}' is used by both a {Describe(existingFormat)} snapshot and a {Describe(target.Format)} snapshot. " +
                 "Use WithCaseName(...) or WithName(...) to give each snapshot its own name.");
         }
 
@@ -38,4 +38,11 @@ internal static class SnapshotNameRegistry
                 "in a parameterized test, build the case name from the parameters.");
         }
     }
+
+    private static string Describe(SnapshotFormat format) => format switch
+    {
+        SnapshotFormat.Json => "JSON",
+        SnapshotFormat.Binary => "binary",
+        _ => "text",
+    };
 }

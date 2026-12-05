@@ -12,7 +12,7 @@ public class AcceptanceTests
 
     private SnapshotTarget Target => new(_dir, "MyTest.Method");
 
-    private SnapshotTarget BinaryTarget => Target with { IsBinary = true };
+    private SnapshotTarget BinaryTarget => Target with { Format = SnapshotFormat.Binary };
 
     /// <summary>Turns the switch on for this test only; the state follows the async flow.</summary>
     private static void Accept(bool onCi = false) => SnapshotAcceptance.Override((Requested: true, OnCi: onCi));

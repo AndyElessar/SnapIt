@@ -3,7 +3,8 @@ using System.ComponentModel;
 namespace SnapIt.Internal;
 
 /// <summary>
-/// Location of a snapshot: the directory and the file name without .expected.txt / .received.txt.
+/// Location of a snapshot: the directory and the file name without .expected.txt / .received.txt
+/// (or .json / .bin, see <see cref="SnapshotFormat"/>).
 /// The file name is <see cref="BaseName"/> followed by <see cref="Suffix"/>.
 /// </summary>
 /// <param name="Directory">Directory of the snapshot files. Created when it does not exist.</param>
@@ -69,10 +70,15 @@ public readonly record struct SnapshotTarget(string Directory, string BaseName, 
 
     public string RootDirectory => Root ?? Directory;
 
-    /// <summary>A binary snapshot (design.md §6.4): its files end in <c>.bin</c> instead of <c>.txt</c>.</summary>
-    internal bool IsBinary { get; init; }
+    /// <summary>Set by the entry point (design.md §7.1): it decides the file extension.</summary>
+    internal SnapshotFormat Format { get; init; }
 
-    private string Extension => IsBinary ? ".bin" : ".txt";
+    private string Extension => Format switch
+    {
+        SnapshotFormat.Json => ".json",
+        SnapshotFormat.Binary => ".bin",
+        _ => ".txt",
+    };
 
     public string ExpectedPath => Path.Combine(Directory, Name + ".expected" + Extension);
 

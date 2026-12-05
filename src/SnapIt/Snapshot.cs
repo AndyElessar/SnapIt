@@ -51,20 +51,6 @@ public static class Snapshot
     public static WholeSnap Snap(object? value) => throw NotIntercepted();
 
     /// <summary>
-    /// Creates a snapshot of the value serialized as indented JSON with source-generated metadata
-    /// (NativeAOT-safe).
-    /// </summary>
-    public static WholeSnap Snap<T>(T value, JsonTypeInfo<T> typeInfo) => throw NotIntercepted();
-
-    /// <summary>
-    /// Creates a snapshot of one JSON value, rewritten as indented JSON. The value is read from a copy
-    /// of the reader, so the caller's reader does not move: a new reader gives its first value, a
-    /// reader on a property name gives that property's value. Invalid JSON throws
-    /// <see cref="JsonException"/>.
-    /// </summary>
-    public static WholeSnap Snap(Utf8JsonReader reader) => throw NotIntercepted();
-
-    /// <summary>
     /// Creates a snapshot of the text that <paramref name="writer"/> writes for the value, for example
     /// with a serializer SnapIt does not know. The writer runs at once, with the invariant culture.
     /// </summary>
@@ -123,6 +109,41 @@ public static class Snapshot
     /// The reader is completed after reading.
     /// </summary>
     public static AsyncWholeSnap Snap(PipeReader reader, Encoding encoding) => throw NotIntercepted();
+
+    // JSON inputs (design.md §5.1): the snapshot is indented JSON in an .expected.json file
+
+    /// <summary>
+    /// Creates a snapshot of JSON text, rewritten as indented JSON. The text must be one JSON value;
+    /// invalid JSON throws <see cref="JsonException"/>.
+    /// </summary>
+    public static WholeSnap SnapJson(string json, SnapJsonOptions options = SnapJsonOptions.None) => throw NotIntercepted();
+
+    /// <summary>
+    /// Creates a snapshot of UTF-8 JSON, rewritten as indented JSON. The bytes must be one JSON value;
+    /// invalid JSON throws <see cref="JsonException"/>. A leading byte order mark is ignored.
+    /// </summary>
+    public static WholeSnap SnapJson(ReadOnlySpan<byte> utf8Json, SnapJsonOptions options = SnapJsonOptions.None) => throw NotIntercepted();
+
+    /// <summary>
+    /// Creates a snapshot of one JSON value, rewritten as indented JSON. The value is read from a copy
+    /// of the reader, so the caller's reader does not move: a new reader gives its first value, a
+    /// reader on a property name gives that property's value. Invalid JSON throws
+    /// <see cref="JsonException"/>.
+    /// </summary>
+    public static WholeSnap SnapJson(Utf8JsonReader reader, SnapJsonOptions options = SnapJsonOptions.None) => throw NotIntercepted();
+
+    /// <summary>
+    /// Creates a snapshot of the value serialized as indented JSON with source-generated metadata
+    /// (NativeAOT-safe).
+    /// </summary>
+    public static WholeSnap SnapJson<T>(T value, JsonTypeInfo<T> typeInfo, SnapJsonOptions options = SnapJsonOptions.None) => throw NotIntercepted();
+
+    /// <summary>
+    /// Creates a snapshot of a UTF-8 JSON stream, rewritten as indented JSON. The stream is read
+    /// asynchronously when the snapshot runs, so invalid JSON throws <see cref="JsonException"/> there.
+    /// The stream is disposed after reading. A leading byte order mark is ignored.
+    /// </summary>
+    public static AsyncWholeSnap SnapJson(Stream utf8Json, SnapJsonOptions options = SnapJsonOptions.None) => throw NotIntercepted();
 
     /// <summary>Creates a snapshot in line mode, where each element is one line.</summary>
     public static LineSnap SnapLines(IEnumerable<string> lines) => throw NotIntercepted();

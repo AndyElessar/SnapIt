@@ -68,7 +68,16 @@ public partial class SmokeTests
     public Task RecordToString() => Snap(Sample);
 
     [Test]
-    public Task Json() => Snap(Sample, OrderContext.Default.Order);
+    public Task Json() => SnapJson(Sample, OrderContext.Default.Order);
+
+    [Test]
+    public Task JsonSorted() => SnapJson(Sample, OrderContext.Default.Order, SnapJsonOptions.SortKeys);
+
+    [Test]
+    public Task JsonText() => SnapJson("""{"id":1,"tags":["a","b"],"price":12.50}""");
+
+    [Test]
+    public Task JsonStream() => SnapJson(new MemoryStream("""{"id":1,"tags":["a","b"]}"""u8.ToArray()));
 
     [Test]
     public Task Writer() => Snap(Sample, (w, v) => w.Write($"#{v.Id} {v.Customer}: {v.Total}"));
@@ -98,7 +107,7 @@ public partial class SmokeTests
     }
 
     [Test]
-    public Task JsonReader() => Snap(new Utf8JsonReader("""{"id":1,"tags":["a","b"],"price":12.50}"""u8));
+    public Task JsonReader() => SnapJson(new Utf8JsonReader("""{"id":1,"tags":["a","b"],"price":12.50}"""u8));
 
     private sealed class Segment : ReadOnlySequenceSegment<byte>
     {

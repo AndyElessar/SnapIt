@@ -47,7 +47,7 @@ internal static class Diagnostics
         }
     }
 
-    /// <summary>{0}: Snap, SnapLines or SnapBinary.</summary>
+    /// <summary>{0}: Snap, SnapLines, SnapJson or SnapBinary.</summary>
     public static readonly DiagnosticDescriptor MissingName = new(
         id: "SNAP001",
         title: "Snap is called outside a test method",
@@ -60,12 +60,12 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor MissingToString = new(
         id: "SNAP002",
         title: "Snapshot value does not override ToString",
-        messageFormat: "'{0}' does not override ToString(), so the snapshot would only contain its type name. Override ToString, pass JSON metadata such as Snap(value, MyJsonContext.Default.MyType), or pass a writer: Snap(value, (writer, v) => ...).",
+        messageFormat: "'{0}' does not override ToString(), so the snapshot would only contain its type name. Override ToString, snapshot it as JSON with SnapJson(value, MyJsonContext.Default.MyType), or pass a writer: Snap(value, (writer, v) => ...).",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
-    /// <summary>{0}: method name, {1}: Snap, SnapLines or SnapBinary.</summary>
+    /// <summary>{0}: method name, {1}: Snap, SnapLines, SnapJson or SnapBinary.</summary>
     public static readonly DiagnosticDescriptor DuplicateSnap = new(
         id: "SNAP003",
         title: "Several Snap calls share one snapshot file",
@@ -92,7 +92,7 @@ internal static class Diagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    /// <summary>{0}: Snap, SnapLines or SnapBinary.</summary>
+    /// <summary>{0}: Snap, SnapLines, SnapJson or SnapBinary.</summary>
     public static readonly DiagnosticDescriptor UnresolvedSnap = new(
         id: "SNAP006",
         title: "Snap call cannot be intercepted",
@@ -119,7 +119,7 @@ internal static class Diagnostics
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
-    /// <summary>{0}: Snap, SnapLines or SnapBinary.</summary>
+    /// <summary>{0}: Snap, SnapLines, SnapJson or SnapBinary.</summary>
     public static readonly DiagnosticDescriptor DiscardedResult = new(
         id: "SNAP009",
         title: "Snap result is not used",

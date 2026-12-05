@@ -28,8 +28,10 @@ public class InputTypesTests
     private async Task<string> Received(Func<Task> snap)
     {
         await Assert.ThrowsAsync<SnapshotMismatchException>(snap);
-        return File.ReadAllText(Target.ReceivedPath);
+        return File.ReadAllText(Directory.GetFiles(_dir).Single());   // .txt, or .json for the JSON inputs
     }
+
+    private const SnapJsonOptions NoOptions = SnapJsonOptions.None;
 
     [Test]
     public async Task Utf8Bytes_AreDecoded_AndBomIsIgnored()
@@ -185,7 +187,7 @@ public class InputTypesTests
     [Test]
     public async Task Json_IsIndented_AndKeepsNonAsciiText()
     {
-        string received = await Received(() => SnapFactory.Create(new Person("安", 30), PersonContext.Default.Person, Target));
+        string received = await Received(() => SnapFactory.CreateJson(new Person("安", 30), PersonContext.Default.Person, NoOptions, Target));
 
         await Assert.That(received).IsEqualTo("""
             {
@@ -200,10 +202,11 @@ public class InputTypesTests
     {
         // FromIndex sees the content before line endings are normalized
         string received = await Received(() =>
-            SnapFactory.Create(new Person("安", 30), PersonContext.Default.Person, Target)
+            SnapFactory.CreateJson(new Person("安", 30), PersonContext.Default.Person, NoOptions, Target)
                 .FromIndex(json => json.IndexOf(",\n  \"Age\"")));
+        File.Delete(Directory.GetFiles(_dir).Single());
         string fromReader = await Received(() =>
-            SnapFactory.Create(new Utf8JsonReader("""{"a":1,"b":2}"""u8), Target)
+            SnapFactory.CreateJson(new Utf8JsonReader("""{"a":1,"b":2}"""u8), NoOptions, Target)
                 .FromIndex(json => json.IndexOf(",\n  \"b\"")));
 
         await Assert.That(received).IsEqualTo(",\n  \"Age\": 30\n}");
@@ -319,7 +322,7 @@ public class InputTypesTests
     {
         byte[] json = Encoding.UTF8.GetBytes("""{"b":1.0,"a":"café","a":[true,null]}""");
 
-        string received = await Received(() => SnapFactory.Create(new Utf8JsonReader(json), Target));
+        string received = await Received(() => SnapFactory.CreateJson(new Utf8JsonReader(json), NoOptions, Target));
 
         await Assert.That(received).IsEqualTo("""
             {
@@ -338,7 +341,7 @@ public class InputTypesTests
     [Arguments(5)]   // On StartArray
     public async Task JsonReader_OnPropertyNameOrStartArray_ReadsTheArray(int reads)
     {
-        string received = await Received(() => SnapFactory.Create(ReaderAt(SmallJson, reads), Target));
+        string received = await Received(() => SnapFactory.CreateJson(ReaderAt(SmallJson, reads), NoOptions, Target));
 
         await Assert.That(received).IsEqualTo("[\n  1,\n  2\n]");
     }
@@ -346,7 +349,7 @@ public class InputTypesTests
     [Test]
     public async Task JsonReader_OnPrimitive_ReadsOnlyThatValue()
     {
-        string received = await Received(() => SnapFactory.Create(ReaderAt(SmallJson, 3), Target));
+        string received = await Received(() => SnapFactory.CreateJson(ReaderAt(SmallJson, 3), NoOptions, Target));
 
         await Assert.That(received).IsEqualTo("1");
     }
@@ -354,7 +357,7 @@ public class InputTypesTests
     [Test]
     public async Task JsonReader_OnStartObject_ReadsTheWholeObject()
     {
-        string received = await Received(() => SnapFactory.Create(ReaderAt(SmallJson, 1), Target));
+        string received = await Received(() => SnapFactory.CreateJson(ReaderAt(SmallJson, 1), NoOptions, Target));
 
         await Assert.That(received).IsEqualTo("{\n  \"id\": 1,\n  \"items\": [\n    1,\n    2\n  ],\n  \"name\": \"x\"\n}");
     }
@@ -362,7 +365,7 @@ public class InputTypesTests
     [Test]
     public async Task JsonReader_ReadsOnlyOneValue_AndIgnoresTheRest()
     {
-        string received = await Received(() => SnapFactory.Create(new Utf8JsonReader("""{"a":1} not json"""u8), Target));
+        string received = await Received(() => SnapFactory.CreateJson(new Utf8JsonReader("""{"a":1} not json"""u8), NoOptions, Target));
 
         await Assert.That(received).IsEqualTo("{\n  \"a\": 1\n}");
     }
@@ -379,7 +382,7 @@ public class InputTypesTests
         {
             Utf8JsonReader reader = ReaderAt(SmallJson, 1);
             long consumed = reader.BytesConsumed;
-            Task task = SnapFactory.Create(reader, Target);
+            Task task = SnapFactory.CreateJson(reader, NoOptions, Target);
             return (consumed, reader.BytesConsumed, task);
         }
     }
@@ -389,7 +392,7 @@ public class InputTypesTests
     {
         ReadOnlySequence<byte> sequence = Segments.Split(Encoding.UTF8.GetBytes("""{"name":"中文"}"""), 3, 11);
 
-        string received = await Received(() => SnapFactory.Create(new Utf8JsonReader(sequence), Target));
+        string received = await Received(() => SnapFactory.CreateJson(new Utf8JsonReader(sequence), NoOptions, Target));
 
         await Assert.That(received).IsEqualTo("{\n  \"name\": \"中文\"\n}");
     }
@@ -397,7 +400,7 @@ public class InputTypesTests
     [Test]
     public async Task JsonReader_InvalidJson_ThrowsJsonException()
     {
-        await Assert.ThrowsAsync<JsonException>(() => SnapFactory.Create(new Utf8JsonReader("""{"a":}"""u8), Target));
+        await Assert.ThrowsAsync<JsonException>(() => SnapFactory.CreateJson(new Utf8JsonReader("""{"a":}"""u8), NoOptions, Target));
         await Assert.That(Directory.GetFiles(_dir)).IsEmpty();
     }
 
@@ -405,7 +408,7 @@ public class InputTypesTests
     public async Task JsonReader_IncompleteJson_ThrowsJsonException()
     {
         await Assert.ThrowsAsync<JsonException>(() =>
-            SnapFactory.Create(new Utf8JsonReader("""{"a":"""u8, isFinalBlock: false, state: default), Target));
+            SnapFactory.CreateJson(new Utf8JsonReader("""{"a":"""u8, isFinalBlock: false, state: default), NoOptions, Target));
     }
 
     [Test]
@@ -415,7 +418,7 @@ public class InputTypesTests
         int[] numbers = [.. Enumerable.Range(0, 20_000)];
         byte[] json = Encoding.UTF8.GetBytes($"[{string.Join(',', numbers)}]");
 
-        string received = await Received(() => SnapFactory.Create(new Utf8JsonReader(json), Target));
+        string received = await Received(() => SnapFactory.CreateJson(new Utf8JsonReader(json), NoOptions, Target));
 
         await Assert.That(received).IsEqualTo($"[\n  {string.Join(",\n  ", numbers)}\n]");
     }

@@ -397,6 +397,33 @@ public class AppTests
         await Assert.That(output).IsEqualTo("No received files found.\n");
     }
 
+    // ----- JSON snapshots (SnapJson): found, named, diffed and accepted as text -----
+
+    [Test]
+    public async Task Json_IsDiffedAsText_AndAccepted()
+    {
+        Write("{\n  \"a\": 1\n}", "Api.Order.expected.json");
+        Write("{\n  \"a\": 2\n}", "Api.Order.received.json");
+
+        (int exitCode, string output, _) = Run("diff", "--filter", "api.order");
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(output).IsEqualTo(
+            $$"""
+            --- expected: {{At("Api.Order.expected.json")}}
+            +++ received: {{At("Api.Order.received.json")}}
+            @@ -1,3 +1,3 @@
+             {
+            -  "a": 1
+            +  "a": 2
+             }
+
+            """);
+
+        await Assert.That(Accepted(At("Api.Order.expected.json"))).IsEquivalentTo(["Api.Order.expected.json"]);
+        await Assert.That(File.ReadAllText(At("Api.Order.expected.json"))).IsEqualTo("{\n  \"a\": 2\n}");
+    }
+
     // ----- diff: binary -----
 
     private static byte[] Bytes(int count) => [.. Enumerable.Range(0, count).Select(value => (byte)value)];

@@ -46,7 +46,7 @@ return Snap(result);
 - `Snap` is a static method on `SnapIt.Snapshot`.
 - `build/SnapIt.targets` adds `<Using Include="SnapIt.Snapshot" Static="true" />` automatically. Set `SnapItImplicitUsings=false` to turn it off. This lives in a `.targets` file (not `.props`) because only then are properties set in the user's project file visible.
 - `Snap()` returns a **lazy builder**. Methods on the chain only record settings. The comparison runs when the builder is **implicitly converted to `Task`**, so test methods do not need `async`. Builders also expose `GetAwaiter()`, so `await Snap(...)` works in async test methods.
-  - Synchronous sources (`string`, spans, `ReadOnlySequence<byte>`, `Utf8JsonReader`): the builder is a ref struct, uses synchronous IO, and returns a completed `Task`.
+  - Synchronous sources (`string`, spans, `ReadOnlySequence<byte>`, the JSON inputs other than `Stream`): the builder is a ref struct, uses synchronous IO, and returns a completed `Task`.
   - Asynchronous sources (`IAsyncEnumerable`, `Stream`, `TextReader`, `PipeReader`): the builder (`AsyncWholeSnap`, and `AsyncLineSnap` after `Split`) is a `readonly struct`, not a ref struct, and runs a real async flow. It wraps one reference to the recorded settings, so a builder step allocates only the new settings record. `default(AsyncWholeSnap)` has no settings and throws `InvalidOperationException` when used. It records every step (§6) and only reads the source when the snapshot runs. `.WithCancellation(ct)` cancels reading. After reading, the same whole/line mode logic as for synchronous sources runs, so the results are the same.
 - `SnapBinary(...)` is the entry point for binary snapshots (§6.4). It follows the same rules: a lazy builder (`BinarySnap`, or `AsyncBinarySnap` for a `Stream`) that compares when it is converted to `Task` or awaited.
 - If a `Snap()` call is not intercepted, its body throws `InvalidOperationException` explaining that the generator is not enabled.
@@ -98,20 +98,20 @@ The generator references `Microsoft.CodeAnalysis.CSharp` 5.0, so consumers need 
 | ID | Severity | Condition |
 | --- | --- | --- |
 | SNAP001 | Error | `Snap` is called outside a test method and the chain has no `WithName`. With `WithName` (for example in a shared helper) the call is intercepted normally, using the enclosing class and member name as the default base name |
-| SNAP002 | Warning | The snapshot value is a class/struct that does not override `ToString()`, and no `JsonTypeInfo` is given. Records, enums, tuples, anonymous types and BCL types override it. No warning when the static type is `object`, an interface, or a type parameter, because the runtime type is unknown |
+| SNAP002 | Warning | The snapshot value is a class/struct that does not override `ToString()`. The message suggests `SnapJson(value, jsonTypeInfo)` or a writer. Records, enums, tuples, anonymous types and BCL types override it. No warning when the static type is `object`, an interface, or a type parameter, because the runtime type is unknown |
 | SNAP003 | Error | One test method (including its lambdas and local functions) contains more than one `Snap` call without `WithName` or `WithCaseName`. Reported on every such call after the first. The message suggests `.WithCaseName("...")`, which keeps the generated `{ClassName}.{MethodName}`, so renaming the class or method still renames the file |
 | SNAP004 | Error | A parameterized test calls `Snap`, but the referenced test framework version does not have the API for reading argument values (for example MSTest before 4.2, or xUnit v2) |
 | SNAP005 | Error | User code uses a type from the `SnapIt.Internal` namespace (reported by an analyzer; generated code is not checked) |
-| SNAP006 | Error | A call to SnapIt's `Snap`/`SnapLines` cannot be resolved while the generator runs, so it would not be intercepted and would fail at run time. Two causes: another compile error in the call (the generator cannot tell this from the next cause, so the message names both), or an argument type that another source generator adds. Fix for the second: cast the argument, for example `Snap((object)value)`. The JSON overload is resolved by its shape instead (§5) |
+| SNAP006 | Error | A call to SnapIt's `Snap`/`SnapLines` cannot be resolved while the generator runs, so it would not be intercepted and would fail at run time. Two causes: another compile error in the call (the generator cannot tell this from the next cause, so the message names both), or an argument type that another source generator adds. Fix for the second: cast the argument, for example `Snap((object)value)`. The generic overloads (`SnapJson(value, jsonTypeInfo)` and the writers) are resolved by their shape instead (§5) |
 | SNAP007 | Error | Two intercepted calls would use the same snapshot file: same snapshot directory and same compile-time name, ignoring case. Covers classes with the same name in different namespaces, overloads with the same parameter names, and equal constant `WithName`/`WithCaseName` values (after making them shell-safe). Unnamed calls in one method are left to SNAP003. Not checked when a non-constant `WithName`/`WithCaseName` decides the name |
 | SNAP008 | Warning | A parameterized test has a parameter (or collection element) type that does not override `ToString()`, so every case would get the same file name. Not reported when the chain has `WithCaseName`. The message suggests overriding `ToString()` or building a case name from the parameters with `WithCaseName` |
 | SNAP009 | Error | The result of a `Snap`/`SnapLines` chain is thrown away, so the comparison never runs and the test passes without checking anything (§3). Reported for an expression statement (`Snap(x);`, also in an async method without `await`), a `void` expression body (`void M() => Snap(x);`, `Action a = () => Snap(x);`), and a discard (`_ = Snap(x);`). Not reported when the result is stored and then never used (`Task t = Snap(x);` without `await`), which would need flow analysis |
 | SNAP010 | Warning | A synchronous `Snap` gets a string collection whose static type is not exactly `IEnumerable<string>` (`string[]`, `List<string>`, `IReadOnlyList<string>`, ...). Its elements are joined without separators, which is rarely what `Snap(File.ReadAllLines(path))` means. The message suggests `SnapLines(...)`. To join on purpose, cast to `IEnumerable<string>` (`Snap((IEnumerable<string>)lines)`) or use `string.Concat`. Not reported when the static type is `IEnumerable<string>`, as for iterators and LINQ that stream tokens, nor for `ReadOnlyMemory` fragments |
 | SNAP011 | Warning | A parameterized test (parameters other than `CancellationToken`) gives `WithCaseName` a compile-time constant, so every case gets the same file name. The message suggests building the name from the parameters, for example `WithCaseName($"after_{id}")`. Only checks whether the argument is constant; no flow analysis. The run-time registry (§8) also catches non-constant names that turn out equal |
 
-- Every rule that names `Snap` also covers `SnapLines` and `SnapBinary`. The messages of SNAP001, SNAP003, SNAP006, SNAP007 and SNAP009 name the method that was called.
+- Every rule that names `Snap` also covers `SnapLines`, `SnapJson` and `SnapBinary`. The messages of SNAP001, SNAP003, SNAP006, SNAP007 and SNAP009 name the method that was called.
 - SNAP002 and SNAP010 only check the one-argument `Snap(object?)` and `Snap(IEnumerable<string>)` overloads, so they never fire for a writer overload (§5.4, §6.4).
-- A text snapshot and a binary snapshot with the same name count as the same snapshot, although their files differ in extension. This holds for SNAP003, SNAP007 and the run-time registry (§8). Use `WithCaseName` to keep both in one test. This keeps one rule: a name belongs to one snapshot.
+- A text snapshot, a JSON snapshot (`SnapJson`) and a binary snapshot with the same name count as the same snapshot, although their files differ in extension. This holds for SNAP003, SNAP007 and the run-time registry (§8). Use `WithCaseName` to keep both in one test. This keeps one rule: a name belongs to one snapshot.
 
 ### Generated-Code-Only APIs
 
@@ -134,12 +134,10 @@ Diagnostic rules are tracked in `AnalyzerReleases.Shipped.md` / `AnalyzerRelease
 | `PipeReader` | Whole | Read as UTF-8, asynchronously, the same way as `Stream` (§5.2) |
 | Interpolated string: `Snap($"...")` | Whole | Formatted with `InvariantCulture` through `InvariantInterpolatedStringHandler` (§5.3) |
 | class / struct / record: `Snap(object? value)` | Whole | Uses `ToString()` with `CultureInfo.CurrentCulture` set to `InvariantCulture` during the call (§5.3). `null` becomes the text `null`. SNAP002 warns when the type does not override `ToString()` |
-| `Snap<T>(T value, JsonTypeInfo<T>)` | Whole | Serialized with `Utf8JsonWriter`, always indented. The indentation setting of the `JsonTypeInfo` is ignored. Non-ASCII text is kept as is (`UnsafeRelaxedJsonEscaping`) unless the context sets its own encoder |
-| `Utf8JsonReader` | Whole | One JSON value, rewritten as indented JSON (§5.1) |
 | `Snap<T>(T value, SnapWriter<T> writer)` | Whole | The writer turns the value into text (§5.4) |
 | Any byte input with an `Encoding`: `Snap(bytes, encoding)` | Whole | Decoded with that encoding instead of UTF-8 (§5.5) |
 
-Binary inputs use `SnapBinary` and are listed in §6.4.
+JSON inputs use `SnapJson` and are listed in §5.1. Binary inputs use `SnapBinary` and are listed in §6.4.
 
 - `IEnumerable<ReadOnlySpan<...>>` is not supported. Iterators cannot yield ref structs (CS9267), so such sources are rarely practical. Use the `ReadOnlyMemory` versions instead.
 - The `ToString()` overload takes `object?`, not a generic `T`. A generic `Snap<T>(T)` would win overload resolution for every argument (identity conversion), so a `List<string>` would print its type name instead of using the `IEnumerable<string>` overload.
@@ -147,32 +145,58 @@ Binary inputs use `SnapBinary` and are listed in §6.4.
 - Synchronous sources are read **when `Snap()` is called**, not when the snapshot runs. SnapIt enumerates an `IEnumerable`, calls `ToString()`, serializes JSON and decodes UTF-8 right away. Only the comparison is lazy (§3). `FromIndex`/`ToIndex` callbacks and `Replace` also run at once (so a `RegexMatchTimeoutException` comes from there). So the `Snap()` call itself throws an exception that happens while reading, such as an iterator that throws or invalid JSON. Asynchronous sources return it as a faulted `Task`. A test fails either way, and `Assert.ThrowsAsync(() => Snap(...))` catches both, because it runs the call inside the lambda.
   - `WholeSnap` is not lazy. It must stay a ref struct to hold span sources, and a lambda cannot capture a ref struct. A lazy version would need a separate field for each kind of source (`Func<string>`, `Utf8JsonReader`, `ReadOnlySpan<byte>`, ...). `From`/`To`/`FromIndex`/`ToIndex` would also have to change from running at once to being recorded. The only gain is the same exception timing as asynchronous sources. Speed and memory stay the same, because the content is read whole either way.
 - `Stream` and `TextReader` sources are owned by the snapshot: they are disposed after reading, so `Snap(File.OpenRead(path))` needs no `using`. A `Stream` is read as UTF-8 unless it starts with a byte order mark of another encoding.
-- Generators do not see each other's output. `MyContext.Default.Type` comes from the System.Text.Json source generator and does not exist while SnapIt's generator runs, so `Snap(value, MyContext.Default.Type)` does not bind yet. The generator then resolves the two-argument generic call itself, with `T` taken from the first argument. In the final compilation the call binds to the same method.
-  - `Snap<T>(T, JsonTypeInfo<T>)` and `Snap<T>(T, SnapWriter<T>)` have the same shape, so the generator constructs both with `T` and asks `SemanticModel.ClassifyConversion` which parameter type the second argument converts to. A method group or a delegate value selects the writer overload.
-  - A lambda is matched to the overload whose second parameter is a delegate type, without `ClassifyConversion`. A lambda whose body calls code that does not exist yet (for example a serializer's generated resolver) has no conversion, which is why the call did not bind.
-  - When the second argument converts to neither (its type does not exist yet), the JSON overload is used: this is the `MyContext.Default.Type` case.
-  - Known limit: a `SnapWriter<T>` value that another source generator produces is also an unknown type. The generator takes it for the JSON overload, and the generated code then fails to compile. Wrap it in a lambda: `Snap(value, (w, v) => Generated.Write(w, v))`.
-  - `SnapBinary<T>(T, SnapBinaryWriter<T>)` is the only generic two-argument `SnapBinary`, so it is resolved by shape alone.
+- Generators do not see each other's output. `MyContext.Default.Type` comes from the System.Text.Json source generator and does not exist while SnapIt's generator runs, so `SnapJson(value, MyContext.Default.Type)` does not bind yet. The same happens to a writer lambda whose body calls code that another generator adds. The generator then resolves the generic call itself, with `T` taken from the first argument. In the final compilation the call binds to the same method.
+  - Each entry point has only one generic overload: `SnapJson<T>(T, JsonTypeInfo<T>, SnapJsonOptions)`, `Snap<T>(T, SnapWriter<T>)` and `SnapBinary<T>(T, SnapBinaryWriter<T>)`. So the method name and the number of arguments (two, or three with the options of `SnapJson`) are enough, and the type of the second argument is not needed.
+  - This is one reason why JSON has its own method name. When `Snap` had both a `JsonTypeInfo<T>` and a `SnapWriter<T>` overload, the generator had to guess between them for an argument of an unknown type.
 - `ReadOnlySequence<byte>` and `PipeReader` have their own overloads. Without them they would bind to `Snap(object?)`, which prints the type name. `System.IO.Pipelines` is part of the shared framework on `net10.0` and later, so SnapIt needs no extra package.
 
-### 5.1 `Utf8JsonReader`
+### 5.1 JSON (`SnapJson`)
 
-- Signature: `Snap(Utf8JsonReader reader)`, **by value**. The snapshot reads a copy, so the caller's reader does not move. To snapshot part of a document and then keep reading, the caller keeps its own reader.
-- Which value is read follows `JsonDocument.ParseValue(ref reader)`:
-  - `TokenType == None` (a new reader): the first value.
-  - On `StartObject` / `StartArray`: the whole object or array.
-  - On `PropertyName`: the value of that property.
-  - On a primitive value: only that value.
-  - Only **one** value is read. Content after it is neither read nor validated. Multiple top-level values (`AllowMultipleValues`, JSON Lines) are not supported.
-- Output format, the same as the `JsonTypeInfo` overload: indented with 2 spaces, `\n` line endings on every OS (`JsonWriterOptions.NewLine`), `UnsafeRelaxedJsonEscaping`. The line ending is fixed because markers and index callbacks see the content before normalization (§6.1).
-  - Property order is kept, nothing is sorted. Duplicate keys are kept.
+`SnapJson` writes a value, or JSON that the test already has, as indented JSON. Every overload takes `SnapJsonOptions options = SnapJsonOptions.None` as its last parameter.
+
+| Input | Builder | Notes |
+| --- | --- | --- |
+| `SnapJson<T>(T value, JsonTypeInfo<T>)` | `WholeSnap` | Serialized with `Utf8JsonWriter`. The indentation setting of the `JsonTypeInfo` is ignored. Non-ASCII text is kept as is unless the context sets its own encoder. NativeAOT-safe |
+| `SnapJson(string)` | `WholeSnap` | The text must be one JSON value |
+| `SnapJson(ReadOnlySpan<byte>)` | `WholeSnap` | UTF-8; also takes `byte[]`. Must be one JSON value. A leading byte order mark is skipped |
+| `SnapJson(Utf8JsonReader)` | `WholeSnap` | One JSON value from the reader's position (below) |
+| `SnapJson(Stream)` | `AsyncWholeSnap` | UTF-8, read asynchronously when the snapshot runs, then disposed. Must be one JSON value. A leading byte order mark is skipped |
+
+- A separate method name, like `SnapLines` and `SnapBinary`:
+  - `Snap(string)` and `Snap(Stream)` already mean "this text as it is", so "format this JSON text" cannot be an overload of `Snap`.
+  - Before, the only way to format JSON bytes was `Snap(new Utf8JsonReader(bytes))`, which is hard to find, and a string had to be encoded first.
+  - All JSON snapshots have one name, so the options and the file extension (§7.1) follow one rule.
+  - `Snap<T>(T, X)` is left with one generic overload, the writer, so the generator does not have to tell `JsonTypeInfo<T>` and `SnapWriter<T>` apart (§5).
+  - There is no alias on `Snap` for the value and reader overloads: one task has one spelling.
+- There is no `SnapJson(object)`. It would need reflection-based serialization, which is not NativeAOT-safe. `SnapJson(order)` is a compile error, and the fix is to add the `JsonTypeInfo`.
+- Output format, the same for every input: indented with 2 spaces, `\n` line endings on every OS (`JsonWriterOptions.NewLine`), `UnsafeRelaxedJsonEscaping`. The line ending is fixed because markers and index callbacks see the content before normalization (§6.1).
+  - Property order is kept unless `SortKeys` is set. Duplicate keys are kept.
   - Numbers keep their original text (`1.0` stays `1.0`).
   - Strings are escaped again, so `"é"` in the input becomes `"é"`.
-  - There are no format options.
-- Both JSON inputs write into an `IBufferWriter<byte>` whose arrays come from `ArrayPool` (`PooledBufferWriter`), and the bytes are decoded to one string. Writing to a `MemoryStream` cost more than serializing. For 64K chars of JSON the step took 279 µs: serializing was 85 µs and decoding 34 µs. The rest was the stream growing and the writer copying into it.
-- JSON DOM types (`JsonDocument`, `JsonElement`, `JsonNode`) have no overload: they would change how `Snap(object?)` binds and what SNAP002 reports. Wrap the JSON in a reader, or pass a `JsonTypeInfo`.
-- Invalid or incomplete JSON (for example a reader with `isFinalBlock: false` that ends inside a value) throws the original `JsonException` from the `Snap()` call, without wrapping. The error is in the input, not in the snapshot, and the original exception has the line and byte position.
-- `Utf8JsonReader` is a ref struct, so it cannot live across `await`. Create it and call `Snap` in the same synchronous part of the method.
+  - There are no options for indentation or escaping.
+- `SnapJsonOptions` is a `[Flags]` enum with `None` and `SortKeys`.
+  - It is an argument of the entry point, not a method on the builder. `WholeSnap` is shared by all text snapshots and does not know that its content is JSON, so `.SortKeys()` would need a separate `JsonSnap` type that repeats every method of `WholeSnap` and `AsyncWholeSnap`. With an argument, the entry point writes the final text at once and returns the builders that exist. `WholeSnap` does not have to be lazy for this (§5).
+  - An enum, not a `bool`: `SnapJson(json, true)` does not say what it does, and a later option needs no new parameter. Adding an optional parameter to a public method is a binary breaking change.
+  - `SortKeys` sorts the properties of every object by name, also in nested objects and in objects inside arrays. It is for content whose property order is not stable: the keys of a `Dictionary` or a `HashSet`, extension data, or the response of another service. Properties of a class are serialized in declaration order and do not need it.
+    - The comparison is ordinal (`StringComparer.Ordinal`) on the unescaped name, so the result is the same under every culture and on every OS.
+    - Array elements keep their order: the order of an array has a meaning in JSON.
+    - Properties with the same name keep their relative order (the sort is stable).
+    - The value overload serializes to a `JsonDocument` first (`JsonSerializer.SerializeToDocument`) and writes that sorted. Only calls with `SortKeys` pay for this second pass.
+- Text, bytes and streams must be **one** JSON value: anything but white space after it throws `JsonException`. These inputs are a whole document, and a snapshot that silently drops the rest would hide a bug. Only the reader overload stops after one value, because a reader has a position inside a larger document.
+- `SnapJson(Utf8JsonReader reader)` takes the reader **by value**. The snapshot reads a copy, so the caller's reader does not move. To snapshot part of a document and then keep reading, the caller keeps its own reader.
+  - Which value is read follows `JsonDocument.ParseValue(ref reader)`:
+    - `TokenType == None` (a new reader): the first value.
+    - On `StartObject` / `StartArray`: the whole object or array.
+    - On `PropertyName`: the value of that property.
+    - On a primitive value: only that value.
+  - Content after the value is neither read nor validated. Multiple top-level values (`AllowMultipleValues`, JSON Lines) are not supported.
+  - A byte order mark is not skipped: the caller made the reader.
+  - `Utf8JsonReader` is a ref struct, so it cannot live across `await`. Create it and call `SnapJson` in the same synchronous part of the method.
+- `SnapJson(Stream)` reads the whole stream into a `JsonDocument` (`JsonDocument.ParseAsync`) when the snapshot runs, and then writes it as one chunk. JSON must be parsed whole, so memory is not bounded as it is for `Snap(Stream)`. `WithCancellation` passes its token to the parser. There is no overload with an `Encoding`: JSON input is UTF-8.
+- Invalid or incomplete JSON (for example a reader with `isFinalBlock: false` that ends inside a value) throws the original `JsonException`, without wrapping. The error is in the input, not in the snapshot, and the original exception has the line and byte position. The synchronous inputs throw from the `SnapJson()` call, and a `Stream` throws when the snapshot runs, as every asynchronous source does (§5).
+- The files are `*.expected.json` / `*.received.json` (§7.1).
+- The synchronous inputs write into an `IBufferWriter<byte>` whose arrays come from `ArrayPool` (`PooledBufferWriter`), and the bytes are decoded to one string. Writing to a `MemoryStream` cost more than serializing. For 64K chars of JSON the step took 279 µs: serializing was 85 µs and decoding 34 µs. The rest was the stream growing and the writer copying into it.
+- JSON DOM types (`JsonDocument`, `JsonElement`, `JsonNode`) have no overload yet. They can be added to `SnapJson` without changing how `Snap(object?)` binds. Until then: `SnapJson(element.GetRawText())` or `SnapJson(node.ToJsonString())`. `ReadOnlySequence<byte>`, `PipeReader` and `HttpContent` inputs can be added the same way.
 
 ### 5.2 `PipeReader`
 
@@ -358,7 +382,7 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
 - The builders only have `WithName` and `WithCaseName` (and `WithCancellation` on `AsyncBinarySnap`). There is no `From`/`To`/`Split`/`Replace`: they work on text.
 - Writer arguments follow §5.4: a `null` writer throws at once, a `null` value is passed on, and writing nothing gives a valid empty snapshot. Culture is not changed.
 - Files are `*.expected.bin` / `*.received.bin` (§7.1), compared byte by byte without any normalization (§7.3).
-- Git: a repository that normalizes line endings (`* text=auto`) decides by content if a file is text. So git can change the `\r\n` bytes of a `.bin` file that has no NUL bytes. Mark the files as binary in `.gitattributes`: `*.expected.bin binary`. The README says this, next to ignoring `*.received.txt` and `*.received.bin`.
+- Git: a repository that normalizes line endings (`* text=auto`) decides by content if a file is text. So git can change the `\r\n` bytes of a `.bin` file that has no NUL bytes. Mark the files as binary in `.gitattributes`: `*.expected.bin binary`. The README says this, next to ignoring `*.received.txt`, `*.received.json` and `*.received.bin`.
 - Not provided: `PipeReader` and `IAsyncEnumerable` inputs, an asynchronous writer, and a custom file extension (`WithExtension("msgpack")`). All can be added without a breaking change.
 
 ## 7. Snapshot Files
@@ -368,7 +392,11 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
 - Default format: `{ClassName}.{MethodName}@{param}={value}@{param}={value}...`
   - Accepted snapshot: `*.expected.txt`
   - Snapshot produced by this run: `*.received.txt`
-  - Binary snapshots (§6.4) use `*.expected.bin` and `*.received.bin`. The extension is fixed, because the CLI pairs received and expected files by it (§11).
+  - JSON snapshots (`SnapJson`, §5.1) use `*.expected.json` and `*.received.json`, so editors and code review show them as JSON.
+  - Binary snapshots (§6.4) use `*.expected.bin` and `*.received.bin`.
+  - The entry point alone decides the extension: `Snap` and `SnapLines` give `.txt`, `SnapJson` gives `.json` and `SnapBinary` gives `.bin`. The steps after it do not change it. So `SnapJson(json).From("\"items\"")` or `.Split()` can leave content that is not valid JSON in a `.json` file. An editor may mark it, and the comparison works as usual.
+  - The three extensions are fixed, because the CLI pairs received and expected files by them (§11). A name belongs to one snapshot whatever its extension (§4).
+  - A tool that formats the JSON files of a repository (for example Prettier in a commit hook) can change an expected file. Line endings and a final newline do not matter (§7.3), but a short array put on one line is a mismatch. The README says to make such tools ignore `*.expected.json`.
 - File names only use characters that need no quoting or escaping in PowerShell or bash: letters, digits, and `. _ - + = @`.
   - `@` separates the parameter part. It never appears in class, method, or parameter names, and in values it becomes `_`, so the parameter part can always be parsed.
   - Brackets, commas, parentheses, and spaces are avoided: `[` `]` are wildcards in both shells, and `,` splits arguments in PowerShell.
@@ -496,7 +524,7 @@ The numbers in this document come from a small console program that is not in th
   | `Split()`, match | 0.295 → 0.087 | 0.501 → 0.414 | 3.50 → 1.12 | 51.4 → 12.6 | 78 MB → 1 KB |
   | `Split()` with CRLF, match | 0.302 → 0.091 | 0.483 → 0.432 | 2.87 → 1.28 | 48.7 → 13.4 | 77 MB → 1 KB |
   | `SnapLines`, match | 0.290 → 0.088 | 0.414 → 0.318 | 3.21 → 0.98 | 49.4 → 10.0 | 98 MB → 1.3 MB |
-  | `Snap(value, JsonTypeInfo)`, match | 0.307 → 0.097 | 0.785 → 0.747 | 5.83 → 4.60 | 62.0 → 35.4 | 151 MB → 22 MB |
+  | `SnapJson(value, JsonTypeInfo)`, match | 0.307 → 0.097 | 0.785 → 0.747 | 5.83 → 4.60 | 62.0 → 35.4 | 151 MB → 22 MB |
   | `Snap(TextReader)`, match | 1.000 → 0.089 | 1.660 → 0.125 | 9.75 → 0.44 | 89.8 → 5.08 | 19 KB → 2 KB |
   | `Snap(Stream)`, match | 0.989 → 0.090 | 1.601 → 0.121 | 9.71 → 0.48 | 86.8 → 5.36 | 22 KB → 5 KB |
   | `SnapBinary(span)`, match | 0.272 → 0.079 | 0.276 → 0.084 | 0.49 → 0.22 | 3.68 → 2.35 | 9.8 MB → 1 KB |
@@ -598,7 +626,7 @@ Usage examples are in the [README](../../README.md). The `SnapIt.*.IntegrationTe
 
 ## 11. CLI Tool: SnapIt.Tool
 
-Reads `*.received.txt` and `*.expected.txt` (and the `.bin` files of binary snapshots) and shows the differences to users or AI agents.
+Reads `*.received.txt` and `*.expected.txt` (and the `.json` files of `SnapJson` and the `.bin` files of binary snapshots) and shows the differences to users or AI agents. JSON snapshots are text: they are found, diffed and accepted the same way as `.txt` files.
 
 ### 11.1 Commands
 
@@ -610,12 +638,12 @@ Reads `*.received.txt` and `*.expected.txt` (and the `.bin` files of binary snap
 - Each `path` can be a directory or a single file (received or expected). Without a path, the current directory is used.
 - Several paths give the snapshots of all of them. A snapshot that two paths both reach is handled once (paths are compared ignoring case, as the run-time registry does, §8). This is also how a glob works in bash: the shell turns `*.received.txt` into several paths.
 - `--filter <pattern>` keeps the snapshots whose name matches the pattern. It is the way to select by name in PowerShell, which does not expand a glob for a program.
-  - The name is the file name without `.received.txt` or `.received.bin`, for example `OrderTests.Discount@level=gold`.
+  - The name is the file name without `.received.txt`, `.received.json` or `.received.bin`, for example `OrderTests.Discount@level=gold`.
   - `*` matches any number of characters and `?` matches one. The pattern must match the whole name, ignoring case: `OrderTests` matches nothing, `OrderTests.*` matches every snapshot of the class.
   - It applies to every path, also to a single file. The option may come before or after the paths, and only once.
   - Matching uses `FileSystemName.MatchesSimpleExpression` from the BCL. There is no `**`: a directory is already searched recursively, and a full glob would need another package.
 - For a directory, the tool finds `*.received.txt` files recursively, except in `bin/` and `obj/`, and pairs each with `*.expected.txt` by file name prefix. It handles the files in the order of their paths (ordinal).
-- For a single file, the name says which snapshot is meant. The file itself does not have to exist. So `snapit diff "<received path>"` from a failure message (§9) still works after the test passed and the received file is gone. It then reports that there are no received files. A path that is not a directory and does not end in `.received.txt`, `.expected.txt`, `.received.bin` or `.expected.bin` is a usage error.
+- For a single file, the name says which snapshot is meant. The file itself does not have to exist. So `snapit diff "<received path>"` from a failure message (§9) still works after the test passed and the received file is gone. It then reports that there are no received files. A path that is not a directory and does not end in `.received` or `.expected` followed by `.txt`, `.json` or `.bin` is a usage error.
 - No received files: prints `No received files found.`
 - `accept` prints `accepted: <expected path>` for each file.
 - `--help` or `-h` anywhere on the command line prints the usage and exits with 0. No command, an unknown command, an unknown option (anything else that starts with `-`), `--filter` without a pattern or `--filter` twice is a usage error.

@@ -22,8 +22,8 @@ internal static class App
         expected file. The default is the current directory.
 
         --filter keeps the snapshots whose name matches the pattern, for example "OrderTests.*".
-        The name is the file name without .received.txt or .received.bin. * matches any number
-        of characters and ? matches one. Case is ignored.
+        The name is the file name without .received.txt, .received.json or .received.bin.
+        * matches any number of characters and ? matches one. Case is ignored.
 
         Exit codes: 0 no differences, 1 differences found, 2 usage or IO error
 

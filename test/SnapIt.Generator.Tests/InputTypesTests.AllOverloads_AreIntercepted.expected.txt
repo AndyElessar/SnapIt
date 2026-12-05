@@ -16,55 +16,55 @@ namespace SnapIt.Generated
 {
     file static class SnapInterceptors
     {
-        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "RxptYwWLVrnrnymXzpcuuaUBAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(17,45)
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "vfJA2NHxaR+duWT9juwCn6UBAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(17,45)
         public static global::SnapIt.WholeSnap Snap0(string arg0)
             => global::SnapIt.Internal.SnapFactory.Create(arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Text"));
 
-        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "RxptYwWLVrnrnymXzpcuud0BAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(18,46)
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "vfJA2NHxaR+duWT9juwCn90BAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(18,46)
         public static global::SnapIt.WholeSnap Snap1(global::System.ReadOnlySpan<char> arg0)
             => global::SnapIt.Internal.SnapFactory.Create(arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Chars"));
 
-        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "RxptYwWLVrnrnymXzpcuuR0CAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(19,45)
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "vfJA2NHxaR+duWT9juwCnx0CAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(19,45)
         public static global::SnapIt.WholeSnap Snap2(global::System.ReadOnlySpan<byte> arg0)
             => global::SnapIt.Internal.SnapFactory.Create(arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Utf8"));
 
-        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "RxptYwWLVrnrnymXzpcuuVsCAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(20,50)
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "vfJA2NHxaR+duWT9juwCn1sCAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(20,50)
         public static global::SnapIt.WholeSnap Snap3(global::System.Collections.Generic.IEnumerable<string> arg0)
             => global::SnapIt.Internal.SnapFactory.Create(arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Fragments"));
 
-        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "RxptYwWLVrnrnymXzpcuubICAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(21,51)
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "vfJA2NHxaR+duWT9juwCn7ICAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(21,51)
         public static global::SnapIt.WholeSnap Snap4(global::System.Collections.Generic.IEnumerable<global::System.ReadOnlyMemory<char>> arg0)
             => global::SnapIt.Internal.SnapFactory.Create(arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.CharMemory"));
 
-        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "RxptYwWLVrnrnymXzpcuuQQDAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(22,51)
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "vfJA2NHxaR+duWT9juwCnwQDAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(22,51)
         public static global::SnapIt.WholeSnap Snap5(global::System.Collections.Generic.IEnumerable<global::System.ReadOnlyMemory<byte>> arg0)
             => global::SnapIt.Internal.SnapFactory.Create(arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.ByteMemory"));
 
-        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "RxptYwWLVrnrnymXzpcuuWEDAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(23,47)
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "vfJA2NHxaR+duWT9juwCn2EDAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(23,47)
         public static global::SnapIt.WholeSnap Snap6(object? arg0)
             => global::SnapIt.Internal.SnapFactory.Create(arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Object"));
 
-        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "RxptYwWLVrnrnymXzpcuuaQDAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(24,45)
-        public static global::SnapIt.WholeSnap Snap7(global::Person arg0, global::System.Text.Json.Serialization.Metadata.JsonTypeInfo<global::Person> arg1)
-            => global::SnapIt.Internal.SnapFactory.Create(arg0, arg1, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Json"));
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "vfJA2NHxaR+duWT9juwCn6QDAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(24,45)
+        public static global::SnapIt.WholeSnap Snap7(global::Person arg0, global::System.Text.Json.Serialization.Metadata.JsonTypeInfo<global::Person> arg1, global::SnapIt.SnapJsonOptions arg2)
+            => global::SnapIt.Internal.SnapFactory.CreateJson(arg0, arg1, arg2, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Json"));
 
-        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "RxptYwWLVrnrnymXzpcuuQYEAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(25,46)
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "vfJA2NHxaR+duWT9juwCnwoEAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(25,46)
         public static global::SnapIt.LineSnap Snap8(global::System.Collections.Generic.IEnumerable<string> arg0)
             => global::SnapIt.Internal.SnapFactory.CreateLines(arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Lines"));
 
-        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "RxptYwWLVrnrnymXzpcuuU0EAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(26,49)
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "vfJA2NHxaR+duWT9juwCn1EEAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(26,49)
         public static global::SnapIt.WholeSnap Snap9(global::System.Buffers.ReadOnlySequence<byte> arg0)
             => global::SnapIt.Internal.SnapFactory.Create(arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Sequence"));
 
-        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "RxptYwWLVrnrnymXzpcuucIEAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(27,51)
-        public static global::SnapIt.WholeSnap Snap10(global::System.Text.Json.Utf8JsonReader arg0)
-            => global::SnapIt.Internal.SnapFactory.Create(arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.JsonReader"));
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "vfJA2NHxaR+duWT9juwCn8YEAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(27,51)
+        public static global::SnapIt.WholeSnap Snap10(global::System.Text.Json.Utf8JsonReader arg0, global::SnapIt.SnapJsonOptions arg1)
+            => global::SnapIt.Internal.SnapFactory.CreateJson(arg0, arg1, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.JsonReader"));
 
-        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "RxptYwWLVrnrnymXzpcuuSkFAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(28,53)
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "vfJA2NHxaR+duWT9juwCnzEFAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(28,53)
         public static global::SnapIt.WholeSnap Snap11(ref global::SnapIt.InvariantInterpolatedStringHandler arg0)
             => global::SnapIt.Internal.SnapFactory.Create(ref arg0, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Interpolated"));
 
-        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "RxptYwWLVrnrnymXzpcuuWkFAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(29,47)
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "vfJA2NHxaR+duWT9juwCn3EFAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(29,47)
         public static global::SnapIt.WholeSnap Snap12(global::Person arg0, global::SnapIt.SnapWriter<global::Person> arg1)
             => global::SnapIt.Internal.SnapFactory.Create(arg0, arg1, new global::SnapIt.Internal.SnapshotTarget("C:\\repo\\tests", "MyTest.Writer"));
     }
