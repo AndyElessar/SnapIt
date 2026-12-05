@@ -122,18 +122,17 @@ internal static class InterceptorEmitter
         string source = Literal(call.Directory);
         string project = Literal(settings.ProjectDirectory);
 
-        if (call.ClassDirectory is not null)
-        {
-            return ($"global::SnapIt.Internal.SnapshotDirectory.Resolve({source}, {project}, null, {Literal(call.ClassDirectory)})", source);
-        }
-
         // The global option needs the project directory; without it the option cannot be applied
-        if (settings.GlobalDirectory is not null && settings.ProjectDirectory.Length > 0)
+        bool hasGlobal = settings.GlobalDirectory is not null && settings.ProjectDirectory.Length > 0;
+        if (!hasGlobal && call.LocalDirectories.Length == 0)
         {
-            return ($"global::SnapIt.Internal.SnapshotDirectory.Resolve({source}, {project}, {Literal(settings.GlobalDirectory)}, null)", project);
+            return (source, null);
         }
 
-        return (source, null);
+        // The options stack: global, then each class from the outside in, then the method
+        string global = hasGlobal ? Literal(settings.GlobalDirectory!) : "null";
+        string locals = string.Concat(call.LocalDirectories.Select(d => ", " + Literal(d)));
+        return ($"global::SnapIt.Internal.SnapshotDirectory.Resolve({source}, {project}, {global}{locals})", hasGlobal ? project : source);
     }
 
     private static string Literal(string value) => SymbolDisplay.FormatLiteral(value, quote: true);

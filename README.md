@@ -179,7 +179,11 @@ SnapIt writes snapshot files next to the source file of the test class. To put t
 | --- | --- | --- |
 | none | `<project>/Features/OrderTests.cs` | `<project>/Features/` |
 | `[SnapItOptions(Directory = "Snapshots")]` on the class | `<project>/Features/OrderTests.cs` | `<project>/Features/Snapshots/` |
+| The same, and `[SnapItOptions(Directory = "Slow")]` on the method | `<project>/Features/OrderTests.cs` | `<project>/Features/Snapshots/Slow/` |
 | `[assembly: SnapItGlobalOptions(Directory = "Snapshots")]` | `<project>/Features/OrderTests.cs` | `<project>/Snapshots/Features/` |
+| The global option, and `[SnapItOptions(Directory = "Orders")]` on the class | `<project>/Features/OrderTests.cs` | `<project>/Snapshots/Features/Orders/` |
+
+The options stack from the outside in: the global option, then each class from the outermost to the innermost, then the method. Each directory is appended to the one before it. An absolute path drops what came before it.
 
 The tests need their source directory at run time. If you copy only the build output to another machine and run it there, the tests fail with `SnapshotConfigurationException`.
 

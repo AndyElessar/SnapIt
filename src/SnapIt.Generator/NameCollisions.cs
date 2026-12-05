@@ -41,22 +41,18 @@ internal static class NameCollisions
     /// </summary>
     private static string DirectoryKey(SnapCall call, ProjectSettings settings)
     {
-        string source = Normalize(call.Directory);
-        if (call.ClassDirectory is not null)
+        string key = Normalize(call.Directory);
+        if (settings.GlobalDirectory is not null && settings.ProjectDirectory.Length > 0)
         {
-            return source + "|" + Normalize(call.ClassDirectory);
+            // The global directory keeps the class file's location inside the project
+            string project = Normalize(settings.ProjectDirectory);
+            bool inside = key.Equals(project, StringComparison.OrdinalIgnoreCase)
+                || key.StartsWith(project + "/", StringComparison.OrdinalIgnoreCase);
+            key = "global|" + Normalize(settings.GlobalDirectory) + "|" + (inside ? key : project);
         }
 
-        if (settings.GlobalDirectory is null)
-        {
-            return source;
-        }
-
-        // The global directory keeps the class file's location inside the project
-        string project = Normalize(settings.ProjectDirectory);
-        bool inside = source.Equals(project, StringComparison.OrdinalIgnoreCase)
-            || source.StartsWith(project + "/", StringComparison.OrdinalIgnoreCase);
-        return "global|" + Normalize(settings.GlobalDirectory) + "|" + (inside ? source : project);
+        // The class and method options are appended in order
+        return call.LocalDirectories.Aggregate(key, (current, local) => current + "|" + Normalize(local));
     }
 
     private static string Normalize(string path) => path.Replace('\\', '/').TrimEnd('/');

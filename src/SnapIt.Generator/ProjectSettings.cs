@@ -35,18 +35,22 @@ internal sealed record ProjectSettings(string ProjectDirectory, string? GlobalDi
         return null;
     }
 
-    /// <summary>Reads <c>[SnapItOptions]</c> from the type or, for nested types, the nearest outer type that has it.</summary>
-    public static string? ReadClassDirectory(INamedTypeSymbol type)
+    /// <summary>
+    /// Reads every <c>[SnapItOptions]</c> directory that applies to a member, in the order they stack
+    /// (design.md §7.2): the outermost type first, the member itself last.
+    /// </summary>
+    public static List<string> ReadLocalDirectories(ISymbol member)
     {
-        for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
+        List<string> directories = [];
+        for (ISymbol? current = member; current is not null and not INamespaceSymbol; current = current.ContainingType)
         {
             string? directory = ReadDirectory(current.GetAttributes(), ClassOptionsAttribute);
             if (directory is not null)
             {
-                return directory;
+                directories.Insert(0, directory);
             }
         }
 
-        return null;
+        return directories;
     }
 }

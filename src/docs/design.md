@@ -447,19 +447,26 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
 
 - Default: the directory of the test class source file.
 - `[assembly: SnapItGlobalOptions(Directory = "...")]`: a relative path is based on the project directory, followed by the path of the test class file relative to the project.
-- `[SnapItOptions(Directory = "...")]`: a relative path is based on the directory of the test class file. It takes precedence over the global option. On a nested class, the nearest enclosing class with the attribute applies.
-- Absolute paths are used as they are.
+- `[SnapItOptions(Directory = "...")]` goes on a class or on a method.
+- The options stack from the outside in, and each level is appended to the level before it: the global option, then the classes from the outermost to the innermost, then the method. So the rule is one sentence, and a level never has to repeat the path of the level above it.
+  - With the global option: `<project>/<global>/<path of the class file in the project>/<outer class>/<inner class>/<method>/`.
+  - Without it: `<directory of the class file>/<outer class>/<inner class>/<method>/`.
+  - An absolute path at one level drops every level before it, as `Path.Combine` does. The levels after it are still appended.
+  - `..` is allowed at every level. SnapIt does not check that the result stays inside the project.
+  - The method level is the method that contains the `Snap` call in its body, also when the call is inside a lambda or a local function. An attribute on the lambda or local function itself does not count. A shared helper that is not a test method (with `WithName`, SNAP001) can have the attribute too.
 - If the global option is set but the project directory is unknown (`build_property.ProjectDir` missing, i.e. not an MSBuild build), the global option is ignored.
 - The generator writes the source directory, project directory, and option values into generated code.
 - Missing directories:
-  - The root must exist: the directory of the test class file (no option, or `SnapItOptions`) or the project directory (`SnapItGlobalOptions`). If it does not exist (for example, when only build output is run on another machine), SnapIt throws `SnapshotConfigurationException`. It tries no fallback location.
-  - SnapIt creates the snapshot directory below the root when it does not exist, so a new option works on the first run.
+  - The root must exist: the project directory when the global option applies, and otherwise the directory of the test class file. If it does not exist (for example, when only build output is run on another machine), SnapIt throws `SnapshotConfigurationException`. It tries no fallback location.
+  - SnapIt creates the snapshot directory when it does not exist, so a new option works on the first run.
 
 | Option | Test class file | Snapshot directory |
 | --- | --- | --- |
 | none | `<proj>/Features/OrderTests.cs` | `<proj>/Features/` |
-| `[SnapItOptions(Directory = "Snapshots")]` | `<proj>/Features/OrderTests.cs` | `<proj>/Features/Snapshots/` |
+| `[SnapItOptions(Directory = "Snapshots")]` on the class | `<proj>/Features/OrderTests.cs` | `<proj>/Features/Snapshots/` |
+| The same, and `[SnapItOptions(Directory = "Slow")]` on the method | `<proj>/Features/OrderTests.cs` | `<proj>/Features/Snapshots/Slow/` |
 | `[assembly: SnapItGlobalOptions(Directory = "Snapshots")]` | `<proj>/Features/OrderTests.cs` | `<proj>/Snapshots/Features/` |
+| The global option, and `[SnapItOptions(Directory = "Orders")]` on the class | `<proj>/Features/OrderTests.cs` | `<proj>/Snapshots/Features/Orders/` |
 
 ### 7.3 Format
 

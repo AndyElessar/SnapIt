@@ -21,7 +21,7 @@ namespace SnapIt.Generator;
 /// SNAP007; null when a non-constant <c>WithName</c>/<c>WithCaseName</c> decides it.
 /// </param>
 /// <param name="ParametersWithoutToString">SNAP008: test parameters whose type does not override ToString; empty when none.</param>
-/// <param name="ClassDirectory"><c>[SnapItOptions(Directory = ...)]</c> of the test class; null when not set.</param>
+/// <param name="LocalDirectories">Each <c>[SnapItOptions(Directory = ...)]</c> that applies, from the outermost class to the method; empty when none.</param>
 /// <param name="ParameterNames">
 /// Comma-separated test method parameter names. An empty entry marks an excluded parameter
 /// (for example a CancellationToken). Empty when no argument values are needed.
@@ -54,7 +54,7 @@ internal sealed record SnapCall(
     bool HasConstantCaseName,
     string? StaticName,
     ImmutableEquatableArray<ParameterWithoutToString> ParametersWithoutToString,
-    string? ClassDirectory,
+    ImmutableEquatableArray<string> LocalDirectories,
     string ParameterNames,
     string ArgumentsExpression,
     string SuppressedIds,

@@ -134,7 +134,7 @@ public class CollisionDiagnosticsTests
             }
             """);
 
-        // B has its own directory, so only A uses Snapshots/
+        // B appends its own directory, so only A uses Snapshots/ itself
         await Assert.That(Ids(result, "SNAP007")).IsEmpty();
     }
 
