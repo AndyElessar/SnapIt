@@ -308,6 +308,13 @@ public async Task Response()
 }
 
 [Test]
+public async Task ResponseStream()
+{
+    using HttpResponseMessage response = await client.GetAsync("/orders/1");
+    await SnapJson(await response.Content.ReadAsStreamAsync());   // an HttpContent has no overload: pass its stream
+}
+
+[Test]
 public Task File() => SnapJson(System.IO.File.OpenRead("orders.json"));   // read asynchronously, then disposed
 ```
 
@@ -316,7 +323,8 @@ public Task File() => SnapJson(System.IO.File.OpenRead("orders.json"));   // rea
 | `SnapJson(value, jsonTypeInfo)` | Serializes the value |
 | `SnapJson(string)` | The text must be one JSON value |
 | `SnapJson(ReadOnlySpan<byte>)`, `byte[]` | UTF-8. A leading byte order mark is ignored |
-| `SnapJson(Stream)` | UTF-8, read when the snapshot runs. A leading byte order mark is ignored |
+| `SnapJson(ReadOnlyMemory<byte>)`, `SnapJson(ReadOnlySequence<byte>)` | Same as the span |
+| `SnapJson(Stream)`, `SnapJson(PipeReader)` | UTF-8, read when the snapshot runs, then disposed or completed. A leading byte order mark is ignored |
 | `SnapJson(Utf8JsonReader)` | One JSON value from the reader's position. What follows it is not read |
 
 SnapIt always indents the output with 2 spaces and does not escape non-ASCII text. It keeps the order of the properties and the text of numbers (`1.0` stays `1.0`).

@@ -56,6 +56,53 @@ public class SnapJsonTests
     }
 
     [Test]
+    public async Task Memory_IsIndented_LikeASpan()
+    {
+        byte[] json = [.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes("""{"b":1.0,"a":"café"}""")];
+
+        string readOnly = await Received(() => SnapFactory.CreateJson((ReadOnlyMemory<byte>)json, SnapJsonOptions.None, Target));
+        string writable = await Received(() => SnapFactory.CreateJson(json.AsMemory(), SnapJsonOptions.None, Target));
+
+        await Assert.That(readOnly).IsEqualTo(Indented);
+        await Assert.That(writable).IsEqualTo(Indented);
+    }
+
+    [Test]
+    public async Task ArrayAndArraySegment_BindToTheSpanOverload()
+    {
+        byte[] json = Encoding.UTF8.GetBytes("""{"b":1.0,"a":"café"}""");
+
+        string array = await Received(() => SnapFactory.CreateJson(json, SnapJsonOptions.None, Target));
+        string segment = await Received(() => SnapFactory.CreateJson(new ArraySegment<byte>(json), SnapJsonOptions.None, Target));
+
+        await Assert.That(array).IsEqualTo(Indented);
+        await Assert.That(segment).IsEqualTo(Indented);
+    }
+
+    [Test]
+    public async Task Sequence_IsIndented_WhenTheBomAndATokenSpanSegments()
+    {
+        byte[] json = [.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes("""{"b":1.0,"a":"café"}""")];
+        System.Buffers.ReadOnlySequence<byte> sequence = Segments.Split(json, 2, 6, 20);   // Inside the BOM, "b" and "café"
+
+        string received = await Received(() => SnapFactory.CreateJson(sequence, SnapJsonOptions.None, Target));
+
+        await Assert.That(received).IsEqualTo(Indented);
+    }
+
+    [Test]
+    public async Task PipeReader_IsIndented_BomIsIgnored_AndTheReaderIsCompleted()
+    {
+        MemoryStream stream = new([.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes("""{"b":1.0,"a":"café"}""")]);
+        System.IO.Pipelines.PipeReader reader = System.IO.Pipelines.PipeReader.Create(stream);   // Completing it disposes the stream
+
+        string received = await Received(() => SnapFactory.CreateJson(reader, SnapJsonOptions.None, Target));
+
+        await Assert.That(received).IsEqualTo(Indented);
+        await Assert.That(stream.CanRead).IsFalse();
+    }
+
+    [Test]
     public async Task Stream_IsIndented_BomIsIgnored_AndTheStreamIsDisposed()
     {
         MemoryStream stream = new([.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes("""{"b":1.0,"a":"café"}""")]);
@@ -103,6 +150,18 @@ public class SnapJsonTests
     {
         await Assert.That(() => { _ = SnapFactory.CreateJson(json, SnapJsonOptions.None, Target); }).Throws<JsonException>();
         await Assert.That(() => { _ = SnapFactory.CreateJson(Encoding.UTF8.GetBytes(json), SnapJsonOptions.None, Target); }).Throws<JsonException>();
+        await Assert.That(() => { _ = SnapFactory.CreateJson(Encoding.UTF8.GetBytes(json).AsMemory(), SnapJsonOptions.None, Target); }).Throws<JsonException>();
+        await Assert.That(() => { _ = SnapFactory.CreateJson(new System.Buffers.ReadOnlySequence<byte>(Encoding.UTF8.GetBytes(json)), SnapJsonOptions.None, Target); }).Throws<JsonException>();
+        await Assert.That(Directory.GetFiles(_dir)).IsEmpty();
+    }
+
+    [Test]
+    public async Task InvalidJson_InAPipe_ThrowsJsonException_WhenTheSnapshotRuns()
+    {
+        System.IO.Pipelines.PipeReader reader = System.IO.Pipelines.PipeReader.Create(Utf8Stream("""{"a":1} {"b":2}"""));
+        AsyncWholeSnap snap = SnapFactory.CreateJson(reader, SnapJsonOptions.None, Target);   // Not read yet
+
+        await Assert.ThrowsAsync<JsonException>(() => snap);
         await Assert.That(Directory.GetFiles(_dir)).IsEmpty();
     }
 
@@ -134,6 +193,7 @@ public class SnapJsonTests
     {
         await Assert.That(() => { _ = SnapFactory.CreateJson((string)null!, SnapJsonOptions.None, Target); }).Throws<ArgumentNullException>();
         await Assert.That(() => { _ = SnapFactory.CreateJson((Stream)null!, SnapJsonOptions.None, Target); }).Throws<ArgumentNullException>();
+        await Assert.That(() => { _ = SnapFactory.CreateJson((System.IO.Pipelines.PipeReader)null!, SnapJsonOptions.None, Target); }).Throws<ArgumentNullException>();
     }
 
     // SortKeys

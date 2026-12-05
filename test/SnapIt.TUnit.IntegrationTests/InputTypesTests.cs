@@ -51,6 +51,20 @@ public class InputTypesTests
     [Test]
     public Task JsonStream() => SnapJson(new MemoryStream("""{"id":1,"tags":["a","b"]}"""u8.ToArray()));
 
+    [Test]
+    public Task JsonMemory() => SnapJson("""{"id":1,"from":"memory"}"""u8.ToArray().AsMemory());
+
+    [Test]
+    // An ArraySegment<byte> converts to a span and to a memory; the span overload has priority
+    public Task JsonArraySegment() => SnapJson(new ArraySegment<byte>("""{"id":1,"from":"segment"}"""u8.ToArray()));
+
+    [Test]
+    public Task JsonSequence() => SnapJson(new ReadOnlySequence<byte>("""{"id":1,"from":"sequence"}"""u8.ToArray()));
+
+    [Test]
+    public Task JsonPipeReader() =>
+        SnapJson(PipeReader.Create(new ReadOnlySequence<byte>("""{"b":1,"a":"pipe"}"""u8.ToArray())), SnapJsonOptions.SortKeys);
+
     // The README's way to leave out a property: a modifier on the resolver, no SnapIt API
     private static readonly JsonSerializerOptions WithoutTotal = new()
     {

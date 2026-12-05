@@ -137,13 +137,32 @@ public static class SnapFactory
     }
 
     /// <summary>The bytes must be one JSON value. A leading byte order mark is skipped.</summary>
+    [OverloadResolutionPriority(1)]   // As on Snapshot.SnapJson
     public static WholeSnap CreateJson(ReadOnlySpan<byte> utf8Json, SnapJsonOptions options, SnapshotTarget target)
     {
         ReadOnlySpan<byte> preamble = Encoding.UTF8.Preamble;
         Utf8JsonReader reader = new(utf8Json.StartsWith(preamble) ? utf8Json[preamble.Length..] : utf8Json);
+        return new(WriteWholeDocument(ref reader, options), Json(target));
+    }
+
+    public static WholeSnap CreateJson(ReadOnlyMemory<byte> utf8Json, SnapJsonOptions options, SnapshotTarget target) =>
+        CreateJson(utf8Json.Span, options, target);
+
+    /// <summary>The segments must be one JSON value. A leading byte order mark is skipped, also across segments.</summary>
+    public static WholeSnap CreateJson(ReadOnlySequence<byte> utf8Json, SnapJsonOptions options, SnapshotTarget target)
+    {
+        SequenceReader<byte> bytes = new(utf8Json);
+        bytes.IsNext(Encoding.UTF8.Preamble, advancePast: true);
+        Utf8JsonReader reader = new(bytes.UnreadSequence);
+        return new(WriteWholeDocument(ref reader, options), Json(target));
+    }
+
+    /// <summary>Reads the one JSON value that the reader's input must be.</summary>
+    private static string WriteWholeDocument(ref Utf8JsonReader reader, SnapJsonOptions options)
+    {
         using JsonDocument document = JsonDocument.ParseValue(ref reader);
         reader.Read();   // Throws when anything but white space follows the value
-        return new(WriteIndented(document.RootElement, options), Json(target));
+        return WriteIndented(document.RootElement, options);
     }
 
     /// <summary>
@@ -180,6 +199,13 @@ public static class SnapFactory
     {
         ThrowIfNullOrAtEnd(utf8Json);
         return Async((_, ct) => ReadJson(utf8Json, options, ct), Json(target));
+    }
+
+    /// <summary>Reads the pipe the same way as a stream (design.md §5.2) and completes it.</summary>
+    public static AsyncWholeSnap CreateJson(PipeReader utf8Json, SnapJsonOptions options, SnapshotTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Json);
+        return CreateJson(utf8Json.AsStream(), options, target);
     }
 
     private static SnapshotTarget Json(SnapshotTarget target) => target with { Format = SnapshotFormat.Json };

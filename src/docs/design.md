@@ -166,7 +166,8 @@ JSON inputs use `SnapJson` and are listed in §5.1. Binary inputs use `SnapBinar
   - Each entry point has only one generic overload: `SnapJson<T>(T, JsonTypeInfo<T>, SnapJsonOptions)`, `Snap<T>(T, SnapWriter<T>)` and `SnapBinary<T>(T, SnapBinaryWriter<T>)`. So the generator finds the overload from the method name and the number of arguments (two, or three with the options of `SnapJson`). It does not need the type of the second argument, which can be unknown. This is one reason why JSON has its own method name (§5.1).
 - `ReadOnlyMemory<byte>`, `ReadOnlySequence<byte>` and `PipeReader` have their own overloads. Without them they would bind to `Snap(object?)`, which prints the type name. `System.IO.Pipelines` is part of the shared framework on `net10.0` and later, so SnapIt needs no extra package.
   - A `Memory<byte>` or `ReadOnlyMemory<byte>` is the whole content, like a span, and not one fragment of a collection.
-  - `SnapJson` and `SnapBinary` have no `object` overload, so a `Memory<byte>` is a compile error there and needs `.Span`. They have no overload for it yet.
+  - `SnapJson` has the same overload, so the byte inputs of the entry points match. It has no `object` overload, so the call would be a compile error without it, not a wrong snapshot. Its span overload has `[OverloadResolutionPriority(1)]`, so an `ArraySegment<byte>` binds to the span there and is not ambiguous.
+  - `SnapBinary` has no `object` overload either, so a `Memory<byte>` is a compile error there and needs `.Span`. It has no overload for it yet.
   - `Memory<char>` and `ReadOnlyMemory<char>` need no overload: their `ToString()` returns the text.
   - An `ArraySegment<byte>` converts to both a span and a memory, so the call is ambiguous and does not compile. Use `.AsSpan()`.
   - A `byte[]` binds to the span overloads in C# 14, the default of `net10.0`. With an older `LangVersion` the call is ambiguous between the span and `object`, and needs `.AsSpan()`.
@@ -180,8 +181,11 @@ JSON inputs use `SnapJson` and are listed in §5.1. Binary inputs use `SnapBinar
 | `SnapJson<T>(T value, JsonTypeInfo<T>)` | `WholeSnap` | Serialized with `Utf8JsonWriter`. The indentation setting of the `JsonTypeInfo` is ignored. Non-ASCII text is kept as is unless the context sets its own encoder. NativeAOT-safe |
 | `SnapJson(string)` | `WholeSnap` | The text must be one JSON value |
 | `SnapJson(ReadOnlySpan<byte>)` | `WholeSnap` | UTF-8; also takes `byte[]`. Must be one JSON value. A leading byte order mark is skipped |
+| `SnapJson(ReadOnlyMemory<byte>)` | `WholeSnap` | Same as `ReadOnlySpan<byte>`. Also takes `Memory<byte>` |
+| `SnapJson(ReadOnlySequence<byte>)` | `WholeSnap` | Same as `ReadOnlySpan<byte>`. A token (or the byte order mark) may span two segments |
 | `SnapJson(Utf8JsonReader)` | `WholeSnap` | One JSON value from the reader's position (below) |
 | `SnapJson(Stream)` | `AsyncWholeSnap` | UTF-8, read asynchronously when the snapshot runs, then disposed. Must be one JSON value. A leading byte order mark is skipped |
+| `SnapJson(PipeReader)` | `AsyncWholeSnap` | Read through `PipeReader.AsStream()`, the same way as a `Stream` (§5.2), then completed |
 
 - JSON has its own method name, like `SnapLines` and `SnapBinary`:
   - `Snap(string)` and `Snap(Stream)` already mean "this text as it is", so "format this JSON text" cannot be an overload of `Snap`.
@@ -203,17 +207,18 @@ JSON inputs use `SnapJson` and are listed in §5.1. Binary inputs use `SnapBinar
     - Array elements keep their order, because the order of an array has a meaning in JSON.
     - Properties with the same name keep their relative order.
     - The value overload needs a second pass to sort. Only calls with `SortKeys` have this cost.
-- Text, bytes and streams must be one JSON value. Anything but white space after it throws `JsonException`. These inputs are a whole document, and a snapshot that silently drops the rest would hide a bug. Only the reader overload stops after one value, because a reader has a position inside a larger document.
+- Text, bytes, streams and pipes must be one JSON value. Anything but white space after it throws `JsonException`. These inputs are a whole document, and a snapshot that silently drops the rest would hide a bug. Only the reader overload stops after one value, because a reader has a position inside a larger document.
 - `SnapJson(Utf8JsonReader reader)` takes the reader by value. The snapshot reads a copy, so the caller's reader does not move. To snapshot part of a document and then continue reading, the caller keeps its own reader.
   - SnapIt reads the same value as `JsonDocument.ParseValue(ref reader)`. For example, a new reader gives the first value, and a reader on a property name gives the value of that property.
   - SnapIt does not read or validate content after the value. Multiple top-level values (`AllowMultipleValues`, JSON Lines) are not supported.
   - SnapIt does not skip a byte order mark, because the caller made the reader.
   - `Utf8JsonReader` is a ref struct, so it cannot live across `await`. Create it and call `SnapJson` in the same synchronous part of the method.
-- `SnapJson(Stream)` parses the whole stream when the snapshot runs. The parser needs the whole JSON, so memory grows with the content. (`Snap(Stream)` has bounded memory.) `WithCancellation` passes its token to the parser. There is no overload with an `Encoding`, because JSON input is UTF-8.
+- `SnapJson(Stream)` and `SnapJson(PipeReader)` parse the whole source when the snapshot runs. The parser needs the whole JSON, so memory grows with the content. (`Snap(Stream)` has bounded memory.) `WithCancellation` passes its token to the parser. There is no overload with an `Encoding`, because JSON input is UTF-8.
 - Invalid or incomplete JSON throws the original `JsonException`, without wrapping. An example is a reader with `isFinalBlock: false` that ends inside a value. The original exception has the line and byte position of the error. The synchronous inputs throw from the `SnapJson()` call. A `Stream` throws when the snapshot runs, as every asynchronous source does (§5).
 - The files are `*.expected.json` / `*.received.json` (§7.1).
 - The synchronous inputs write into a pooled `IBufferWriter<byte>`. With a `MemoryStream`, the growth of the stream and the copies cost more than serializing (§8, "Measurements").
-- JSON DOM types (`JsonDocument`, `JsonElement`, `JsonNode`) have no overload yet. They can be added to `SnapJson` without changing how `Snap(object?)` binds. Until then, use `SnapJson(element.GetRawText())` or `SnapJson(node.ToJsonString())`. `ReadOnlySequence<byte>`, `PipeReader` and `HttpContent` inputs can be added the same way.
+- JSON DOM types (`JsonDocument`, `JsonElement`, `JsonNode`) have no overload yet. They can be added to `SnapJson` without changing how `Snap(object?)` binds. Until then, use `SnapJson(element.GetRawText())` or `SnapJson(node.ToJsonString())`.
+- There is no `HttpContent` overload. `SnapJson(await response.Content.ReadAsStreamAsync())` is one line already. An overload would also have to decide who disposes the response, and a text `Snap(HttpContent)` that reads the charset header would have to follow.
 
 ### 5.2 `PipeReader`
 

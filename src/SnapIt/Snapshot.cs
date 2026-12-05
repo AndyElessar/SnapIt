@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.IO.Pipelines;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
@@ -133,7 +134,18 @@ public static class Snapshot
     /// Creates a snapshot of UTF-8 JSON, rewritten as indented JSON. The bytes must be one JSON value;
     /// invalid JSON throws <see cref="JsonException"/>. A leading byte order mark is ignored.
     /// </summary>
+    [OverloadResolutionPriority(1)]   // An ArraySegment<byte> converts to a span and to a memory: take the span
     public static WholeSnap SnapJson(ReadOnlySpan<byte> utf8Json, SnapJsonOptions options = SnapJsonOptions.None) => throw NotIntercepted();
+
+    /// <inheritdoc cref="SnapJson(ReadOnlySpan{byte}, SnapJsonOptions)"/>
+    public static WholeSnap SnapJson(ReadOnlyMemory<byte> utf8Json, SnapJsonOptions options = SnapJsonOptions.None) => throw NotIntercepted();
+
+    /// <summary>
+    /// Creates a snapshot of UTF-8 JSON in one or more segments, rewritten as indented JSON. The
+    /// segments must be one JSON value; invalid JSON throws <see cref="JsonException"/>. A leading
+    /// byte order mark is ignored.
+    /// </summary>
+    public static WholeSnap SnapJson(ReadOnlySequence<byte> utf8Json, SnapJsonOptions options = SnapJsonOptions.None) => throw NotIntercepted();
 
     /// <summary>
     /// Creates a snapshot of one JSON value, rewritten as indented JSON. The value is read from a copy
@@ -156,6 +168,12 @@ public static class Snapshot
     /// stream that is already at its end throws <see cref="ArgumentException"/>.
     /// </summary>
     public static AsyncWholeSnap SnapJson(Stream utf8Json, SnapJsonOptions options = SnapJsonOptions.None) => throw NotIntercepted();
+
+    /// <summary>
+    /// Creates a snapshot of a UTF-8 JSON pipe, rewritten as indented JSON, and completes the reader.
+    /// The pipe is read asynchronously when the snapshot runs, the same way as a <see cref="Stream"/>.
+    /// </summary>
+    public static AsyncWholeSnap SnapJson(PipeReader utf8Json, SnapJsonOptions options = SnapJsonOptions.None) => throw NotIntercepted();
 
     /// <summary>Creates a snapshot in line mode, where each element is one line.</summary>
     public static LineSnap SnapLines(IEnumerable<string> lines) => throw NotIntercepted();

@@ -195,6 +195,10 @@ public class InputTypesTests
                 [TUnit.Core.Test] public Task Value() => SnapJson(new Person("a"), Info, SnapJsonOptions.SortKeys);
                 [TUnit.Core.Test] public Task Stream() => SnapJson(new MemoryStream());
                 [TUnit.Core.Test] public async Task StreamSorted() => await SnapJson(new MemoryStream(), SnapJsonOptions.SortKeys).WithCancellation(default);
+                [TUnit.Core.Test] public Task Memory() => SnapJson(new byte[] { 1 }.AsMemory());
+                [TUnit.Core.Test] public Task Segment() => SnapJson(new System.ArraySegment<byte>(new byte[] { 1 })).WithCaseName("span");
+                [TUnit.Core.Test] public Task Sequence() => SnapJson(new System.Buffers.ReadOnlySequence<byte>(new byte[] { 1 }), SnapJsonOptions.SortKeys);
+                [TUnit.Core.Test] public Task Pipe() => SnapJson(System.IO.Pipelines.PipeReader.Create(new MemoryStream()));
             }
             """);
 
@@ -205,6 +209,9 @@ public class InputTypesTests
         await Assert.That(result.GeneratedSource!).Contains("(global::System.ReadOnlySpan<byte> arg0, global::SnapIt.SnapJsonOptions arg1)");
         await Assert.That(result.GeneratedSource!).Contains("(global::System.Text.Json.Utf8JsonReader arg0, global::SnapIt.SnapJsonOptions arg1)");
         await Assert.That(result.GeneratedSource!).Contains("(global::System.IO.Stream arg0, global::SnapIt.SnapJsonOptions arg1)");
+        await Assert.That(result.GeneratedSource!).Contains("(global::System.ReadOnlyMemory<byte> arg0, global::SnapIt.SnapJsonOptions arg1)");
+        await Assert.That(result.GeneratedSource!).Contains("(global::System.Buffers.ReadOnlySequence<byte> arg0, global::SnapIt.SnapJsonOptions arg1)");
+        await Assert.That(result.GeneratedSource!).Contains("(global::System.IO.Pipelines.PipeReader arg0, global::SnapIt.SnapJsonOptions arg1)");
         await Assert.That(result.GeneratedSource!).Contains("SnapFactory.CreateJson(arg0, arg1, arg2, ");
     }
 
