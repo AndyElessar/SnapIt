@@ -16,4 +16,4 @@ SNAP008 | SnapIt | Warning | Test parameter type does not override ToString
 SNAP009 | SnapIt | Error | Snap result is not used
 SNAP010 | SnapIt | Warning | String collection is joined without separators
 SNAP011 | SnapIt | Warning | Case name of a parameterized test is a constant
-SNAP012 | SnapIt | Error | Async lambda is used as a synchronous writer
+SNAP012 | SnapIt | Error | Async code is used as a synchronous writer

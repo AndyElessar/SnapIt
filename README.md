@@ -431,7 +431,7 @@ The generator reports mistakes at compile time:
 | SNAP009 | Error | The result of `Snap` is thrown away, so nothing is compared |
 | SNAP010 | Warning | `Snap` gets a string collection such as `string[]`. You probably want `SnapLines` |
 | SNAP011 | Warning | A parameterized test gives `WithCaseName` a constant |
-| SNAP012 | Error | An `async` lambda is the writer of the synchronous `Snap(value, writer)` or `SnapBinary(value, writer)`. Add a `CancellationToken` parameter to use the asynchronous writer |
+| SNAP012 | Error | An `async` lambda or an `async void` method is the writer of the synchronous `Snap(value, writer)` or `SnapBinary(value, writer)`. Add a `CancellationToken` parameter and return `Task` to use the asynchronous writer |
 
 ## License
 

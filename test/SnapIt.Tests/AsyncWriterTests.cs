@@ -181,6 +181,55 @@ public class AsyncWriterTests
     }
 
     [Test]
+    public async Task Text_WriterThatIgnoresTheToken_DoesNotHoldACancelledSnapshot()
+    {
+        TaskCompletionSource never = new();
+        using CancellationTokenSource cts = new(TimeSpan.FromMilliseconds(50));
+
+        Task snapshot = SnapFactory.Create(1, (_, _, _) => never.Task, Target).WithCancellation(cts.Token);
+        Task finished = await Task.WhenAny(snapshot, Task.Delay(TimeSpan.FromSeconds(10)));
+
+        await Assert.That(finished).IsSameReferenceAs(snapshot);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => snapshot);
+        never.SetResult();   // Let the abandoned writer end
+    }
+
+    [Test]
+    public async Task Text_WriterException_AfterAToMarkerStoppedReading_StillFailsTheSnapshot()
+    {
+        InvalidOperationException error = new("boom");
+
+        Exception? thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            SnapFactory.Create(
+                new string('y', 1000),
+                async (w, v, ct) =>
+                {
+                    await w.WriteAsync("a STOP b");
+                    for (int i = 0; i < 1000; i++)   // 1 MB: more than the pipe holds, so reading has stopped by now
+                    {
+                        await w.WriteAsync(v.AsMemory(), ct);
+                    }
+
+                    throw error;
+                },
+                Target)
+                .To("STOP"));
+
+        await Assert.That(thrown).IsSameReferenceAs(error);
+    }
+
+    [Test]
+    public async Task Text_ALoneSurrogate_BecomesTheReplacementCharacter_AndMatchesAfterAccepting()
+    {
+        string received = await ReceivedText(() => SnapFactory.Create("a\uD83Db", (w, v, _) => w.WriteAsync(v), Target));
+        File.Move(TextPath, Path.Combine(_dir, "MyTest.Method.expected.txt"));
+
+        await SnapFactory.Create("a\uD83Db", (w, v, _) => w.WriteAsync(v), Target);
+
+        await Assert.That(received).IsEqualTo("a�b");
+    }
+
+    [Test]
     public async Task Text_NullWriterThrowsAtOnce_ANullValueIsPassedOn_AndWritingNothingIsEmpty()
     {
         await Assert.That(() => { _ = SnapFactory.Create(1, (AsyncSnapWriter<int>)null!, Target); }).Throws<ArgumentNullException>();
@@ -293,6 +342,20 @@ public class AsyncWriterTests
             SnapFactory.CreateBinary(1, (_, _, ct) => Task.Delay(Timeout.Infinite, ct), Target).WithCancellation(cts.Token));
 
         await Assert.That(Directory.GetFiles(_dir)).IsEmpty();
+    }
+
+    [Test]
+    public async Task Binary_WriterThatIgnoresTheToken_DoesNotHoldACancelledSnapshot()
+    {
+        TaskCompletionSource never = new();
+        using CancellationTokenSource cts = new(TimeSpan.FromMilliseconds(50));
+
+        Task snapshot = SnapFactory.CreateBinary(1, (_, _, _) => never.Task, Target).WithCancellation(cts.Token);
+        Task finished = await Task.WhenAny(snapshot, Task.Delay(TimeSpan.FromSeconds(10)));
+
+        await Assert.That(finished).IsSameReferenceAs(snapshot);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => snapshot);
+        never.SetResult();   // Let the abandoned writer end
     }
 
     [Test]

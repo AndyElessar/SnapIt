@@ -12,6 +12,7 @@ internal sealed class WriterStream(Func<Stream, CancellationToken, Task> write) 
 {
     private Stream? _reader;
     private Task? _writing;
+    private CancellationToken _cancellationToken;
 
     /// <summary>The writer starts at the first read and gets the token of that read.</summary>
     public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
@@ -20,6 +21,7 @@ internal sealed class WriterStream(Func<Stream, CancellationToken, Task> write) 
         {
             Pipe pipe = new();
             _reader = pipe.Reader.AsStream();
+            _cancellationToken = cancellationToken;
 
             // On another thread: a writer that only writes synchronously would block this one,
             // which has to read
@@ -53,14 +55,15 @@ internal sealed class WriterStream(Func<Stream, CancellationToken, Task> write) 
 
     /// <summary>
     /// Stops reading and waits for the writer. After this, the pipe drops what the writer still
-    /// writes, so a writer that was stopped early (a <c>To</c> marker) runs to its end.
+    /// writes, so a writer that was stopped early (a <c>To</c> marker) runs to its end. A cancelled
+    /// token ends the wait, so a writer that ignores the token cannot hold the snapshot.
     /// </summary>
     public override async ValueTask DisposeAsync()
     {
         if (_reader is not null)
         {
             await _reader.DisposeAsync().ConfigureAwait(false);
-            await _writing!.ConfigureAwait(false);
+            await _writing!.WaitAsync(_cancellationToken).ConfigureAwait(false);
         }
 
         await base.DisposeAsync().ConfigureAwait(false);

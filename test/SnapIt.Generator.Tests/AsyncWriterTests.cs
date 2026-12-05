@@ -85,9 +85,13 @@ public class AsyncWriterTests
     [Arguments("Snap(new Person(\"a\"), async delegate(TextWriter w, Person p) { await w.WriteAsync(p.Name); })", "Snap")]
     [Arguments("SnapBinary(new Person(\"a\"), async (w, p) => await Task.Yield())", "SnapBinary")]
     [Arguments("Snap(new Person(\"a\"), async (w, p) => await Generated.WriteAsync(w, p))", "Snap")]   // Also when it does not bind yet
-    public async Task AsyncLambda_AsASynchronousWriter_ReportsSnap012(string snap, string entry)
+    [Arguments("Snap(new Person(\"a\"), WriteVoidAsync)", "Snap")]   // An async void method passed by name
+    [Arguments("Snap(new Person(\"a\"), new SnapIt.SnapWriter<Person>(WriteVoidAsync))", "Snap")]
+    public async Task AsyncLambdaOrAsyncVoidMethod_AsASynchronousWriter_ReportsSnap012(string snap, string entry)
     {
         GeneratorHarness.Result result = Run($$"""
+            static async void WriteVoidAsync(TextWriter w, Person p) => await w.WriteAsync(p.Name);
+
             [TUnit.Core.Test]
             public Task Method() => {{snap}};
             """);
@@ -96,8 +100,8 @@ public class AsyncWriterTests
         await Assert.That(diagnostic.Id).IsEqualTo("SNAP012");
         await Assert.That(diagnostic.Severity).IsEqualTo(DiagnosticSeverity.Error);
         await Assert.That(diagnostic.GetMessage()).IsEqualTo(
-            $"This async lambda is the synchronous writer of {entry}, so the snapshot is compared before the lambda has finished writing. " +
-            $"Add a CancellationToken parameter to use the asynchronous writer: {entry}(value, async (writer, v, cancellationToken) => ...).");
+            $"The writer of this {entry} call is async, but a writer with two parameters is the synchronous writer, so the snapshot is compared before the writer has finished. " +
+            $"Add a CancellationToken parameter and return Task to use the asynchronous writer: {entry}(value, async (writer, v, cancellationToken) => ...).");
     }
 
     [Test]
@@ -105,9 +109,14 @@ public class AsyncWriterTests
     [Arguments("Snap(new Person(\"a\"), async (w, p, ct) => await w.WriteAsync(p.Name))")]
     [Arguments("SnapBinary(new Person(\"a\"), (w, p) => { })")]
     [Arguments("SnapJson(\"{}\", SnapIt.SnapJsonOptions.SortKeys)")]
+    [Arguments("Snap(new Person(\"a\"), WriteNow)")]              // A synchronous method passed by name
+    [Arguments("Snap(new Person(\"a\"), WriteTaskAsync)")]        // An async Task method with a token is the asynchronous writer
     public async Task OtherWriters_DoNotReportSnap012(string snap)
     {
         GeneratorHarness.Result result = Run($$"""
+            static void WriteNow(TextWriter w, Person p) => w.Write(p.Name);
+            static async Task WriteTaskAsync(TextWriter w, Person p, CancellationToken ct) => await w.WriteAsync(p.Name);
+
             [TUnit.Core.Test]
             public Task Method() => {{snap}};
             """);

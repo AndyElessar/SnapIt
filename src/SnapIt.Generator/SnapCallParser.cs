@@ -148,7 +148,7 @@ internal static class SnapCallParser
             unsupported ? framework!.DisplayPath : "",
             unsupported ? framework!.Requirement : "",
             IsDiscarded(chain.Outermost, model, ct),
-            IsAsyncLambdaForSyncWriter(invocation, target),
+            IsAsyncCodeForSyncWriter(invocation, operation, target),
             invocation.SyntaxTree.FilePath,
             nameSyntax.Span,
             lineSpan.Span);
@@ -221,16 +221,29 @@ internal static class SnapCallParser
     };
 
     /// <summary>
-    /// SNAP012: an <c>async</c> lambda as the writer of the synchronous <c>Snap(value, writer)</c> or
-    /// <c>SnapBinary(value, writer)</c>. It is an <c>async void</c> lambda there, so the snapshot
-    /// would compare before it has finished writing.
+    /// SNAP012: an <c>async</c> lambda or an <c>async void</c> method as the writer of the synchronous
+    /// <c>Snap(value, writer)</c> or <c>SnapBinary(value, writer)</c>. It runs as <c>async void</c>
+    /// there, so the snapshot would compare before it has finished writing.
     /// </summary>
-    private static bool IsAsyncLambdaForSyncWriter(InvocationExpressionSyntax invocation, IMethodSymbol target) =>
-        target.Parameters.Length == 2
-        && target.Parameters[1].Type.Name is "SnapWriter" or "SnapBinaryWriter"
-        && invocation.ArgumentList.Arguments.Count == 2
-        && invocation.ArgumentList.Arguments[1].Expression is AnonymousFunctionExpressionSyntax function
-        && function.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword);
+    private static bool IsAsyncCodeForSyncWriter(InvocationExpressionSyntax invocation, IInvocationOperation? operation, IMethodSymbol target)
+    {
+        if (target.Parameters.Length != 2
+            || target.Parameters[1].Type.Name is not ("SnapWriter" or "SnapBinaryWriter")
+            || invocation.ArgumentList.Arguments.Count != 2)
+        {
+            return false;
+        }
+
+        // A lambda: its syntax is enough, so this also works when the call does not bind yet
+        if (invocation.ArgumentList.Arguments[1].Expression is AnonymousFunctionExpressionSyntax function)
+        {
+            return function.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword);
+        }
+
+        // A method passed by name. Only a method in source says that it is async.
+        return operation is { Arguments.Length: 2 }
+            && operation.Arguments[1].Value is IDelegateCreationOperation { Target: IMethodReferenceOperation { Method: { IsAsync: true, ReturnsVoid: true } } };
+    }
 
     /// <summary>
     /// For <c>Snap(object)</c>: the display name of the argument's type when it does not override

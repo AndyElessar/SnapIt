@@ -154,8 +154,8 @@ internal static class Diagnostics
     /// <summary>{0}: Snap or SnapBinary.</summary>
     public static readonly DiagnosticDescriptor AsyncLambdaForSyncWriter = new(
         id: "SNAP012",
-        title: "Async lambda is used as a synchronous writer",
-        messageFormat: "This async lambda is the synchronous writer of {0}, so the snapshot is compared before the lambda has finished writing. Add a CancellationToken parameter to use the asynchronous writer: {0}(value, async (writer, v, cancellationToken) => ...).",
+        title: "Async code is used as a synchronous writer",
+        messageFormat: "The writer of this {0} call is async, but a writer with two parameters is the synchronous writer, so the snapshot is compared before the writer has finished. Add a CancellationToken parameter and return Task to use the asynchronous writer: {0}(value, async (writer, v, cancellationToken) => ...).",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
