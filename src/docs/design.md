@@ -676,7 +676,10 @@ The tool reads received and expected files: `.txt`, the `.json` files of `SnapJs
 - The diff types are `internal`, so every public type of the `SnapIt` package is about writing tests. The tool does not reference the core project. It compiles the source files it needs into itself with `<Compile Include="..." />`. So the core needs no `InternalsVisibleTo`, and the tool ships no `SnapIt.dll`.
 - The diff splits lines the way line mode does, so its result follows §7.3.
 - The diff sets aside the lines that are equal at the start and at the end, and Myers only runs on the part between them. A snapshot usually differs in a few lines, so large files stay cheap.
-- It is the basic O(ND) algorithm. Its memory grows with the square of the number of differences. The linear-space variant is not needed yet.
+- It is the basic O(ND) algorithm. Its memory grows with the square of the number of differences, so the search has a limit of 1000 changed lines (about 4 MB).
+  - Above the limit, the diff shows the part between the equal start and the equal end as one block: every expected line removed, then every received line added. That is still a correct diff, but not the shortest one. Nobody reads the shortest diff of two files that differ in more than 1000 lines.
+  - Without the limit, two files of 20,000 lines with no line in common would need several GB.
+  - The limit is the same in the tool and in the failure message (§9). The linear-space variant is not needed.
 
 ### 11.5 Packaging
 

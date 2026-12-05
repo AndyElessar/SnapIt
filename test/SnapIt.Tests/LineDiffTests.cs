@@ -134,6 +134,37 @@ public class LineDiffTests
         }
     }
 
+    [Test]
+    public async Task Compute_EditsAtTheLimit_GiveTheShortestDiff()
+    {
+        // Two edits: b is removed and x is added
+        string[] edits = [.. LineDiff.Compute("a\nb\nc\nd", "a\nc\nx\nd", maxEdits: 2).Select(line => line.ToString())];
+
+        await Assert.That(edits).IsEquivalentTo([" a", "-b", " c", "+x", " d"]);
+    }
+
+    [Test]
+    public async Task Compute_MoreEditsThanTheLimit_ReplacesTheMiddleAsOneBlock()
+    {
+        string[] edits = [.. LineDiff.Compute("a\nb\nc\nd", "a\nc\nx\nd", maxEdits: 1).Select(line => line.ToString())];
+
+        await Assert.That(edits).IsEquivalentTo([" a", "-b", "-c", "+c", "+x", " d"]);
+    }
+
+    [Test]
+    public async Task Compute_DefaultLimit_KeepsLargeDifferentContentCheap()
+    {
+        // Without the limit this needs several GB (design.md §11.4)
+        string expected = string.Join('\n', Enumerable.Range(0, 20_000).Select(number => $"e{number}"));
+        string received = string.Join('\n', Enumerable.Range(0, 20_000).Select(number => $"r{number}"));
+
+        List<DiffLine> lines = LineDiff.Compute(expected, received);
+
+        await Assert.That(lines.Count).IsEqualTo(40_000);
+        await Assert.That(lines.Take(20_000).All(line => line.Kind == DiffKind.Removed)).IsTrue();
+        await Assert.That(lines.Skip(20_000).All(line => line.Kind == DiffKind.Added)).IsTrue();
+    }
+
     /// <summary>0 to 12 lines from a small alphabet, so equal lines are common.</summary>
     private static string[] RandomLines(Random random)
     {

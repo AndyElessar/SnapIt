@@ -24,11 +24,19 @@ internal readonly record struct DiffLine(DiffKind Kind, string Text)
 /// <summary>A line-based Myers diff (design.md §11.4).</summary>
 internal static class LineDiff
 {
+    /// <summary>The search keeps one array per edit, so 1000 edits need about 4 MB (design.md §11.4).</summary>
+    public const int DefaultMaxEdits = 1000;
+
     /// <summary>
     /// Every line of both sides in order, with the fewest removed and added lines. Newline style
     /// and one final newline are ignored, as in the comparison itself (design.md §7.3).
     /// </summary>
-    public static List<DiffLine> Compute(ReadOnlySpan<char> expected, ReadOnlySpan<char> received)
+    /// <remarks>
+    /// With more than <paramref name="maxEdits"/> removed and added lines, the result is not the
+    /// shortest: the lines between the equal start and the equal end are all removed, then all added.
+    /// </remarks>
+    public static List<DiffLine> Compute(
+        ReadOnlySpan<char> expected, ReadOnlySpan<char> received, int maxEdits = DefaultMaxEdits)
     {
         string[] a = SplitLines(expected);
         string[] b = SplitLines(received);
@@ -47,9 +55,9 @@ internal static class LineDiff
         }
 
         List<DiffLine> lines = new(Math.Max(a.Length, b.Length));
-        AddSame(lines, a.AsSpan(0, prefix));
-        AddMiddle(lines, a.AsSpan(prefix..^suffix), b.AsSpan(prefix..^suffix));
-        AddSame(lines, a.AsSpan(a.Length - suffix));
+        AddAll(lines, a.AsSpan(0, prefix), DiffKind.Same);
+        AddMiddle(lines, a.AsSpan(prefix..^suffix), b.AsSpan(prefix..^suffix), maxEdits);
+        AddAll(lines, a.AsSpan(a.Length - suffix), DiffKind.Same);
         return lines;
     }
 
@@ -66,11 +74,11 @@ internal static class LineDiff
         return lines is [""] ? [] : [.. lines];
     }
 
-    private static void AddSame(List<DiffLine> lines, ReadOnlySpan<string> same)
+    private static void AddAll(List<DiffLine> lines, ReadOnlySpan<string> texts, DiffKind kind)
     {
-        foreach (string line in same)
+        foreach (string text in texts)
         {
-            lines.Add(new DiffLine(DiffKind.Same, line));
+            lines.Add(new DiffLine(kind, text));
         }
     }
 
@@ -78,8 +86,9 @@ internal static class LineDiff
     /// Myers' O(ND) algorithm. Diagonal k holds the points with x - y = k, where x counts lines of
     /// <paramref name="a"/> and y lines of <paramref name="b"/>. Round d finds, for each diagonal,
     /// the furthest x that d edits can reach; the first round that reaches the end has the fewest edits.
+    /// The search stops after round <paramref name="maxEdits"/>, because the rounds are kept in memory.
     /// </summary>
-    private static void AddMiddle(List<DiffLine> lines, ReadOnlySpan<string> a, ReadOnlySpan<string> b)
+    private static void AddMiddle(List<DiffLine> lines, ReadOnlySpan<string> a, ReadOnlySpan<string> b, int maxEdits)
     {
         int max = a.Length + b.Length;
         int[] furthest = new int[2 * max + 2];   // Furthest x on diagonal k, at index max + k
@@ -88,6 +97,13 @@ internal static class LineDiff
         bool done = false;
         for (int d = 0; !done; d++)
         {
+            if (d > maxEdits)
+            {
+                AddAll(lines, a, DiffKind.Removed);
+                AddAll(lines, b, DiffKind.Added);
+                return;
+            }
+
             for (int k = -d; k <= d && !done; k += 2)
             {
                 int x = ComesFromAbove(furthest, max, d, k) ? furthest[max + k + 1] : furthest[max + k - 1] + 1;
