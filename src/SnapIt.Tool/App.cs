@@ -15,11 +15,15 @@ internal static class App
     private const string Usage =
         """
         Usage:
-          snapit diff [path]     Show how received snapshots differ from expected ones
-          snapit accept [path]   Rename received snapshots to expected, replacing the expected files
+          snapit diff [--filter <pattern>] [path...]     Show how received snapshots differ from expected ones
+          snapit accept [--filter <pattern>] [path...]   Rename received snapshots to expected, replacing the expected files
 
         path is a directory, searched recursively except for bin/ and obj/, or one received or
         expected file. The default is the current directory.
+
+        --filter keeps the snapshots whose name matches the pattern, for example "OrderTests.*".
+        The name is the file name without .received.txt or .received.bin. * matches any number
+        of characters and ? matches one. Case is ignored.
 
         Exit codes: 0 no differences, 1 differences found, 2 usage or IO error
 
@@ -41,8 +45,8 @@ internal static class App
                 return Success;
             }
 
-            (string command, string path) = Parse(args, currentDirectory);
-            List<SnapshotPair> pairs = SnapshotPair.Find(path);
+            (string command, List<string> paths, string? filter) = Parse(args, currentDirectory);
+            List<SnapshotPair> pairs = SnapshotPair.Find(paths, filter);
             if (pairs.Count == 0)
             {
                 output.WriteLine("No received files found.");
@@ -65,7 +69,9 @@ internal static class App
         }
     }
 
-    private static (string Command, string Path) Parse(ReadOnlySpan<string> args, string currentDirectory)
+    /// <summary>The command, the full paths (the current directory when none is given) and the <c>--filter</c> pattern.</summary>
+    private static (string Command, List<string> Paths, string? Filter) Parse(
+        ReadOnlySpan<string> args, string currentDirectory)
     {
         if (args.IsEmpty)
         {
@@ -78,27 +84,45 @@ internal static class App
             throw new UsageException($"Unknown command '{command}'.");
         }
 
-        if (args.Length > 2)
+        List<string> paths = [];
+        string? filter = null;
+        for (int i = 1; i < args.Length; i++)
         {
-            throw new UsageException("Only one path can be given.");
+            string arg = args[i];
+            if (arg == "--filter")
+            {
+                if (filter is not null)
+                {
+                    throw new UsageException("--filter can only be given once.");
+                }
+
+                if (++i == args.Length || args[i].Length == 0)
+                {
+                    throw new UsageException("--filter needs a pattern.");
+                }
+
+                filter = args[i];
+            }
+            else if (arg.StartsWith('-'))
+            {
+                throw new UsageException($"Unknown option '{arg}'.");
+            }
+            else if (string.IsNullOrWhiteSpace(arg))
+            {
+                throw new UsageException("The path is empty.");
+            }
+            else
+            {
+                paths.Add(Path.GetFullPath(arg, currentDirectory));
+            }
         }
 
-        if (args.Length == 1)
+        if (paths.Count == 0)
         {
-            return (command, currentDirectory);
+            paths.Add(currentDirectory);
         }
 
-        if (args[1].StartsWith('-'))
-        {
-            throw new UsageException($"Unknown option '{args[1]}'.");
-        }
-
-        if (string.IsNullOrWhiteSpace(args[1]))
-        {
-            throw new UsageException("The path is empty.");
-        }
-
-        return (command, Path.GetFullPath(args[1], currentDirectory));
+        return (command, paths, filter);
     }
 
     private static int Diff(List<SnapshotPair> pairs, StyledWriter writer)

@@ -581,16 +581,21 @@ Reads `*.received.txt` and `*.expected.txt` (and the `.bin` files of binary snap
 
 | Command | Description |
 | --- | --- |
-| `snapit diff [path]` | Shows the differences |
-| `snapit accept [path]` | Renames received files to expected, overwriting the existing expected files |
+| `snapit diff [--filter <pattern>] [path...]` | Shows the differences |
+| `snapit accept [--filter <pattern>] [path...]` | Renames received files to expected, overwriting the existing expected files |
 
-- `path` can be a directory or a single file (received or expected). Defaults to the current directory.
+- Each `path` can be a directory or a single file (received or expected). Without a path, the current directory is used.
+- Several paths give the snapshots of all of them. A snapshot that two paths both reach is handled once (paths are compared ignoring case, as the run-time registry does, §8). This is also how a glob works in bash: the shell turns `*.received.txt` into several paths.
+- `--filter <pattern>` keeps the snapshots whose name matches the pattern. It is the way to select by name in PowerShell, which does not expand a glob for a program.
+  - The name is the file name without `.received.txt` or `.received.bin`, for example `OrderTests.Discount@level=gold`.
+  - `*` matches any number of characters and `?` matches one. The pattern must match the whole name, ignoring case: `OrderTests` matches nothing, `OrderTests.*` matches every snapshot of the class.
+  - It applies to every path, also to a single file. The option may come before or after the paths, and only once.
+  - Matching uses `FileSystemName.MatchesSimpleExpression` from the BCL. There is no `**`: a directory is already searched recursively, and a full glob would need another package.
 - For a directory, the tool finds `*.received.txt` files recursively, except in `bin/` and `obj/`, and pairs each with `*.expected.txt` by file name prefix. It handles the files in the order of their paths (ordinal).
 - For a single file, the name says which snapshot is meant. The file itself does not have to exist. So `snapit diff "<received path>"` from a failure message (§9) still works after the test passed and the received file is gone. It then reports that there are no received files. A path that is not a directory and does not end in `.received.txt`, `.expected.txt`, `.received.bin` or `.expected.bin` is a usage error.
 - No received files: prints `No received files found.`
 - `accept` prints `accepted: <expected path>` for each file.
-- `--help` or `-h` anywhere on the command line prints the usage and exits with 0. No command, an unknown command, a path that starts with `-` (an unknown option) or more than one path is a usage error.
-- No glob filtering.
+- `--help` or `-h` anywhere on the command line prints the usage and exits with 0. No command, an unknown command, an unknown option (anything else that starts with `-`), `--filter` without a pattern or `--filter` twice is a usage error.
 - The tool parses command-line arguments by hand. Switch to System.CommandLine when options grow.
 - All logic is in `App.Run(args, output, error, color, currentDirectory)`, which touches no console and no process state, so the tests call it directly.
 

@@ -56,8 +56,8 @@ public class AppTests
         (int exitCode, string output, string error) = Run(option);
 
         await Assert.That(exitCode).IsEqualTo(0);
-        await Assert.That(output).Contains("snapit diff [path]");
-        await Assert.That(output).Contains("snapit accept [path]");
+        await Assert.That(output).Contains("snapit diff [--filter <pattern>] [path...]");
+        await Assert.That(output).Contains("snapit accept [--filter <pattern>] [path...]");
         await Assert.That(error).IsEmpty();
     }
 
@@ -80,12 +80,21 @@ public class AppTests
     }
 
     [Test]
-    public async Task TwoPaths_AreAUsageError()
+    public async Task FilterWithoutPattern_IsAUsageError()
     {
-        (int exitCode, _, string error) = Run("diff", "a", "b");
+        (int exitCode, _, string error) = Run("diff", "--filter");
 
         await Assert.That(exitCode).IsEqualTo(2);
-        await Assert.That(error).StartsWith("snapit: Only one path can be given.\n");
+        await Assert.That(error).StartsWith("snapit: --filter needs a pattern.\n");
+    }
+
+    [Test]
+    public async Task FilterTwice_IsAUsageError()
+    {
+        (int exitCode, _, string error) = Run("diff", "--filter", "A*", "--filter", "B*");
+
+        await Assert.That(exitCode).IsEqualTo(2);
+        await Assert.That(error).StartsWith("snapit: --filter can only be given once.\n");
     }
 
     [Test]
@@ -302,6 +311,90 @@ public class AppTests
             " a\n" +
             "\e[31m-b\e[0m\n" +
             "\e[32m+x\e[0m\n");
+    }
+
+    // ----- Several paths and --filter -----
+
+    /// <summary>The names of the snapshots that <c>accept</c> reports, in order.</summary>
+    private string[] Accepted(params string[] args)
+    {
+        (int exitCode, string output, string error) = Run(["accept", .. args]);
+        if (exitCode != 0)
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        return [.. output.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Where(line => line.StartsWith("accepted: "))
+            .Select(line => Path.GetFileName(line))];
+    }
+
+    [Test]
+    public async Task SeveralPaths_GiveTheSnapshotsOfAll_InPathOrder()
+    {
+        Write("1", "b", "B.received.txt");
+        Write("1", "a", "A.received.txt");
+        Write("1", "c", "C.received.txt");
+
+        await Assert.That(Accepted("b", Path.Combine("a", "A.received.txt")))
+            .IsEquivalentTo(["A.expected.txt", "B.expected.txt"]);
+        await Assert.That(File.Exists(At("c", "C.received.txt"))).IsTrue();
+    }
+
+    [Test]
+    public async Task SeveralPaths_ThatReachTheSameSnapshot_HandleItOnce()
+    {
+        Write("1", "a", "A.received.txt");
+
+        // The directory, the received file in other casing, and the expected file
+        string[] accepted = Accepted("a", Path.Combine("A", "a.RECEIVED.txt"), Path.Combine("a", "A.expected.txt"));
+
+        await Assert.That(accepted).IsEquivalentTo(["A.expected.txt"]);
+    }
+
+    [Test]
+    [Arguments("Order*", new[] { "OrderTests.Discount@level=gold.expected.txt", "OrderTests.Summary.expected.txt" })]
+    [Arguments("*.Summary", new[] { "OrderTests.Summary.expected.txt", "UserTests.Summary.expected.bin" })]
+    [Arguments("ordertests.SUMMARY", new[] { "OrderTests.Summary.expected.txt" })]
+    [Arguments("UserTests.Summar?", new[] { "UserTests.Summary.expected.bin" })]
+    [Arguments("*@level=*", new[] { "OrderTests.Discount@level=gold.expected.txt" })]
+    [Arguments("OrderTests", new string[0])]
+    [Arguments("*.received.txt", new string[0])]
+    public async Task Filter_KeepsSnapshotsWhoseWholeNameMatches_IgnoringCase(string pattern, string[] expected)
+    {
+        Write("1", "OrderTests.Summary.received.txt");
+        Write("1", "sub", "OrderTests.Discount@level=gold.received.txt");
+        WriteBytes([1], "UserTests.Summary.received.bin");
+
+        await Assert.That(Accepted("--filter", pattern)).IsEquivalentTo(expected);
+    }
+
+    [Test]
+    public async Task Filter_WorksBeforeAndAfterThePaths_AndOnASingleFile()
+    {
+        Write("1", "a", "A.received.txt");
+        Write("1", "a", "B.received.txt");
+        Write("1", "b", "A.received.txt");
+
+        (int exitCode, string output, _) = Run("diff", "a", "--filter", "A");
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(output).StartsWith("--- expected: " + At("a", "A.expected.txt"));
+        await Assert.That(output).DoesNotContain("B.received.txt");
+        await Assert.That(output).DoesNotContain(At("b", "A.received.txt"));
+
+        (_, string singleFile, _) = Run("diff", "--filter", "B", Path.Combine("a", "A.received.txt"));
+        await Assert.That(singleFile).IsEqualTo("No received files found.\n");
+    }
+
+    [Test]
+    public async Task Filter_ThatMatchesNothing_HasNothingToShow()
+    {
+        Write("1", "A.received.txt");
+
+        (int exitCode, string output, _) = Run("diff", "--filter", "Z*");
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(output).IsEqualTo("No received files found.\n");
     }
 
     // ----- diff: binary -----

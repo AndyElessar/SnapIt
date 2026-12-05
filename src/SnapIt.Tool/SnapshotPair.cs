@@ -1,19 +1,49 @@
+using System.IO.Enumeration;
+
 namespace SnapIt.Tool;
 
 /// <summary>The received file of a snapshot and the expected file next to it (design.md §11.1).</summary>
 internal readonly record struct SnapshotPair(string ReceivedPath, string ExpectedPath, bool IsBinary)
 {
+    /// <summary>The snapshot name: the file name without <c>.received.txt</c> or <c>.received.bin</c>.</summary>
+    public string Name => Path.GetFileName(ReceivedPath)[..^".received.txt".Length];
+
+    /// <summary>
+    /// The snapshots of all paths that have a received file, in the order of their paths. A snapshot
+    /// that several paths reach is given once. With a filter, only the snapshots whose name matches
+    /// it (<c>*</c> and <c>?</c>, the whole name, ignoring case).
+    /// </summary>
+    public static List<SnapshotPair> Find(List<string> paths, string? filter)
+    {
+        // Ignoring case on every OS, as the run-time name registry of the core does
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        List<SnapshotPair> pairs = [];
+        foreach (string path in paths)
+        {
+            foreach (SnapshotPair pair in Find(path))
+            {
+                bool matches = filter is null || FileSystemName.MatchesSimpleExpression(filter, pair.Name, ignoreCase: true);
+                if (matches && seen.Add(pair.ReceivedPath))
+                {
+                    pairs.Add(pair);
+                }
+            }
+        }
+
+        pairs.Sort((x, y) => string.CompareOrdinal(x.ReceivedPath, y.ReceivedPath));
+        return pairs;
+    }
+
     /// <summary>
     /// The snapshots under a directory that have a received file, or the one snapshot a received or
     /// expected file belongs to. Empty when there is no received file.
     /// </summary>
-    public static List<SnapshotPair> Find(string path)
+    private static List<SnapshotPair> Find(string path)
     {
         List<SnapshotPair> pairs = [];
         if (Directory.Exists(path))
         {
             Search(path, pairs);
-            pairs.Sort((x, y) => string.CompareOrdinal(x.ReceivedPath, y.ReceivedPath));
         }
         else if (!TryParse(path, out SnapshotPair pair, out _))
         {

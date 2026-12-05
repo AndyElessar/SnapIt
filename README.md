@@ -87,11 +87,18 @@ Add the received files to `.gitignore`, and mark binary snapshots as binary in `
 ## The `snapit` tool
 
 ```shell
-snapit diff [path]      # show how received snapshots differ from expected ones
-snapit accept [path]    # rename received snapshots to expected, replacing the expected files
+snapit diff [--filter <pattern>] [path...]      # show how received snapshots differ from expected ones
+snapit accept [--filter <pattern>] [path...]    # rename received snapshots to expected, replacing the expected files
 ```
 
-`path` is a directory or one received or expected file. The tool searches a directory recursively, except for `bin/` and `obj/`. The default is the current directory.
+Each `path` is a directory or one received or expected file. The tool searches a directory recursively, except for `bin/` and `obj/`. The default is the current directory.
+
+`--filter` keeps the snapshots whose name matches a pattern. The name is the file name without `.received.txt` or `.received.bin`. `*` matches any number of characters, `?` matches one, and case is ignored. The pattern must match the whole name:
+
+```shell
+snapit accept --filter "OrderTests.*"      # every snapshot of OrderTests
+snapit diff --filter "*@level=gold" test   # one case of a parameterized test, under test/
+```
 
 ```text
 --- expected: C:\src\Shop.Tests\OrderTests.Summary.expected.txt
