@@ -100,7 +100,7 @@ public class CacheabilityTests
 
         Console.WriteLine("InterceptorFiles: " + string.Join(", ", fileReasons));
 
-        await Assert.That(result.GeneratedSources.Length).IsEqualTo(2);
+        await Assert.That(result.GeneratedSources.Count(s => s.HintName.StartsWith("SnapIt.Interceptors."))).IsEqualTo(2);
         await Assert.That(fileReasons.Count(r => r == IncrementalStepRunReason.Modified)).IsEqualTo(1);
         await Assert.That(fileReasons.Count(r => r is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged)).IsEqualTo(1);
     }

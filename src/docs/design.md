@@ -10,7 +10,7 @@ SnapIt is a C# snapshot testing library. It runs on Microsoft.Testing.Platform (
 | Test project target framework | `net10.0` only, so test runs never write the same snapshot file concurrently. `SnapIt.Tool.Tests` targets `net11.0`, like the tool (§11.5) |
 | .NET SDK | 11.0.100 (pinned in `global.json`) |
 | Test frameworks | MSTest ≥ 4.2, TUnit (stable), NUnit (with NUnit3TestAdapter's MTP runner, `EnableNUnitRunner=true`) and xUnit v3 (`xunit.v3.mtp-v2`), all running on MTP. VSTest-based setups are not supported |
-| MTP extension | None. Snapshots are accepted with the `snapit` tool (§11) |
+| MTP extension | One command-line option, `--snapit-accept` (§8). The generator emits it into the test assembly, so the core does not reference the platform |
 | NativeAOT | The core uses no reflection and sets `IsAotCompatible=true` |
 
 ## 2. Solution Layout
@@ -453,7 +453,29 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
      - Received files left by an earlier run are listed once per snapshot directory, on its first snapshot. Later, a received file is only deleted when it is in that list or was written by this run. Another process can write a received file into the directory during the run, for example another target framework of the same test project. A match in this process does not delete that file, because it belongs to the result of the other process.
    - A line-mode filter error or an exception while reading deletes the temp file and any older received file. A whole-mode filter error on content that is in memory fails before any file is touched. A string marker that is not found in a streamed source does the same as a line-mode error (§6.1).
    - Binary snapshots (§6.4) use the same two paths and the same results, on bytes, without `ExpectedComparer` (there is nothing to decode or normalize). The expected file is read in blocks of 64K bytes into a pooled buffer (`File.OpenHandle`, `RandomAccess.Read`) and each block is compared with `CommonPrefixLength`. A match creates no file and allocates nothing that grows with the content, on both paths. A `Stream` starts its received file at the first difference, as the streamed text path does. The bytes that matched are copied from the start of the expected file, and the rest of the stream follows. Equivalence tests check that both paths give the same result, message and received file.
-3. Accepting a snapshot: run `snapit accept` (§11), or rename the received file to expected by hand.
+3. Accepting a snapshot: run `snapit accept` (§11), rename the received file to expected by hand, or let the test run accept it (below).
+
+### Accepting During the Test Run
+
+A test run can accept every snapshot that differs or has no expected file, in one step:
+
+| Switch | How |
+| --- | --- |
+| `--snapit-accept` | An option of the test application: `dotnet test --snapit-accept`, or `MyTests.exe --snapit-accept` |
+| `SNAPIT_ACCEPT` | An environment variable with the value `1` or `true` (ignoring case) |
+
+- With the switch on, a snapshot that would fail writes its content to the expected file instead of the received file, deletes an older received file, and the test **passes**. The file has the same content that the received file would have. Review the change with `git diff` afterwards.
+- Nothing else changes: a snapshot that matches does the same as without the switch, and a filter error (§6) still fails.
+- On a CI server the switch is ignored, and the failure message says so. A run that accepts everything can never fail, which is never wanted there. A CI server is recognized by the environment variable `CI` or `TF_BUILD` with the value `1` or `true`.
+- There is no per-call switch (`.AutoAccept()`): it is easy to commit by mistake.
+- The option does not make the core depend on Microsoft.Testing.Platform. The generator emits the extension into the test assembly, which references the platform anyway, the same way as it reads test arguments from the test framework (§4):
+  - `SnapIt.Generated.SnapItTestingPlatformBuilderHook` registers an `ICommandLineOptionsProvider` for `--snapit-accept`. Without it the platform rejects the option.
+  - The provider calls `SnapshotAcceptance.Enable()` in the core from `ValidateCommandLineOptionsAsync`, when `IsOptionSet("snapit-accept")` is true. The platform calls that method with the parsed options before any test runs, so an option in a response file (`MyTests.exe @args.rsp`) works too. The raw argument array of the hook is not used: it only holds `@args.rsp`.
+  - `build/SnapIt.targets` adds a `TestingPlatformBuilderHook` item with that type name. The platform's MSBuild task then calls the hook from the `SelfRegisteredExtensions` class it generates into the test assembly. TUnit, MSTest, NUnit and xUnit v3 all call that class from their entry points.
+  - The generator only emits the hook when the compilation references Microsoft.Testing.Platform. Set `SnapItTestingPlatformExtension=false` to leave out the MSBuild item, for a project with its own entry point that does not call `SelfRegisteredExtensions`.
+  - xUnit v3: `dotnet test --snapit-accept` works, because it starts the test application on the platform. Running the test executable directly starts xUnit's own console runner unless the project sets `UseMicrosoftTestingPlatformRunner`; that runner knows no platform options and rejects `--snapit-accept`. `SNAPIT_ACCEPT` works either way.
+- Verified with the four integration test projects and the NativeAOT smoke test: with an expected file deleted, the run with `--snapit-accept`, given directly or in a response file, passes and writes the file again (for xUnit through `dotnet test`, and also with `SNAPIT_ACCEPT=1`). The file is the received file that the run would have written, so a line-mode snapshot ends with a newline (§6.2) even when the file it replaces did not.
+- Overwriting the expected file needs it closed first: the in-memory paths dispose their reader of the expected file before they accept, because Windows does not replace a file that is open.
 
 ### Measurements
 

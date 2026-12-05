@@ -13,7 +13,8 @@ internal static class InMemoryComparison
         using ExpectedComparer? expected = ExpectedComparer.Open(target.ExpectedPath);
         if (expected is null)
         {
-            throw Fail(target, content, hasExpected: false, line: 0, column: 0);
+            Fail(target, content, hasExpected: false, line: 0, column: 0);
+            return;
         }
 
         expected.Append(content);
@@ -24,7 +25,8 @@ internal static class InMemoryComparison
         }
 
         (long line, long column) = Position(content, expected.Matched);
-        throw Fail(target, content, hasExpected: true, line, column);
+        expected.Dispose();   // Accepting replaces the expected file, which must not be open
+        Fail(target, content, hasExpected: true, line, column);
     }
 
     /// <summary>\r\n and \r become \n, as a new string (for <c>Replace</c>, design.md §6.3).</summary>
@@ -61,8 +63,11 @@ internal static class InMemoryComparison
         return (line, column);
     }
 
-    /// <summary>Writes the normalized content as the received file (through a temp file, design.md §8) and returns the failure.</summary>
-    private static SnapshotMismatchException Fail(
+    /// <summary>
+    /// Writes the normalized content as the received file (through a temp file, design.md §8) and
+    /// throws the failure. Returns without one when this run accepts snapshots.
+    /// </summary>
+    private static void Fail(
         SnapshotTarget target, ReadOnlySpan<char> content, bool hasExpected, long line, long column)
     {
         ReadOnlySpan<char> received = content.Contains('\r') ? NormalizeToString(content) : content;
@@ -80,7 +85,12 @@ internal static class InMemoryComparison
             throw;
         }
 
+        if (SnapshotSession.TryAccept(tempPath, target))
+        {
+            return;
+        }
+
         SnapshotSession.MoveToReceived(tempPath, target);
-        return SnapshotSession.Mismatch(target, hasExpected, line, column);
+        throw SnapshotSession.Mismatch(target, hasExpected, line, column);
     }
 }

@@ -71,6 +71,19 @@ The package adds `using static SnapIt.Snapshot;` to the project, so `Snap(...)` 
 
 SnapIt does not compare line endings: `\r\n`, `\r` and `\n` are the same. It also ignores one newline at the end of the content.
 
+### Accept during the test run
+
+To accept every snapshot that differs or has no expected file in one step, run the tests with `--snapit-accept`:
+
+```shell
+dotnet test --snapit-accept
+```
+
+The tests then write the expected files and pass. Review the changes with `git diff` before you commit them. The environment variable `SNAPIT_ACCEPT=1` does the same.
+
+- SnapIt ignores the switch on a CI server (when `CI` or `TF_BUILD` is set), so a build there can still fail.
+- With xUnit v3, the option works with `dotnet test`. If you run the test executable directly, use `SNAPIT_ACCEPT=1`.
+
 ### Git
 
 Add the received files to `.gitignore`, and mark binary snapshots as binary in `.gitattributes`, so git never changes their bytes:

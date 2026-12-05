@@ -11,9 +11,14 @@ internal static class GeneratorHarness
 {
     public const string ProjectDirectory = @"C:\repo\";
 
+    private const string HookHintName = "SnapIt.TestingPlatformBuilderHook.g.cs";
+
+    /// <param name="GeneratedSource">The interceptors; null when there are none.</param>
+    /// <param name="HookSource">The testing platform hook for <c>--snapit-accept</c>; null when it is not emitted.</param>
     /// <param name="Output">The compilation including generated code.</param>
     public sealed record Result(
         string? GeneratedSource,
+        string? HookSource,
         ImmutableArray<Diagnostic> GeneratorDiagnostics,
         ImmutableArray<Diagnostic> CompilationErrors,
         Compilation Output)
@@ -37,7 +42,8 @@ internal static class GeneratorHarness
 
     /// <param name="source">Test source, compiled as <c>C:\repo\tests\MyTests.cs</c>.</param>
     /// <param name="projectDirectory">Value of <c>build_property.ProjectDir</c>; null leaves it unset.</param>
-    public static Result Run(string source, string? projectDirectory = ProjectDirectory)
+    /// <param name="testingPlatform">False compiles without a reference to Microsoft.Testing.Platform.</param>
+    public static Result Run(string source, string? projectDirectory = ProjectDirectory, bool testingPlatform = true)
     {
         CSharpParseOptions parseOptions = CSharpParseOptions.Default
             .WithLanguageVersion(LanguageVersion.Preview)
@@ -51,7 +57,7 @@ internal static class GeneratorHarness
                 CSharpSyntaxTree.ParseText(usings, parseOptions, @"C:\repo\tests\Usings.cs"),
                 CSharpSyntaxTree.ParseText(source, parseOptions, @"C:\repo\tests\MyTests.cs"),
             ],
-            References(),
+            References(testingPlatform),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
         Dictionary<string, string> globalOptions = [];
@@ -67,19 +73,24 @@ internal static class GeneratorHarness
 
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out ImmutableArray<Diagnostic> generatorDiagnostics);
 
-        string? generated = driver.GetRunResult().GeneratedTrees.SingleOrDefault()?.ToString();
+        ImmutableArray<SyntaxTree> trees = driver.GetRunResult().GeneratedTrees;
+        string? generated = trees.SingleOrDefault(tree => !IsHook(tree))?.ToString();
+        string? hook = trees.SingleOrDefault(IsHook)?.ToString();
         ImmutableArray<Diagnostic> errors = [.. output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)];
 
-        return new Result(generated, generatorDiagnostics, errors, output);
+        return new Result(generated, hook, generatorDiagnostics, errors, output);
     }
 
-    private static IEnumerable<MetadataReference> References()
+    private static bool IsHook(SyntaxTree tree) => tree.FilePath.EndsWith(HookHintName, StringComparison.Ordinal);
+
+    private static IEnumerable<MetadataReference> References(bool testingPlatform)
     {
         string[] trusted = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
 
         return trusted
             .Append(typeof(Snapshot).Assembly.Location)
             .Append(typeof(TUnit.Core.TestAttribute).Assembly.Location)
+            .Where(path => testingPlatform || !Path.GetFileName(path).StartsWith("Microsoft.Testing.Platform", StringComparison.OrdinalIgnoreCase))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Select(path => MetadataReference.CreateFromFile(path));
     }

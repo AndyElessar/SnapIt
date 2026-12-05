@@ -20,7 +20,8 @@ internal static class BinaryComparison
         using SafeFileHandle? expected = OpenExpected(target);
         if (expected is null)
         {
-            throw Fail(target, content, expectedLength: null, offset: 0);
+            Fail(target, content, expectedLength: null, offset: 0);
+            return;
         }
 
         // Block by block, so the expected file is never in memory as a whole
@@ -51,7 +52,8 @@ internal static class BinaryComparison
             return;
         }
 
-        throw Fail(target, content, expectedLength, same);
+        expected.Dispose();   // Accepting replaces the expected file, which must not be open
+        Fail(target, content, expectedLength, same);
     }
 
     /// <summary>
@@ -146,6 +148,11 @@ internal static class BinaryComparison
             return;
         }
 
+        if (SnapshotSession.TryAccept(tempPath, target))
+        {
+            return;
+        }
+
         SnapshotSession.MoveToReceived(tempPath, target);
         throw Mismatch(target, length, expectedLength, difference);
     }
@@ -194,8 +201,11 @@ internal static class BinaryComparison
         return total;
     }
 
-    /// <summary>Writes the received file (through a temp file, design.md §8) and returns the failure.</summary>
-    private static SnapshotMismatchException Fail(SnapshotTarget target, ReadOnlySpan<byte> received, long? expectedLength, long offset)
+    /// <summary>
+    /// Writes the received file (through a temp file, design.md §8) and throws the failure. Returns
+    /// without one when this run accepts snapshots.
+    /// </summary>
+    private static void Fail(SnapshotTarget target, ReadOnlySpan<byte> received, long? expectedLength, long offset)
     {
         string tempPath = SnapshotSession.NewTempPath();
         try
@@ -208,8 +218,13 @@ internal static class BinaryComparison
             throw;
         }
 
+        if (SnapshotSession.TryAccept(tempPath, target))
+        {
+            return;
+        }
+
         SnapshotSession.MoveToReceived(tempPath, target);
-        return Mismatch(target, received.Length, expectedLength, offset);
+        throw Mismatch(target, received.Length, expectedLength, offset);
     }
 
     /// <summary>The failure for a missing expected file (no expected length), or a mismatch at the given offset.</summary>

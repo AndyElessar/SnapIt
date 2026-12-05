@@ -84,6 +84,18 @@ public sealed class SnapGenerator : IIncrementalGenerator
             spc.AddSource(InterceptorEmitter.HintName(file.FilePath), InterceptorEmitter.Emit(file.Calls, file.Settings));
         });
 
+        // --snapit-accept: only a project that references the testing platform can compile the hook
+        IncrementalValueProvider<bool> hasTestingPlatform = context.CompilationProvider
+            .Select(static (compilation, _) => TestingPlatformHook.IsAvailable(compilation));
+
+        context.RegisterSourceOutput(hasTestingPlatform, static (spc, available) =>
+        {
+            if (available)
+            {
+                spc.AddSource(TestingPlatformHook.HintName, TestingPlatformHook.Source);
+            }
+        });
+
         // SNAP007 needs every call and the directory options together
         Report(context, generated.SelectMany(static (input, _) => NameCollisions
             .Find(input.Left, input.Right)

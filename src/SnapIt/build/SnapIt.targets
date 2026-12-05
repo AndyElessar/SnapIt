@@ -9,4 +9,16 @@
     <Using Include="SnapIt.Snapshot" Static="true" />
   </ItemGroup>
 
+  <!--
+    The option "snapit-accept" of the test application (design.md §8). Microsoft.Testing.Platform calls
+    this type from the SelfRegisteredExtensions class it generates; the SnapIt generator emits the type
+    into the test assembly. The GUID only identifies this hook and must never change.
+  -->
+  <ItemGroup Condition="'$(SnapItTestingPlatformExtension)' != 'false'">
+    <TestingPlatformBuilderHook Include="6104c14a-95b1-4ed3-a449-b8c6d1d3df6b">
+      <DisplayName>SnapIt</DisplayName>
+      <TypeFullName>SnapIt.Generated.SnapItTestingPlatformBuilderHook</TypeFullName>
+    </TestingPlatformBuilderHook>
+  </ItemGroup>
+
 </Project>

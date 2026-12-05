@@ -129,6 +129,11 @@ internal sealed class SnapshotSession : IDisposable
         CloseFiles();
         _finished = true;
 
+        if (TryAccept(_tempPath!, _target))
+        {
+            return;
+        }
+
         MoveToReceived(_tempPath!, _target);
         throw Mismatch(_target, hasExpected, _line, _column);
     }
@@ -242,14 +247,36 @@ internal sealed class SnapshotSession : IDisposable
     /// </summary>
     public static void MoveToReceived(string tempPath, SnapshotTarget target)
     {
+        ReceivedFiles.Add(target);
+        Move(tempPath, target, target.ReceivedPath);
+    }
+
+    /// <summary>
+    /// When this run accepts snapshots (design.md §8): the content in the temp file becomes the
+    /// expected file, and an older received file is deleted. Returns false when the run does not
+    /// accept; the caller then fails as usual.
+    /// </summary>
+    public static bool TryAccept(string tempPath, SnapshotTarget target)
+    {
+        if (!SnapshotAcceptance.IsOn)
+        {
+            return false;
+        }
+
+        Move(tempPath, target, target.ExpectedPath);
+        ReceivedFiles.Delete(target);
+        return true;
+    }
+
+    private static void Move(string tempPath, SnapshotTarget target, string destination)
+    {
         const int Attempts = 20;
         for (int attempt = 1; ; attempt++)
         {
             try
             {
                 Directory.CreateDirectory(target.Directory);
-                ReceivedFiles.Add(target);
-                File.Move(tempPath, target.ReceivedPath, overwrite: true);
+                File.Move(tempPath, destination, overwrite: true);
                 return;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < Attempts)
@@ -285,10 +312,16 @@ internal sealed class SnapshotSession : IDisposable
     }
 
     /// <summary>The last line of a failure message: the commands to run next, for users and AI agents.</summary>
-    public static string NextStep(SnapshotTarget target, bool hasExpected) =>
-        hasExpected
+    public static string NextStep(SnapshotTarget target, bool hasExpected)
+    {
+        string nextStep = hasExpected
             ? $"Run `snapit diff \"{target.ReceivedPath}\"` to see the full diff."
             : $"Run `snapit diff \"{target.ReceivedPath}\"` to see the content, and `snapit accept \"{target.ReceivedPath}\"` to accept it.";
+
+        return SnapshotAcceptance.IsIgnoredOnCi
+            ? nextStep + Environment.NewLine + "--snapit-accept and SNAPIT_ACCEPT are ignored on a CI server (CI or TF_BUILD is set)."
+            : nextStep;
+    }
 
     /// <summary>Closes the files; an unfinished session (for example after an exception) leaves no temp file.</summary>
     public void Dispose()
