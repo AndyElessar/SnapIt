@@ -171,10 +171,11 @@ JSON inputs use `SnapJson` and are listed in §5.1. Binary inputs use `SnapBinar
     - A writer that is not a lambda and whose type the generator cannot see (for example a static field that another generator adds) cannot be told apart. The call then reports SNAP006. The fix is to pass a lambda.
 - `ReadOnlyMemory<byte>`, `ReadOnlySequence<byte>` and `PipeReader` have their own overloads. Without them they would bind to `Snap(object?)`, which prints the type name. `System.IO.Pipelines` is part of the shared framework on `net10.0` and later, so SnapIt needs no extra package.
   - A `Memory<byte>` or `ReadOnlyMemory<byte>` is the whole content, like a span, and not one fragment of a collection.
-  - `SnapJson` and `SnapBinary` have the same overload, so the byte inputs of the entry points match. They have no `object` overload, so the call would be a compile error without it, not a wrong snapshot. Their span overloads have `[OverloadResolutionPriority(1)]`, so an `ArraySegment<byte>` binds to the span there and is not ambiguous.
+  - `SnapJson` and `SnapBinary` have the same overload, so the byte inputs of the entry points match. They have no `object` overload, so the call would be a compile error without it, not a wrong snapshot.
+  - Every `ReadOnlySpan<byte>` overload of `Snap`, `SnapJson` and `SnapBinary` has `[OverloadResolutionPriority(1)]`. So an argument that converts to a byte span always binds to it, whatever else it converts to.
   - `Memory<char>` and `ReadOnlyMemory<char>` need no overload: their `ToString()` returns the text.
-  - On `Snap`, an `ArraySegment<byte>` converts to both a span and a memory, so the call is ambiguous and does not compile. Use `.AsSpan()`.
-  - A `byte[]` binds to the span overloads in C# 14, the default of `net10.0`. With an older `LangVersion` the call is ambiguous between the span and `object`, and needs `.AsSpan()`.
+  - An `ArraySegment<byte>` converts to both a span and a memory. Without the priority the call would be ambiguous and would not compile. With it, the segment binds to the span.
+  - A `byte[]` binds to the span overloads in C# 14, the default of `net10.0`, also without the priority.
 
 ### 5.1 JSON (`SnapJson`)
 
@@ -424,7 +425,7 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
 - Writer arguments follow §5.4: a `null` writer throws at once, a `null` value is passed on, and writing nothing gives a valid empty snapshot. Culture is not changed.
 - Files are `*.expected.bin` / `*.received.bin` (§7.1). SnapIt compares them byte by byte without any normalization (§7.3).
 - Git: a repository that normalizes line endings (`* text=auto`) can change the `\r\n` bytes of a `.bin` file that has no NUL bytes. So users must mark the files as binary in `.gitattributes`: `*.expected.bin binary`. A binary snapshot with its own extension needs its own line, for example `*.expected.msgpack binary`.
-- The byte inputs are the same as those of `Snap` (§5), so a test that has bytes in any of these forms can pass them as they are. The span overload has `[OverloadResolutionPriority(1)]`, as on `SnapJson`, so an `ArraySegment<byte>` binds to it.
+- The byte inputs are the same as those of `Snap` (§5), so a test that has bytes in any of these forms can pass them as they are. The span overload has `[OverloadResolutionPriority(1)]`, so an `ArraySegment<byte>` binds to it (§5).
 - `WithExtension("msgpack")` gives the files the extension of the format, so a tool that opens the file knows it (§7.1).
 - `SnapBinary<T>(T value, AsyncSnapBinaryWriter<T> writer)` is the asynchronous writer. It returns an `AsyncBinarySnap` and follows the rules of the asynchronous text writer (§5.4), except that culture is not changed.
 

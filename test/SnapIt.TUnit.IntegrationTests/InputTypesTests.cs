@@ -30,6 +30,14 @@ public class InputTypesTests
     public Task Utf8Memory() => Snap(Encoding.UTF8.GetBytes("utf-8 memory: café").AsMemory());
 
     [Test]
+    // An ArraySegment<byte> converts to a span and to a memory; the span overload has priority
+    public Task Utf8ArraySegment() => Snap(new ArraySegment<byte>(Encoding.UTF8.GetBytes("skip|utf-8 segment: café"), 5, 20));
+
+    [Test]
+    public Task Latin1ArraySegment() =>
+        Snap(new ArraySegment<byte>(Encoding.Latin1.GetBytes("skip|Latin-1 segment: École"), 5, 22), Encoding.Latin1);
+
+    [Test]
     // The cast says the elements are joined on purpose, so SNAP010 is not reported
     public Task Fragments() => Snap((IEnumerable<string>)new List<string> { "streamed ", "tokens ", "joined" });
 

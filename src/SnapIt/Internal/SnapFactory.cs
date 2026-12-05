@@ -28,6 +28,7 @@ public static class SnapFactory
 
     public static WholeSnap Create(ReadOnlySpan<char> value, SnapshotTarget target) => new(value, target);
 
+    [OverloadResolutionPriority(1)]   // As on Snapshot.Snap
     public static WholeSnap Create(ReadOnlySpan<byte> utf8, SnapshotTarget target) => Create(utf8, Encoding.UTF8, target);
 
     public static WholeSnap Create(ReadOnlyMemory<byte> utf8, SnapshotTarget target) => Create(utf8.Span, Encoding.UTF8, target);
@@ -36,6 +37,7 @@ public static class SnapFactory
 
     // Byte inputs with an explicit encoding (design.md §5.5): its own byte order mark is dropped
 
+    [OverloadResolutionPriority(1)]   // As on Snapshot.Snap
     public static WholeSnap Create(ReadOnlySpan<byte> bytes, Encoding encoding, SnapshotTarget target)
     {
         ArgumentNullException.ThrowIfNull(encoding);

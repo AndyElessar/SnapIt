@@ -27,6 +27,7 @@ public static class Snapshot
     public static WholeSnap Snap(ReadOnlySpan<char> value) => throw NotIntercepted();
 
     /// <summary>Creates a snapshot of UTF-8 text. A leading byte order mark is ignored.</summary>
+    [OverloadResolutionPriority(1)]   // An ArraySegment<byte> converts to a span and to a memory: take the span
     public static WholeSnap Snap(ReadOnlySpan<byte> utf8) => throw NotIntercepted();
 
     /// <summary>
@@ -102,6 +103,7 @@ public static class Snapshot
     // encoding is ignored; no other encoding is detected.
 
     /// <summary>Creates a snapshot of text in the given encoding.</summary>
+    [OverloadResolutionPriority(1)]   // As for Snap(ReadOnlySpan<byte>)
     public static WholeSnap Snap(ReadOnlySpan<byte> bytes, Encoding encoding) => throw NotIntercepted();
 
     /// <inheritdoc cref="Snap(ReadOnlySpan{byte}, Encoding)"/>

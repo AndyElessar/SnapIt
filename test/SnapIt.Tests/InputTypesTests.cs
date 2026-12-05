@@ -54,6 +54,21 @@ public class InputTypesTests
     }
 
     [Test]
+    public async Task ArrayAndArraySegment_BindToTheSpanOverloads()
+    {
+        byte[] utf8 = Encoding.UTF8.GetBytes("xx中文 text");
+        byte[] latin1 = Encoding.Latin1.GetBytes("xxÉcole");
+
+        string array = await Received(() => SnapFactory.Create(utf8, Target));
+        string segment = await Received(() => SnapFactory.Create(new ArraySegment<byte>(utf8, 2, utf8.Length - 2), Target));
+        string encoded = await Received(() => SnapFactory.Create(new ArraySegment<byte>(latin1, 2, latin1.Length - 2), Encoding.Latin1, Target));
+
+        await Assert.That(array).IsEqualTo("xx中文 text");
+        await Assert.That(segment).IsEqualTo("中文 text");
+        await Assert.That(encoded).IsEqualTo("École");
+    }
+
+    [Test]
     public async Task Memory_WithEncoding_IsDecoded()
     {
         ReadOnlyMemory<byte> memory = Encoding.Latin1.GetBytes("École");
