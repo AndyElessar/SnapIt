@@ -1,6 +1,6 @@
 # SnapIt Design
 
-SnapIt is a C# snapshot testing library. It runs on Microsoft.Testing.Platform (MTP), supports MSTest, TUnit, NUnit and xUnit v3, and is compatible with NativeAOT.
+SnapIt is a C# snapshot testing library. It supports MSTest, TUnit, NUnit and xUnit v3, on Microsoft.Testing.Platform (MTP) and on VSTest, and is compatible with NativeAOT.
 
 ## 1. Platform and Scope
 
@@ -9,7 +9,8 @@ SnapIt is a C# snapshot testing library. It runs on Microsoft.Testing.Platform (
 | Library target frameworks | `net10.0;net11.0` |
 | Test project target framework | `net10.0` only, so test runs never write the same snapshot file concurrently. `SnapIt.Tool.Tests` targets `net11.0`, like the tool (§11.5) |
 | .NET SDK | 11.0.100 (pinned in `global.json`) |
-| Test frameworks | MSTest ≥ 4.2, TUnit (stable), NUnit (with NUnit3TestAdapter's MTP runner, `EnableNUnitRunner=true`) and xUnit v3 (`xunit.v3.mtp-v2`), all running on MTP. VSTest-based setups are not supported |
+| Test frameworks | MSTest ≥ 4.2, TUnit (stable), NUnit and xUnit v3 |
+| Test platform | Microsoft.Testing.Platform (MTP) is what the tests of this repository run on: NUnit with NUnit3TestAdapter's MTP runner (`EnableNUnitRunner=true`), xUnit v3 as `xunit.v3.mtp-v2`. VSTest works too, because nothing in the core or in generated code uses the platform: argument values come from the test framework (§4). Checked by hand with MSTest 4.5.3, NUnit 5.0.0 and xUnit v3 (`xunit.v3.mtp-off`) on `dotnet test` in VSTest mode: a first run that fails, file names of parameterized tests, accepting with `SNAPIT_ACCEPT=1`, a matching run and a mismatch. It is not part of the automated tests. TUnit only runs on MTP |
 | MTP extension | One command-line option, `--snapit-accept` (§8). The generator emits it into the test assembly, so the core does not reference the platform |
 | NativeAOT | The core uses no reflection and sets `IsAotCompatible=true` |
 

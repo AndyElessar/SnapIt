@@ -21,8 +21,8 @@ public class OrderTests
 | --- | --- |
 | Target framework of the test project | `net10.0` or `net11.0` |
 | .NET SDK | 10.0.100 or later |
-| Test platform | Microsoft.Testing.Platform. VSTest is not supported |
-| Test framework | TUnit, MSTest 4.2 or later, NUnit (with `EnableNUnitRunner`), or xUnit v3 (`xunit.v3.mtp-v2`) |
+| Test framework | TUnit, MSTest 4.2 or later, NUnit, or xUnit v3 |
+| Test platform | Microsoft.Testing.Platform or VSTest. The option `--snapit-accept` needs Microsoft.Testing.Platform. With VSTest, use `SNAPIT_ACCEPT=1` |
 
 ## Install
 
@@ -82,6 +82,7 @@ dotnet test --snapit-accept
 The tests then write the expected files and pass. Review the changes with `git diff` before you commit them. The environment variable `SNAPIT_ACCEPT=1` does the same.
 
 - SnapIt ignores the switch on a CI server (when `CI` or `TF_BUILD` is set), so a build there can still fail.
+- The option belongs to Microsoft.Testing.Platform. With VSTest, use `SNAPIT_ACCEPT=1`.
 - With xUnit v3, the option works with `dotnet test`. If you run the test executable directly, use `SNAPIT_ACCEPT=1`.
 
 ### Git
