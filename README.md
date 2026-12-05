@@ -184,7 +184,7 @@ SnapIt writes snapshot files next to the source file of the test class. To put t
 | `[assembly: SnapItGlobalOptions(Directory = "Snapshots")]` | `<project>/Features/OrderTests.cs` | `<project>/Snapshots/Features/` |
 | The global option, and `[SnapItOptions(Directory = "Orders")]` on the class | `<project>/Features/OrderTests.cs` | `<project>/Snapshots/Features/Orders/` |
 
-The options stack from the outside in: the global option, then each class from the outermost to the innermost, then the method. Each directory is appended to the one before it. An absolute path drops what came before it.
+The options stack from the outside in: the global option, then each class from the outermost to the innermost, then the method. SnapIt appends each directory to the one before it. An absolute path drops what came before it.
 
 The tests need their source directory at run time. If you copy only the build output to another machine and run it there, the tests fail with `SnapshotConfigurationException`.
 
@@ -335,7 +335,7 @@ public Task File() => SnapJson(System.IO.File.OpenRead("orders.json"));   // rea
 
 SnapIt always indents the output with 2 spaces and does not escape non-ASCII text. It keeps the order of the properties and the text of numbers (`1.0` stays `1.0`).
 
-When the order of the properties is not stable, for example the keys of a `Dictionary` or the response of another service, sort them:
+The order of the properties is not always stable, for example for the keys of a `Dictionary` or the response of another service. Sort them then:
 
 ```csharp
 [Test]
@@ -381,7 +381,9 @@ public Task JsonWithoutDate() => SnapJson(order, (JsonTypeInfo<Order>)Options.Ge
 public Task Wire() => SnapBinary(order, (writer, v) => MessagePackSerializer.Serialize(writer, v));
 ```
 
-It takes the same byte inputs as `Snap`: `ReadOnlySpan<byte>`, `byte[]`, `ReadOnlyMemory<byte>`, `ReadOnlySequence<byte>`, a `Stream`, a `PipeReader`, and an `IEnumerable` or `IAsyncEnumerable` of `ReadOnlyMemory<byte>` fragments. It also takes a value with a writer on `IBufferWriter<byte>`, or with an asynchronous writer on a `Stream`:
+It takes the same byte inputs as `Snap`: `ReadOnlySpan<byte>`, `byte[]`, `ReadOnlyMemory<byte>`, `ReadOnlySequence<byte>`, a `Stream`, a `PipeReader`, and an `IEnumerable` or `IAsyncEnumerable` of `ReadOnlyMemory<byte>` fragments. There is no `From`, `To`, `Split` or `Replace`: they work on text.
+
+It also takes a value with a writer on `IBufferWriter<byte>`, as above. An asynchronous writer writes to a `Stream`:
 
 ```csharp
 [Test]
@@ -389,7 +391,7 @@ public Task WireAsync() =>
     SnapBinary(order, (stream, v, cancellationToken) => MessagePackSerializer.SerializeAsync(stream, v, cancellationToken: cancellationToken));
 ```
 
-An asynchronous writer has a `CancellationToken` parameter. An `async` lambda without it would be the synchronous writer, and SNAP012 reports that. There is no `From`, `To`, `Split` or `Replace`: they work on text.
+An asynchronous writer has a `CancellationToken` parameter. An `async` lambda without it would be the synchronous writer, and SNAP012 reports that.
 
 ## Exceptions
 
@@ -423,7 +425,7 @@ The generator reports mistakes at compile time:
 | SNAP003 | Error | Several `Snap` calls in one test without `WithCaseName` or `WithName` |
 | SNAP004 | Error | The test framework version cannot give the arguments of a parameterized test |
 | SNAP005 | Error | Code uses a type from `SnapIt.Internal` |
-| SNAP006 | Error | The generator cannot tell which `Snap` overload a call uses. Fix other compile errors in the call first. If an argument's type comes from another source generator, cast the argument |
+| SNAP006 | Error | The generator cannot tell which `Snap` overload a call uses. Fix other compile errors in the call first. If an argument's type comes from another source generator, cast the argument, or pass a writer as a lambda |
 | SNAP007 | Error | Two `Snap` calls would use the same file |
 | SNAP008 | Warning | A parameter type does not override `ToString()`, so every case gets the same file name |
 | SNAP009 | Error | The result of `Snap` is thrown away, so nothing is compared |

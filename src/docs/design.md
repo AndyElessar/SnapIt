@@ -48,11 +48,11 @@ return Snap(result);
 - `build/SnapIt.targets` adds `<Using Include="SnapIt.Snapshot" Static="true" />` automatically. Set `SnapItImplicitUsings=false` to turn it off. The item is in a `.targets` file because a `.props` file cannot see the properties that the user's project file sets.
 - `Snap()` returns a lazy builder. Methods on the chain only record settings. The comparison runs when the builder is implicitly converted to `Task`, so test methods do not need `async`. Builders also have `GetAwaiter()`, so `await Snap(...)` works in async test methods.
   - Synchronous sources (`string`, spans, `ReadOnlySequence<byte>`, the JSON inputs other than `Stream`): the builder is a ref struct, uses synchronous IO, and returns a completed `Task`.
-  - Asynchronous sources (`IAsyncEnumerable`, `Stream`, `TextReader`, `PipeReader`): the builder is `AsyncWholeSnap`, or `AsyncLineSnap` after `Split`. It is a `readonly struct` and not a ref struct, because it runs a real async flow.
+  - Asynchronous sources (`IAsyncEnumerable`, `Stream`, `TextReader`, `PipeReader`, an asynchronous writer): the builder is `AsyncWholeSnap`, or `AsyncLineSnap` after `Split`. It is a `readonly struct` and not a ref struct, because it runs a real async flow.
     - The builder records every step (§6) and only reads the source when the snapshot runs. `.WithCancellation(ct)` cancels reading.
     - After reading, the builder runs the same whole-mode and line-mode logic as for synchronous sources, so the results are the same.
     - `default(AsyncWholeSnap)` has no settings and throws `InvalidOperationException` when it is used.
-- `SnapBinary(...)` is the entry point for binary snapshots (§6.4). It follows the same rules: a lazy builder (`BinarySnap`, or `AsyncBinarySnap` for a `Stream`) that compares when it is converted to `Task` or awaited.
+- `SnapBinary(...)` is the entry point for binary snapshots (§6.4). It follows the same rules: a lazy builder (`BinarySnap`, or `AsyncBinarySnap` for an asynchronous source) that compares when it is converted to `Task` or awaited.
 - If a `Snap()` call is not intercepted, its body throws `InvalidOperationException`. The message says that the generator is not enabled.
 - A builder that is never converted to `Task` or awaited never compares anything, and the test passes. SNAP009 (§4) reports the common forms of this mistake at compile time.
 
@@ -111,7 +111,7 @@ The generator references `Microsoft.CodeAnalysis.CSharp` 5.0, so consumers need 
 | SNAP009 | Error | The result of a `Snap`/`SnapLines` chain is thrown away, so the comparison never runs and the test passes without checking anything (§3). Reported for an expression statement (`Snap(x);`, also in an async method without `await`), a `void` expression body (`void M() => Snap(x);`, `Action a = () => Snap(x);`), and a discard (`_ = Snap(x);`). Not reported when the result is stored and then never used (`Task t = Snap(x);` without `await`), which would need flow analysis |
 | SNAP010 | Warning | A synchronous `Snap` gets a string collection whose static type is not exactly `IEnumerable<string>` (`string[]`, `List<string>`, `IReadOnlyList<string>`, ...). Its elements are joined without separators, which is rarely what `Snap(File.ReadAllLines(path))` means. The message suggests `SnapLines(...)`. To join on purpose, cast to `IEnumerable<string>` (`Snap((IEnumerable<string>)lines)`) or use `string.Concat`. Not reported when the static type is `IEnumerable<string>`, as for iterators and LINQ that stream tokens, nor for `ReadOnlyMemory` fragments |
 | SNAP011 | Warning | A parameterized test (parameters other than `CancellationToken`) gives `WithCaseName` a compile-time constant, so every case gets the same file name. The message suggests building the name from the parameters, for example `WithCaseName($"after_{id}")`. Only checks whether the argument is constant; no flow analysis. The run-time registry (§8) also catches non-constant names that turn out equal |
-| SNAP012 | Error | An `async` lambda is the writer of the synchronous `Snap(value, writer)` or `SnapBinary(value, writer)`. It becomes an `async void` lambda: the snapshot compares what was written before the first `await` that does not complete at once, and the test can pass on incomplete content. The message suggests the asynchronous writer, which has a `CancellationToken` parameter (§5.4). Only checks the `async` modifier of a lambda, not an `async void` method that is passed by name |
+| SNAP012 | Error | An `async` lambda is the writer of the synchronous `Snap(value, writer)` or `SnapBinary(value, writer)`. It becomes an `async void` lambda. The snapshot then compares what the lambda wrote before its first `await` that does not complete at once, and the test can pass on incomplete content. The message suggests the asynchronous writer, which has a `CancellationToken` parameter (§5.4). Only checks the `async` modifier of a lambda, not an `async void` method that is passed by name |
 
 - Every rule that names `Snap` also covers `SnapLines`, `SnapJson` and `SnapBinary`. The messages of SNAP001, SNAP003, SNAP006, SNAP007 and SNAP009 name the method that was called.
 - SNAP002 and SNAP010 only check the one-argument `Snap(object?)` and `Snap(IEnumerable<string>)` overloads, so they never fire for a writer overload (§5.4, §6.4).
@@ -168,7 +168,7 @@ JSON inputs use `SnapJson` and are listed in §5.1. Binary inputs use `SnapBinar
   - The generator finds the overload from the method name and the number of arguments (two, or three with the options of `SnapJson`). It does not need the type of the second argument, which can be unknown. This is one reason why JSON has its own method name (§5.1).
     - `SnapJson` has one generic overload: `SnapJson<T>(T, JsonTypeInfo<T>, SnapJsonOptions)`.
     - `Snap` and `SnapBinary` each have two, the synchronous and the asynchronous writer (§5.4, §6.4). Their delegates have 2 and 3 parameters, so the generator counts the parameters of the lambda. It only reads the syntax for that.
-    - A writer that is not a lambda and whose type the generator cannot see (for example a static field that another generator adds) cannot be told apart. The call then reports SNAP006. The fix is to pass a lambda.
+    - The generator cannot tell the two apart when the writer is not a lambda and the generator cannot see its type, for example a static field that another generator adds. The call then reports SNAP006. The fix is to pass a lambda.
 - `ReadOnlyMemory<byte>`, `ReadOnlySequence<byte>` and `PipeReader` have their own overloads. Without them they would bind to `Snap(object?)`, which prints the type name. `System.IO.Pipelines` is part of the shared framework on `net10.0` and later, so SnapIt needs no extra package.
   - A `Memory<byte>` or `ReadOnlyMemory<byte>` is the whole content, like a span, and not one fragment of a collection.
   - `SnapJson` and `SnapBinary` have the same overload, so the byte inputs of the entry points match. They have no `object` overload, so the call would be a compile error without it, not a wrong snapshot.
@@ -258,7 +258,7 @@ Snap(order, Writers.Order);   // a static field or method, to share one writer
 - The writer runs when `Snap()` is called, like every synchronous source (§5). The result is a `WholeSnap`, so every whole-mode and line-mode operation is available. The `Snap()` call throws an exception from the writer as it is, without wrapping.
 - Culture (§5.3): the `TextWriter` has `InvariantCulture` as its `FormatProvider`, and `CultureInfo.CurrentCulture` is `InvariantCulture` while the writer runs.
 - Arguments: a `null` writer throws `ArgumentNullException` at once. A `null` value is passed to the writer as is. A writer that writes nothing gives an empty snapshot, which is valid.
-- An asynchronous writer is for a serializer that only has an asynchronous API, or for a value that is produced asynchronously:
+- An asynchronous writer is for a serializer that only has an asynchronous API, or for a value that arrives asynchronously:
 
   ```csharp
   public delegate Task AsyncSnapWriter<in T>(TextWriter writer, T value, CancellationToken cancellationToken);
@@ -266,16 +266,16 @@ Snap(order, Writers.Order);   // a static field or method, to share one writer
   Snap(report, (w, v, ct) => v.WriteToAsync(w, ct));
   ```
 
-  - It is an overload of `Snap` and not a new method name. The name says what kind of snapshot it is, and the arguments say if it is synchronous or not, as for every other input. The two delegates differ in the number of parameters (2 and 3), so a lambda or a method group fits only one of them. That is why the `CancellationToken` parameter is required.
+  - It is an overload of `Snap` and not a new method name. The name says what kind of snapshot it is, and the arguments say if it is synchronous or not, as for every other input. The two delegates differ in the number of parameters (2 and 3), so a lambda or a method group fits only one of them. This is why the writer must have the `CancellationToken` parameter.
   - The result is an `AsyncWholeSnap`. The writer runs when the snapshot runs, not when `Snap()` is called, like every asynchronous source (§5). The token is the one from `WithCancellation`.
-  - SnapIt connects the writer to the comparison with a `Pipe`, and both run at the same time. The writer waits when the comparison is behind, so memory stays bounded as for a `Stream` (§6.1). A test could build this itself, but few do. The usual way, a `MemoryStream` and `Position = 0`, holds the whole content.
+  - SnapIt connects the writer to the comparison with a `Pipe`, and both run at the same time. The writer waits when the comparison is behind, so memory stays bounded as for a `Stream` (§6.1). A test can build this itself with a `Pipe`. The simpler way, a `MemoryStream` and `Position = 0`, holds the whole content in memory.
     - The text goes through the pipe as UTF-8, so it uses the whole `Stream` path. A lone surrogate does not survive that.
     - The writer runs on a thread pool thread. A writer that only writes synchronously would otherwise block the thread that has to read.
   - It returns `Task`, not `ValueTask`. Most asynchronous serializer methods return `Task`, so `(w, v, ct) => v.WriteToAsync(w, ct)` needs no `async`.
   - Culture is the same as for the synchronous writer: the `TextWriter` formats with `InvariantCulture`, and `CurrentCulture` is `InvariantCulture` while the writer runs, also after an `await`.
   - An exception from the writer fails the snapshot as it is, without wrapping, as a faulted `Task`. A `null` writer throws `ArgumentNullException` from the call.
-  - When a `To` marker stops reading early, the writer still runs to its end, and what it writes after that is dropped. SnapIt does not cancel it, because a cancelled writer would turn a passing snapshot into an `OperationCanceledException`.
-  - SNAP012 (§4) reports an `async` lambda that is given to the synchronous writer. It has two parameters, so it binds to `SnapWriter<T>` as an `async void` lambda, and the snapshot would compare before the lambda has finished.
+  - When a `To` marker stops reading early, the writer still runs to its end, and SnapIt drops what it writes after that. SnapIt does not cancel it, because a cancelled writer would turn a passing snapshot into an `OperationCanceledException`.
+  - SNAP012 (§4) reports an `async` lambda with two parameters as a writer. Such a lambda binds to `SnapWriter<T>` as an `async void` lambda, and the snapshot would compare before the lambda ends.
 - Not provided:
   - `Func<T, string>`: it would be the same as `Snap(Convert(value))`.
   - A package for a serializer such as MessagePack or Protobuf. SnapIt stays one package without third-party dependencies (§2). Only the integration tests and the AOT smoke test use these two, as examples of binary snapshots (§6.4).
@@ -427,7 +427,7 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
 - Git: a repository that normalizes line endings (`* text=auto`) can change the `\r\n` bytes of a `.bin` file that has no NUL bytes. So users must mark the files as binary in `.gitattributes`: `*.expected.bin binary`. A binary snapshot with its own extension needs its own line, for example `*.expected.msgpack binary`.
 - The byte inputs are the same as those of `Snap` (§5), so a test that has bytes in any of these forms can pass them as they are. The span overload has `[OverloadResolutionPriority(1)]`, so an `ArraySegment<byte>` binds to it (§5).
 - `WithExtension("msgpack")` gives the files the extension of the format, so a tool that opens the file knows it (§7.1).
-- `SnapBinary<T>(T value, AsyncSnapBinaryWriter<T> writer)` is the asynchronous writer. It returns an `AsyncBinarySnap` and follows the rules of the asynchronous text writer (§5.4), except that culture is not changed.
+- `SnapBinary<T>(T value, AsyncSnapBinaryWriter<T> writer)` is the asynchronous writer. It returns an `AsyncBinarySnap` and follows the rules of the asynchronous text writer (§5.4), except that SnapIt does not change the culture.
 
   ```csharp
   public delegate Task AsyncSnapBinaryWriter<in T>(Stream stream, T value, CancellationToken cancellationToken);
@@ -435,7 +435,7 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
   SnapBinary(order, (s, v, ct) => JsonSerializer.SerializeAsync(s, v, OrderContext.Default.Order, ct));
   ```
 
-  - It writes to a `Stream`, not to a `PipeWriter`. Every asynchronous serializer takes a `Stream`. Each write to this stream also flushes, which is what makes the writer wait for the comparison. A writer that got the `PipeWriter` and did not call `FlushAsync` would hold the whole content in memory.
+  - It writes to a `Stream`, not to a `PipeWriter`. Every asynchronous serializer takes a `Stream`. Each write to this stream also flushes, and the flush makes the writer wait for the comparison. A writer that got the `PipeWriter` and did not call `FlushAsync` would hold the whole content in memory.
 
 ## 7. Snapshot files
 
@@ -450,8 +450,8 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
   - A name belongs to one snapshot whatever its extension (§4).
   - `WithExtension("xml")` on any builder replaces the extension of that snapshot: `*.expected.xml` and `*.received.xml`. Editors and code review then highlight the content, and a binary file opens in the tool for its format (`msgpack`, `png`).
     - The extension replaces the default one. A form that keeps it (`*.expected.msgpack.bin`) would not help, because tools look at the last extension.
-    - It is letters and digits only. One leading dot is dropped, so `".xml"` and `"xml"` are the same. Anything else throws `ArgumentException`: a dot inside (`tar.gz`) would make the name impossible to cut from the file name (§11.1).
-    - It is set on each call and not in `SnapItOptions`. The extension belongs to the content, and one class often has snapshots of several kinds.
+    - It is letters and digits only. SnapIt drops one leading dot, so `".xml"` and `"xml"` are the same. Anything else throws `ArgumentException`. With a dot inside (`tar.gz`), the tool could not cut the name from the file name (§11.1).
+    - The caller sets it on each call, and `SnapItOptions` has no setting for it. The extension belongs to the content, and one class often has snapshots of several kinds.
     - It does not change how SnapIt compares. The entry point still decides that: `Snap(...).WithExtension("bin")` is compared as text.
     - Two snapshots with the same name and different extensions fail at run time, like a text and a binary snapshot with the same name (§8).
   - A tool that formats the JSON files of a repository (for example Prettier in a commit hook) can change an expected file. Line endings and a final newline do not matter (§7.3), but a mismatch occurs when the tool puts a short array on one line. Such tools must ignore `*.expected.json`.
@@ -487,10 +487,10 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
 - Default: the directory of the test class source file.
 - `[assembly: SnapItGlobalOptions(Directory = "...")]`: a relative path is based on the project directory, followed by the path of the test class file relative to the project.
 - `[SnapItOptions(Directory = "...")]` goes on a class or on a method.
-- The options stack from the outside in, and each level is appended to the level before it: the global option, then the classes from the outermost to the innermost, then the method. So the rule is one sentence, and a level never has to repeat the path of the level above it.
+- The options stack from the outside in: the global option, then the classes from the outermost to the innermost, then the method. SnapIt appends each level to the level before it. So one sentence gives the whole rule, and a level never repeats the path of the level above it.
   - With the global option: `<project>/<global>/<path of the class file in the project>/<outer class>/<inner class>/<method>/`.
   - Without it: `<directory of the class file>/<outer class>/<inner class>/<method>/`.
-  - An absolute path at one level drops every level before it, as `Path.Combine` does. The levels after it are still appended.
+  - An absolute path at one level drops every level before it, as `Path.Combine` does. SnapIt still appends the levels after it.
   - `..` is allowed at every level. SnapIt does not check that the result stays inside the project.
   - The method level is the method that contains the `Snap` call in its body, also when the call is inside a lambda or a local function. An attribute on the lambda or local function itself does not count. A shared helper that is not a test method (with `WithName`, SNAP001) can have the attribute too.
 - If the global option is set but the project directory is unknown (`build_property.ProjectDir` missing, i.e. not an MSBuild build), the global option is ignored.
@@ -656,7 +656,7 @@ Snapshot mismatch: MyTest.Method
 Run `snapit accept "<path>.received.txt"` to accept it.
 ```
 
-The diff is for a reader who only has the message: someone who reads a CI log, where the received file is on another machine, or an AI agent, which then needs no extra step to see what changed.
+The diff is for a reader who only has the message. One such reader is someone who reads a CI log, where the received file is on another machine. Another is an AI agent, which then needs no extra step to see what changed.
 
 - The format is that of `snapit diff` (§11.2) without the file header and without color: unified diff hunks with 3 lines of context.
 - At most 60 lines are shown. The diff is cut there, also inside a hunk, and a line such as `... 240 more lines` follows.
@@ -709,7 +709,7 @@ The tool reads received and expected files: `.txt`, the `.json` files of `SnapJs
 - A snapshot file is a file whose name ends in `.received.<extension>` or `.expected.<extension>`, where the extension is letters and digits. The tool does not keep a list of extensions, because `WithExtension` allows any (§7.1).
 - For a directory, the tool finds received files recursively, except in `bin/` and `obj/`. It pairs each with the expected file that has the same name and extension. It handles the files in the order of their paths (ordinal).
 - For a single file, the name says which snapshot is meant. The file itself does not have to exist. So `snapit diff "<received path>"` from a failure message (§9) still works after the test passed and the received file is gone. It then reports that there are no received files. A path that is not a directory and is not the name of a snapshot file is a usage error.
-- Text or binary: the file name does not say which one a snapshot with its own extension is, so the tool looks at the content.
+- Text or binary: an extension from `WithExtension` does not say which of the two a snapshot is, so the tool looks at the content.
   - `.txt` and `.json` are always text, and `.bin` is always binary.
   - For any other extension, the tool reads the first 8000 bytes of the received and the expected file. A NUL byte in either makes the snapshot binary. This is the rule that git uses.
   - A wrong guess does little harm: a binary file without a NUL byte gets a text diff, and `accept` does not depend on the guess. The core never guesses, because the entry point says what the snapshot is.
