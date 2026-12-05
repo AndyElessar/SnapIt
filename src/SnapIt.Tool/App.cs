@@ -22,7 +22,7 @@ internal static class App
         expected file. The default is the current directory.
 
         --filter keeps the snapshots whose name matches the pattern, for example "OrderTests.*".
-        The name is the file name without .received.txt, .received.json or .received.bin.
+        The name is the file name without .received and the extension.
         * matches any number of characters and ? matches one. Case is ignored.
 
         Exit codes: 0 no differences, 1 differences found, 2 usage or IO error
@@ -135,7 +135,7 @@ internal static class App
                 writer.Line("");
             }
 
-            different |= pairs[i].IsBinary ? BinaryDiff.Write(pairs[i], writer) : DiffText(pairs[i], writer);
+            different |= pairs[i].IsBinary() ? BinaryDiff.Write(pairs[i], writer) : DiffText(pairs[i], writer);
         }
 
         return different ? Differences : Success;

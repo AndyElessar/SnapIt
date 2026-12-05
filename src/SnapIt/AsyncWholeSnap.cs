@@ -113,6 +113,9 @@ public readonly struct AsyncWholeSnap
     /// <inheritdoc cref="WholeSnap.WithCaseName"/>
     public AsyncWholeSnap WithCaseName(string name) => new(State with { Target = State.Target.WithCaseName(name) });
 
+    /// <inheritdoc cref="WholeSnap.WithExtension"/>
+    public AsyncWholeSnap WithExtension(string extension) => new(State with { Target = State.Target.WithExtension(extension) });
+
     /// <summary>Cancels reading the source.</summary>
     public AsyncWholeSnap WithCancellation(CancellationToken cancellationToken) =>
         new(State with { CancellationToken = cancellationToken });

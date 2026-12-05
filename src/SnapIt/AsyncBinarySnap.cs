@@ -23,6 +23,9 @@ public readonly struct AsyncBinarySnap
     /// <inheritdoc cref="WholeSnap.WithCaseName"/>
     public AsyncBinarySnap WithCaseName(string name) => new(State with { Target = State.Target.WithCaseName(name) });
 
+    /// <inheritdoc cref="WholeSnap.WithExtension"/>
+    public AsyncBinarySnap WithExtension(string extension) => new(State with { Target = State.Target.WithExtension(extension) });
+
     /// <summary>Cancels reading the stream.</summary>
     public AsyncBinarySnap WithCancellation(CancellationToken cancellationToken) =>
         new(State with { CancellationToken = cancellationToken });

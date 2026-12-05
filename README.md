@@ -101,13 +101,13 @@ The tests then write the expected files and pass. Review the changes with `git d
 Add the received files to `.gitignore`, and mark binary snapshots as binary in `.gitattributes`, so git never changes their bytes:
 
 ```gitignore
-*.received.txt
-*.received.json
-*.received.bin
+*.received.*
 ```
 
 ```gitattributes
 *.expected.bin binary
+# One line for each extension that a binary snapshot gets from WithExtension
+*.expected.msgpack binary
 ```
 
 If a tool formats the JSON files of your repository (Prettier, for example), tell it to ignore `*.expected.json`. A formatter can put a short array on one line, and then the snapshot no longer matches.
@@ -121,7 +121,7 @@ snapit accept [--filter <pattern>] [path...]    # rename received snapshots to e
 
 Each `path` is a directory or one received or expected file. The tool searches a directory recursively, except for `bin/` and `obj/`. The default is the current directory.
 
-`--filter` keeps the snapshots whose name matches a pattern. The name is the file name without `.received.txt`, `.received.json` or `.received.bin`. `*` matches any number of characters, `?` matches one, and case is ignored. The pattern must match the whole name:
+`--filter` keeps the snapshots whose name matches a pattern. The name is the file name without `.received` and the extension. `*` matches any number of characters, `?` matches one, and case is ignored. The pattern must match the whole name:
 
 ```shell
 snapit accept --filter "OrderTests.*"      # every snapshot of OrderTests
@@ -172,6 +172,7 @@ public async Task Ship(int id)
 
 - `WithCaseName(name)` replaces the argument part. Use it for several snapshots in one test, and for arguments that are long or do not format well. In a parameterized test, build the name from the arguments, so each case keeps its own file.
 - `WithName(name)` replaces the `{ClassName}.{MethodName}` part. You need it when you call `Snap` outside a test method, for example in a shared helper.
+- `WithExtension("xml")` replaces the extension, so the files are `*.expected.xml` and `*.received.xml`. Editors and code review then highlight the content. For a binary snapshot it can name the format, for example `SnapBinary(bytes).WithExtension("msgpack")`. The extension is letters and digits only. It does not change how SnapIt compares the content.
 
 SnapIt writes snapshot files next to the source file of the test class. To put them somewhere else:
 

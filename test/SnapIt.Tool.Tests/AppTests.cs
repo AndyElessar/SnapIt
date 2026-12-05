@@ -424,6 +424,107 @@ public class AppTests
         await Assert.That(File.ReadAllText(At("Api.Order.expected.json"))).IsEqualTo("{\n  \"a\": 2\n}");
     }
 
+    // ----- Extensions from WithExtension (design.md §7.1, §11.1) -----
+
+    [Test]
+    public async Task CustomExtension_WithoutNulBytes_IsDiffedAsText_AndAccepted()
+    {
+        Write("<a/>\n<b/>", "Api.Order.expected.xml");
+        Write("<a/>\n<c/>", "Api.Order.received.xml");
+
+        (int exitCode, string output, _) = Run("diff", "--filter", "Api.Order");
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(output).IsEqualTo(
+            $$"""
+            --- expected: {{At("Api.Order.expected.xml")}}
+            +++ received: {{At("Api.Order.received.xml")}}
+            @@ -1,2 +1,2 @@
+             <a/>
+            -<b/>
+            +<c/>
+
+            """);
+
+        await Assert.That(Accepted(At("Api.Order.expected.xml"))).IsEquivalentTo(["Api.Order.expected.xml"]);
+        await Assert.That(File.ReadAllText(At("Api.Order.expected.xml"))).IsEqualTo("<a/>\n<c/>");
+    }
+
+    [Test]
+    [Arguments(true, false)]    // A NUL byte in either file makes the snapshot binary
+    [Arguments(false, true)]
+    public async Task CustomExtension_WithANulByte_IsDiffedAsBinary(bool nulInExpected, bool nulInReceived)
+    {
+        WriteBytes(nulInExpected ? [1, 0, 2] : [1, 9, 2], "Wire.expected.msgpack");
+        WriteBytes(nulInReceived ? [1, 0, 3] : [1, 9, 3], "Wire.received.msgpack");
+
+        (int exitCode, string output, _) = Run("diff");
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(output).StartsWith(
+            $"""
+            --- expected: {At("Wire.expected.msgpack")} (3 bytes)
+            +++ received: {At("Wire.received.msgpack")} (3 bytes)
+            first difference at offset 0x
+            """);
+    }
+
+    [Test]
+    public async Task CustomExtension_NulByteAfterTheFirst8000Bytes_IsNotSeen()
+    {
+        byte[] content = [.. Enumerable.Repeat((byte)'a', 8000), 0];
+        WriteBytes(content, "Big.received.dat");
+
+        (_, string output, _) = Run("diff");
+
+        // A text diff of a new snapshot: the content as one added line, and no length in the header
+        await Assert.That(output).Contains("\n+aaaa");
+        await Assert.That(output).DoesNotContain("bytes)");
+    }
+
+    [Test]
+    public async Task FixedExtensions_DoNotLookAtTheContent()
+    {
+        WriteBytes([1, 0, 2], "Text.expected.txt");
+        WriteBytes([1, 0, 3], "Text.received.txt");
+        Write("a", "Bytes.expected.bin");
+        Write("b", "Bytes.received.bin");
+
+        (_, string output, _) = Run("diff");
+
+        await Assert.That(output).Contains($"--- expected: {At("Bytes.expected.bin")} (1 bytes)");
+        await Assert.That(output).Contains($"--- expected: {At("Text.expected.txt")}\n");
+    }
+
+    [Test]
+    [Arguments("A.received.txt.bak")]      // Not at the end
+    [Arguments("A.received")]              // No extension
+    [Arguments("A.received.tar.gz")]       // The part before the extension is not .received
+    [Arguments("A.received.x-y")]          // Not letters and digits
+    [Arguments("received.txt")]            // No dot before it
+    public async Task FilesThatOnlyLookLikeSnapshots_AreNotFound_AndAreAUsageErrorAsAPath(string name)
+    {
+        Write("1", name);
+
+        (int directoryExitCode, string output, _) = Run("diff");
+        (int fileExitCode, _, string error) = Run("diff", name);
+
+        await Assert.That(directoryExitCode).IsEqualTo(0);
+        await Assert.That(output).IsEqualTo("No received files found.\n");
+        await Assert.That(fileExitCode).IsEqualTo(2);
+        await Assert.That(error).Contains("is not a directory or a snapshot file");
+    }
+
+    [Test]
+    public async Task Filter_MatchesTheNameWithoutACustomExtension_AndANameWithReceivedInIt()
+    {
+        Write("1", "OrderTests.Summary.received.xml");
+        Write("1", "Mail.received.Inbox.received.html");
+
+        await Assert.That(Accepted("--filter", "OrderTests.Summary")).IsEquivalentTo(["OrderTests.Summary.expected.xml"]);
+        await Assert.That(Accepted("--filter", "Mail.received.Inbox")).IsEquivalentTo(["Mail.received.Inbox.expected.html"]);
+    }
+
     // ----- diff: binary -----
 
     private static byte[] Bytes(int count) => [.. Enumerable.Range(0, count).Select(value => (byte)value)];

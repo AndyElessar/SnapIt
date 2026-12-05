@@ -14,18 +14,27 @@ namespace SnapIt.Internal;
 internal static class SnapshotNameRegistry
 {
     // Case-insensitive on every OS, so a collision on Windows is also found on Linux
-    private static readonly ConcurrentDictionary<string, (string RawName, SnapshotFormat Format)> Snapshots = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, (string RawName, SnapshotFormat Format, string Extension)> Snapshots = new(StringComparer.OrdinalIgnoreCase);
 
     public static void Register(SnapshotTarget target)
     {
         // Without the extension: a name belongs to one snapshot, text, JSON or binary (design.md §4)
         string path = Path.GetFullPath(Path.Combine(target.Directory, target.Name));
         string raw = target.RawName;
-        (string existing, SnapshotFormat existingFormat) = Snapshots.GetOrAdd(path, (raw, target.Format));
+        (string existing, SnapshotFormat existingFormat, string existingExtension) =
+            Snapshots.GetOrAdd(path, (raw, target.Format, target.Extension));
         if (existing == raw && existingFormat != target.Format)
         {
             throw new SnapshotConfigurationException(
                 $"The name '{target.Name}' is used by both a {Describe(existingFormat)} snapshot and a {Describe(target.Format)} snapshot. " +
+                "Use WithCaseName(...) or WithName(...) to give each snapshot its own name.");
+        }
+
+        // The file system ignores case on Windows and macOS, so the extensions are compared that way too
+        if (existing == raw && !existingExtension.Equals(target.Extension, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new SnapshotConfigurationException(
+                $"The name '{target.Name}' is used by snapshots with the extensions '{existingExtension}' and '{target.Extension}'. " +
                 "Use WithCaseName(...) or WithName(...) to give each snapshot its own name.");
         }
 

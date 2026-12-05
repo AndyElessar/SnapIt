@@ -149,6 +149,14 @@ public class InputTypesTests
         yield return new byte[] { 2, 255 };
     }
 
+    // WithExtension (design.md §7.1): the files are *.expected.xml and *.expected.msgpack
+
+    [Test]
+    public Task XmlExtension() => Snap("<order id=\"1\">\n  <total>12.5</total>\n</order>").WithExtension("xml");
+
+    [Test]
+    public Task BinaryExtension() => SnapBinary(new byte[] { 0x93, 1, 0xA3, 0x41, 0x6E, 0x6E, 0 }).WithExtension(".msgpack");
+
     [Test]
     public Task PipeReaderLines() =>
         Snap(PipeReader.Create(new ReadOnlySequence<byte>("first\r\nnoise\r\nlast"u8.ToArray())))

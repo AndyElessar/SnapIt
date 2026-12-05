@@ -1,15 +1,43 @@
+using System.Buffers;
 using System.IO.Enumeration;
 
 namespace SnapIt.Tool;
 
 /// <summary>The received file of a snapshot and the expected file next to it (design.md §11.1).</summary>
-internal readonly record struct SnapshotPair(string ReceivedPath, string ExpectedPath, bool IsBinary)
+internal readonly record struct SnapshotPair(string ReceivedPath, string ExpectedPath)
 {
-    /// <summary>The extensions of snapshot files: text, JSON (<c>SnapJson</c>) and binary (<c>SnapBinary</c>).</summary>
-    private static readonly string[] Extensions = [".txt", ".json", ".bin"];
+    /// <summary>How much of a file is searched for a NUL byte, as git does.</summary>
+    private const int SniffLength = 8000;
+
+    private static readonly SearchValues<char> ExtensionChars =
+        SearchValues.Create("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
 
     /// <summary>The snapshot name: the file name without <c>.received</c> and the extension.</summary>
     public string Name => Path.GetFileName(ReceivedPath)[..^(".received".Length + Path.GetExtension(ReceivedPath).Length)];
+
+    /// <summary>
+    /// Whether the snapshot is diffed as bytes (design.md §11.1). <c>.bin</c> is binary, and
+    /// <c>.txt</c> and <c>.json</c> are text. A file with an extension from <c>WithExtension</c> does
+    /// not say what it is, so a NUL byte at the start of either file makes it binary.
+    /// </summary>
+    public bool IsBinary() => Path.GetExtension(ReceivedPath).ToLowerInvariant() switch
+    {
+        ".bin" => true,
+        ".txt" or ".json" => false,
+        _ => HasNulByte(ReceivedPath) || HasNulByte(ExpectedPath),
+    };
+
+    private static bool HasNulByte(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return false;   // A new snapshot has no expected file
+        }
+
+        using FileStream file = File.OpenRead(path);
+        byte[] start = new byte[SniffLength];
+        return start.AsSpan(0, file.ReadAtLeast(start, SniffLength, throwOnEndOfStream: false)).Contains((byte)0);
+    }
 
     /// <summary>
     /// The snapshots of all paths that have a received file, in the order of their paths. A snapshot
@@ -52,7 +80,7 @@ internal readonly record struct SnapshotPair(string ReceivedPath, string Expecte
         {
             throw new UsageException(
                 $"'{path}' is not a directory or a snapshot file " +
-                "(*.received.* or *.expected.*, ending in .txt, .json or .bin).");
+                "(*.received.<extension> or *.expected.<extension>, where the extension is letters and digits).");
         }
         else if (File.Exists(pair.ReceivedPath))
         {
@@ -83,21 +111,26 @@ internal readonly record struct SnapshotPair(string ReceivedPath, string Expecte
         }
     }
 
-    /// <summary>The snapshot a file belongs to, from the end of its name.</summary>
+    /// <summary>
+    /// The snapshot a file belongs to, from the end of its name: <c>.received</c> or <c>.expected</c>,
+    /// then an extension of letters and digits (any, because of <c>WithExtension</c>).
+    /// </summary>
     private static bool TryParse(string path, out SnapshotPair pair, out bool isReceived)
     {
-        foreach (string extension in Extensions)
+        string extension = Path.GetExtension(path);
+        if (extension.Length > 1 && !extension.AsSpan(1).ContainsAnyExcept(ExtensionChars))
         {
+            string stem = path[..^extension.Length];
             foreach (string kind in (ReadOnlySpan<string>)[".received", ".expected"])
             {
-                if (path.EndsWith(kind + extension, StringComparison.OrdinalIgnoreCase))
+                // Something must come before it: the snapshot name
+                if (stem.EndsWith(kind, StringComparison.OrdinalIgnoreCase) && Path.GetFileName(stem).Length > kind.Length)
                 {
-                    string prefix = path[..^(kind.Length + extension.Length)];
+                    string prefix = stem[..^kind.Length];
                     isReceived = kind == ".received";
                     pair = new SnapshotPair(
                         isReceived ? path : prefix + ".received" + extension,
-                        isReceived ? prefix + ".expected" + extension : path,
-                        IsBinary: extension == ".bin");
+                        isReceived ? prefix + ".expected" + extension : path);
                     return true;
                 }
             }

@@ -397,12 +397,13 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
 
 - A separate method name is needed: `Snap(ReadOnlySpan<byte>)` and `Snap(Stream)` already mean UTF-8 text.
 - `IBufferWriter<byte>` is what binary serializers write to (`MessagePackSerializer.Serialize`, Protobuf's `IMessage.WriteTo`, `Utf8JsonWriter`).
-- The builders only have `WithName` and `WithCaseName` (and `WithCancellation` on `AsyncBinarySnap`). There is no `From`/`To`/`Split`/`Replace`, because they work on text.
+- The builders only have `WithName`, `WithCaseName` and `WithExtension` (and `WithCancellation` on `AsyncBinarySnap`). There is no `From`/`To`/`Split`/`Replace`, because they work on text.
 - Writer arguments follow §5.4: a `null` writer throws at once, a `null` value is passed on, and writing nothing gives a valid empty snapshot. Culture is not changed.
 - Files are `*.expected.bin` / `*.received.bin` (§7.1). SnapIt compares them byte by byte without any normalization (§7.3).
-- Git: a repository that normalizes line endings (`* text=auto`) can change the `\r\n` bytes of a `.bin` file that has no NUL bytes. So users must mark the files as binary in `.gitattributes`: `*.expected.bin binary`.
+- Git: a repository that normalizes line endings (`* text=auto`) can change the `\r\n` bytes of a `.bin` file that has no NUL bytes. So users must mark the files as binary in `.gitattributes`: `*.expected.bin binary`. A binary snapshot with its own extension needs its own line, for example `*.expected.msgpack binary`.
 - The byte inputs are the same as those of `Snap` (§5), so a test that has bytes in any of these forms can pass them as they are. The span overload has `[OverloadResolutionPriority(1)]`, as on `SnapJson`, so an `ArraySegment<byte>` binds to it.
-- Not provided: an asynchronous writer, and a custom file extension (`WithExtension("msgpack")`). Both can be added without a breaking change.
+- `WithExtension("msgpack")` gives the files the extension of the format, so a tool that opens the file knows it (§7.1).
+- Not provided: an asynchronous writer. It can be added without a breaking change.
 
 ## 7. Snapshot files
 
@@ -414,7 +415,13 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
   - JSON snapshots (`SnapJson`, §5.1) use `*.expected.json` and `*.received.json`, so editors and code review show them as JSON.
   - Binary snapshots (§6.4) use `*.expected.bin` and `*.received.bin`.
   - The entry point alone decides the extension: `Snap` and `SnapLines` give `.txt`, `SnapJson` gives `.json` and `SnapBinary` gives `.bin`. Later steps do not change the extension. So `SnapJson(json).From("\"items\"")` or `.Split()` can leave content that is not valid JSON in a `.json` file. An editor can show errors in such a file. The comparison works as usual.
-  - The three extensions are fixed, because the CLI pairs received and expected files by them (§11). A name belongs to one snapshot whatever its extension (§4).
+  - A name belongs to one snapshot whatever its extension (§4).
+  - `WithExtension("xml")` on any builder replaces the extension of that snapshot: `*.expected.xml` and `*.received.xml`. Editors and code review then highlight the content, and a binary file opens in the tool for its format (`msgpack`, `png`).
+    - The extension replaces the default one. A form that keeps it (`*.expected.msgpack.bin`) would not help, because tools look at the last extension.
+    - It is letters and digits only. One leading dot is dropped, so `".xml"` and `"xml"` are the same. Anything else throws `ArgumentException`: a dot inside (`tar.gz`) would make the name impossible to cut from the file name (§11.1).
+    - It is set on each call and not in `SnapItOptions`. The extension belongs to the content, and one class often has snapshots of several kinds.
+    - It does not change how SnapIt compares. The entry point still decides that: `Snap(...).WithExtension("bin")` is compared as text.
+    - Two snapshots with the same name and different extensions fail at run time, like a text and a binary snapshot with the same name (§8).
   - A tool that formats the JSON files of a repository (for example Prettier in a commit hook) can change an expected file. Line endings and a final newline do not matter (§7.3), but a mismatch occurs when the tool puts a short array on one line. Such tools must ignore `*.expected.json`.
 - File names only use characters that need no quoting or escaping in PowerShell or bash: letters, digits, and `. _ - + = @`.
   - `@` separates the parameter part. It never appears in class, method, or parameter names, and in values it becomes `_`, so the parameter part can always be parsed.
@@ -651,7 +658,7 @@ Usage examples are in the [README](../../README.md). The `SnapIt.*.IntegrationTe
 
 ## 11. CLI tool: SnapIt.Tool
 
-The tool reads received and expected files: `.txt`, the `.json` files of `SnapJson` and the `.bin` files of binary snapshots. It shows the differences to users or AI agents. JSON snapshots are text, so the tool finds, diffs and accepts them the same way as `.txt` files.
+The tool reads received and expected files: `.txt`, the `.json` files of `SnapJson`, the `.bin` files of binary snapshots, and files with an extension from `WithExtension` (§7.1). It shows the differences to users or AI agents. JSON snapshots are text, so the tool finds, diffs and accepts them the same way as `.txt` files.
 
 ### 11.1 Commands
 
@@ -663,12 +670,17 @@ The tool reads received and expected files: `.txt`, the `.json` files of `SnapJs
 - Each `path` can be a directory or a single file (received or expected). Without a path, the tool uses the current directory.
 - Several paths give the snapshots of all of them. The tool handles a snapshot that two paths both reach once (it compares paths ignoring case, as the run-time registry does, §8). This is also how a glob works in bash: the shell turns `*.received.txt` into several paths.
 - `--filter <pattern>` keeps the snapshots whose name matches the pattern. It is the way to select by name in PowerShell, which does not expand a glob for a program.
-  - The name is the file name without `.received.txt`, `.received.json` or `.received.bin`, for example `OrderTests.Discount@level=gold`.
+  - The name is the file name without `.received` and the extension, for example `OrderTests.Discount@level=gold`.
   - `*` matches any number of characters and `?` matches one. The pattern must match the whole name, ignoring case: `OrderTests` matches nothing, `OrderTests.*` matches every snapshot of the class.
   - It applies to every path, also to a single file. The option can come before or after the paths, and only once.
   - There is no `**`: a directory is already searched recursively, and a full glob would need another package.
-- For a directory, the tool finds received files (`.txt`, `.json` and `.bin`) recursively, except in `bin/` and `obj/`. It pairs each with the expected file that has the same name and extension. It handles the files in the order of their paths (ordinal).
-- For a single file, the name says which snapshot is meant. The file itself does not have to exist. So `snapit diff "<received path>"` from a failure message (§9) still works after the test passed and the received file is gone. It then reports that there are no received files. A path that is not a directory and does not end in `.received` or `.expected` followed by `.txt`, `.json` or `.bin` is a usage error.
+- A snapshot file is a file whose name ends in `.received.<extension>` or `.expected.<extension>`, where the extension is letters and digits. The tool does not keep a list of extensions, because `WithExtension` allows any (§7.1).
+- For a directory, the tool finds received files recursively, except in `bin/` and `obj/`. It pairs each with the expected file that has the same name and extension. It handles the files in the order of their paths (ordinal).
+- For a single file, the name says which snapshot is meant. The file itself does not have to exist. So `snapit diff "<received path>"` from a failure message (§9) still works after the test passed and the received file is gone. It then reports that there are no received files. A path that is not a directory and is not the name of a snapshot file is a usage error.
+- Text or binary: the file name does not say which one a snapshot with its own extension is, so the tool looks at the content.
+  - `.txt` and `.json` are always text, and `.bin` is always binary.
+  - For any other extension, the tool reads the first 8000 bytes of the received and the expected file. A NUL byte in either makes the snapshot binary. This is the rule that git uses.
+  - A wrong guess does little harm: a binary file without a NUL byte gets a text diff, and `accept` does not depend on the guess. The core never guesses, because the entry point says what the snapshot is.
 - No received files: prints `No received files found.`
 - `accept` prints `accepted: <expected path>` for each file.
 - `--help` or `-h` anywhere on the command line prints the usage and exits with 0. No command, an unknown command, an unknown option (anything else that starts with `-`), `--filter` without a pattern or `--filter` twice is a usage error.

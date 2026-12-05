@@ -24,6 +24,9 @@ public readonly ref struct BinarySnap
     /// <inheritdoc cref="WholeSnap.WithCaseName"/>
     public BinarySnap WithCaseName(string name) => new(_content, _target.WithCaseName(name));
 
+    /// <inheritdoc cref="WholeSnap.WithExtension"/>
+    public BinarySnap WithExtension(string extension) => new(_content, _target.WithExtension(extension));
+
     /// <summary>Allows <c>await SnapBinary(...)</c> in async test methods.</summary>
     public TaskAwaiter GetAwaiter() => ((Task)this).GetAwaiter();
 

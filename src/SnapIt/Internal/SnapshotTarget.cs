@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.ComponentModel;
 
 namespace SnapIt.Internal;
@@ -73,7 +74,30 @@ public readonly record struct SnapshotTarget(string Directory, string BaseName, 
     /// <summary>Set by the entry point (design.md §7.1): it decides the file extension.</summary>
     internal SnapshotFormat Format { get; init; }
 
-    private string Extension => Format switch
+    /// <summary>The extension from <c>WithExtension</c>, with its dot; null for the extension of the format.</summary>
+    private string? CustomExtension { get; init; }
+
+    /// <summary>
+    /// Implements <c>WithExtension</c> for every builder (design.md §7.1). Only letters and digits,
+    /// so the CLI can always cut the name from the file name.
+    /// </summary>
+    internal SnapshotTarget WithExtension(string extension)
+    {
+        ArgumentNullException.ThrowIfNull(extension);
+        string name = extension.StartsWith('.') ? extension[1..] : extension;
+        if (name.Length == 0 || name.AsSpan().ContainsAnyExcept(ExtensionChars))
+        {
+            throw new ArgumentException(
+                $"The extension '{extension}' is not valid: use letters and digits only, for example \"xml\".", nameof(extension));
+        }
+
+        return this with { CustomExtension = "." + name };
+    }
+
+    private static readonly SearchValues<char> ExtensionChars =
+        SearchValues.Create("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
+
+    internal string Extension => CustomExtension ?? Format switch
     {
         SnapshotFormat.Json => ".json",
         SnapshotFormat.Binary => ".bin",

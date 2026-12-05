@@ -4,6 +4,7 @@
 
 # Binary snapshots (design.md §6.4) must never be normalized, even when they look like text
 *.bin binary
+*.expected.msgpack binary
 
 # Windows batch files need CRLF
 *.cmd text eol=crlf

@@ -60,6 +60,9 @@ public readonly struct AsyncLineSnap
     /// <inheritdoc cref="WholeSnap.WithCaseName"/>
     public AsyncLineSnap WithCaseName(string name) => new(State with { Target = State.Target.WithCaseName(name) });
 
+    /// <inheritdoc cref="WholeSnap.WithExtension"/>
+    public AsyncLineSnap WithExtension(string extension) => new(State with { Target = State.Target.WithExtension(extension) });
+
     /// <inheritdoc cref="AsyncWholeSnap.WithCancellation"/>
     public AsyncLineSnap WithCancellation(CancellationToken cancellationToken) =>
         new(State with { CancellationToken = cancellationToken });

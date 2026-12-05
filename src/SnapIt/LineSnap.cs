@@ -97,6 +97,10 @@ public readonly ref struct LineSnap
     public LineSnap WithCaseName(string name) =>
         new(_content, _target.WithCaseName(name), _separators, _filters, _filterError, _lines);
 
+    /// <inheritdoc cref="WholeSnap.WithExtension"/>
+    public LineSnap WithExtension(string extension) =>
+        new(_content, _target.WithExtension(extension), _separators, _filters, _filterError, _lines);
+
     /// <summary>Allows <c>await Snap(...)</c> in async test methods.</summary>
     public TaskAwaiter GetAwaiter() => ((Task)this).GetAwaiter();
 

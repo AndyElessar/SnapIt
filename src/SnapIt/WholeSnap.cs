@@ -177,6 +177,13 @@ public readonly ref struct WholeSnap
     /// </summary>
     public WholeSnap WithCaseName(string name) => new(_content, _target.WithCaseName(name), _filterError);
 
+    /// <summary>
+    /// Replaces the extension of the snapshot files, for example <c>WithExtension("xml")</c> for
+    /// <c>*.expected.xml</c>, so editors and tools know the content (design.md §7.1). Letters and
+    /// digits only; a leading dot is dropped. It does not change how the content is compared.
+    /// </summary>
+    public WholeSnap WithExtension(string extension) => new(_content, _target.WithExtension(extension), _filterError);
+
     /// <summary>Switches to line mode, splitting on <c>\r\n</c>, <c>\n</c> and <c>\r</c> (design.md §6.2).</summary>
     public LineSnap Split() => ToLines(LineSplitter.DefaultSeparators, []);
 
