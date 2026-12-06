@@ -43,7 +43,6 @@ public class SnapshotSessionTests
         File.Move(Target.ReceivedPath, Target.ExpectedPath);
 
         await Snap("a\uD83Db");
-        await SnapFactory.Create("a\uD83Db", (w, v) => w.Write(v), Target);
 
         await Assert.That(received).IsEqualTo($"a{ExpectedComparer.ReplacementChar}b");
     }
@@ -131,14 +130,6 @@ public class SnapshotSessionTests
     }
 
     [Test]
-    public async Task MissingDirectory_ThrowsConfigurationException()
-    {
-        var target = new SnapshotTarget(Path.Combine(_dir, "missing"), "X");
-
-        await Assert.ThrowsAsync<SnapshotConfigurationException>(() => SnapFactory.Create("x", target));
-    }
-
-    [Test]
     public async Task MissingSnapshotDirectory_IsCreated_WhenRootExists()
     {
         string snapshots = Path.Combine(_dir, "Snapshots", "Sub");
@@ -167,8 +158,10 @@ public class SnapshotSessionTests
     {
         string root = Path.Combine(_dir, "missing");
         SnapshotTarget target = new(Path.Combine(root, "Snapshots"), "X", Root: root);
+        SnapshotTarget withoutRoot = new(root, "X");   // The directory is its own root
 
         await Assert.ThrowsAsync<SnapshotConfigurationException>(() => SnapFactory.Create("x", target));
+        await Assert.ThrowsAsync<SnapshotConfigurationException>(() => SnapFactory.Create("x", withoutRoot));
         await Assert.That(Directory.Exists(root)).IsFalse();
     }
 

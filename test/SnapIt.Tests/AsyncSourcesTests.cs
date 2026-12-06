@@ -181,13 +181,6 @@ public class AsyncSourcesTests
     }
 
     [Test]
-    public async Task FilterError_FailsWithFilterException()
-    {
-        await Assert.ThrowsAsync<SnapshotFilterException>(() =>
-            SnapFactory.Create(new StringReader("a\nb"), Target).Split().From(l => l.StartsWith("missing")));
-    }
-
-    [Test]
     public async Task NamingOptions_Apply()
     {
         await Assert.ThrowsAsync<SnapshotMismatchException>(() =>

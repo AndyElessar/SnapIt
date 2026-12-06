@@ -281,19 +281,22 @@ public class SnapGeneratorTests
     }
 
     [Test]
-    public async Task OtherSnapMethods_AreIgnored()
+    [Arguments("int value", "1")]
+    [Arguments("int a, int b", "1, 2")]   // Two arguments, as the writer overloads have
+    public async Task OtherSnapMethods_AreIgnored(string parameters, string arguments)
     {
-        var result = GeneratorHarness.Run("""
+        GeneratorHarness.Result result = GeneratorHarness.Run($$"""
             public class MyTest
             {
-                static Task Snap(int value) => Task.CompletedTask;
+                static Task Snap({{parameters}}) => Task.CompletedTask;
 
                 [TUnit.Core.Test]
-                public Task Method() => Snap(1);
+                public Task Method() => Snap({{arguments}});
             }
             """);
 
         await Assert.That(result.GeneratedSource).IsNull();
+        await Assert.That(result.GeneratorDiagnostics).IsEmpty();
     }
 
     [Test]

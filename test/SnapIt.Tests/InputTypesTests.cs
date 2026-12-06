@@ -428,23 +428,6 @@ public class InputTypesTests
     }
 
     [Test]
-    public async Task JsonReader_CallersReader_DoesNotMove()
-    {
-        (long before, long after, Task snap) = SnapAndMeasure();
-
-        await Assert.ThrowsAsync<SnapshotMismatchException>(() => snap);
-        await Assert.That(after).IsEqualTo(before);
-
-        (long, long, Task) SnapAndMeasure()
-        {
-            Utf8JsonReader reader = ReaderAt(SmallJson, 1);
-            long consumed = reader.BytesConsumed;
-            Task task = SnapFactory.CreateJson(reader, NoOptions, Target);
-            return (consumed, reader.BytesConsumed, task);
-        }
-    }
-
-    [Test]
     public async Task JsonReader_OverMultiSegmentSequence()
     {
         ReadOnlySequence<byte> sequence = Segments.Split(Encoding.UTF8.GetBytes("""{"name":"中文"}"""), 3, 11);

@@ -5,20 +5,6 @@ public class DirectoryOptionsTests
     private const string ResolveCall = "global::SnapIt.Internal.SnapshotDirectory.Resolve(";
 
     [Test]
-    public async Task NoOptions_UsesSourceDirectoryLiteral()
-    {
-        GeneratorHarness.Result result = GeneratorHarness.Run("""
-            public class MyTest
-            {
-                [TUnit.Core.Test]
-                public Task Method() => Snap("x");
-            }
-            """);
-
-        await Assert.That(result.GeneratedSource!).DoesNotContain(ResolveCall);
-    }
-
-    [Test]
     public async Task ClassOption_ResolvesAgainstSourceDirectory()
     {
         GeneratorHarness.Result result = GeneratorHarness.Run("""

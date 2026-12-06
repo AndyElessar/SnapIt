@@ -46,7 +46,7 @@ return Snap(result);
 
 - `Snap` is a static method on `SnapIt.Snapshot`.
 - `build/SnapIt.targets` adds `<Using Include="SnapIt.Snapshot" Static="true" />` automatically. Set `SnapItImplicitUsings=false` to turn it off. The item is in a `.targets` file because a `.props` file cannot see the properties that the user's project file sets.
-- `Snap()` returns a lazy builder. Methods on the chain only record settings. The comparison runs when the builder is implicitly converted to `Task`, so test methods do not need `async`. Builders also have `GetAwaiter()`, so `await Snap(...)` works in async test methods.
+- `Snap()` returns a lazy builder. Methods on the chain of an asynchronous source only record settings. On a synchronous source the content is in memory, so whole-mode `From`/`To`/`Replace` run at the call (§5). The comparison runs when the builder is implicitly converted to `Task`, so test methods do not need `async`. Builders also have `GetAwaiter()`, so `await Snap(...)` works in async test methods.
   - Synchronous sources (`string`, spans, `ReadOnlySequence<byte>`, the JSON inputs other than `Stream`): the builder is a ref struct, uses synchronous IO, and returns a completed `Task`.
   - Asynchronous sources (`IAsyncEnumerable`, `Stream`, `TextReader`, `PipeReader`, an asynchronous writer): the builder is `AsyncWholeSnap`, or `AsyncLineSnap` after `Split`. It is a `readonly struct` and not a ref struct, because it runs a real async flow.
     - The builder records every step (§6) and only reads the source when the snapshot runs. `.WithCancellation(ct)` cancels reading.

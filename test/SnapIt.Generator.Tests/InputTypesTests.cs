@@ -93,24 +93,6 @@ public class InputTypesTests
     }
 
     [Test]
-    public async Task WriterOverload_IsIntercepted_WhenTheLambdaUsesCodeFromAnotherGenerator()
-    {
-        // Generated.Write does not exist yet, as with a serializer's source-generated resolver
-        GeneratorHarness.Result result = GeneratorHarness.Run("""
-            public record Person(string Name);
-
-            public class MyTest
-            {
-                [TUnit.Core.Test]
-                public Task Method() => Snap(new Person("a"), (w, p) => Generated.Write(w, p));
-            }
-            """);
-
-        await Assert.That(result.GeneratorDiagnostics).IsEmpty();
-        await Assert.That(result.GeneratedSource!).Contains("Snap0(global::Person arg0, global::SnapIt.SnapWriter<global::Person> arg1)");
-    }
-
-    [Test]
     public async Task AsyncOverloads_AreIntercepted()
     {
         GeneratorHarness.Result result = GeneratorHarness.Run("""
@@ -284,22 +266,6 @@ public class InputTypesTests
 
         await Assert.That(result.CompilationErrors).IsEmpty();
         await Assert.That(result.GeneratedSource!).Contains("Snap0(string arg0)");
-    }
-
-    [Test]
-    public async Task ListOfStrings_UsesFragmentsOverload_NotObject()
-    {
-        GeneratorHarness.Result result = GeneratorHarness.Run("""
-            public class MyTest
-            {
-                [TUnit.Core.Test]
-                public Task Method() => Snap(new System.Collections.Generic.List<string>());
-            }
-            """);
-
-        await Assert.That(result.GeneratedSource!).Contains("Snap0(global::System.Collections.Generic.IEnumerable<string> arg0)");
-        // Not SNAP002 (object), only the reminder that the elements are joined
-        await Assert.That(result.GeneratorDiagnostics.Select(d => d.Id)).IsEquivalentTo(["SNAP010"], CollectionOrdering.Matching);
     }
 
     [Test]

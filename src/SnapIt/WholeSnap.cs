@@ -6,8 +6,9 @@ using SnapIt.Internal;
 namespace SnapIt;
 
 /// <summary>
-/// A snapshot in whole mode. It only records settings; the comparison runs when it is implicitly
-/// converted to <see cref="Task"/> (design.md §3).
+/// A snapshot in whole mode. The content is in memory, so <c>From</c>, <c>To</c> and <c>Replace</c>
+/// run at the call, and an exception of a callback or a regex comes from there. The comparison runs
+/// when it is implicitly converted to <see cref="Task"/> (design.md §3).
 /// </summary>
 public readonly ref struct WholeSnap
 {

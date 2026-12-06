@@ -5,7 +5,7 @@ namespace SnapIt;
 
 /// <summary>
 /// One replacement that works on every snapshot builder, so a set of scrubbers can be shared as one
-/// array: <c>Snap(log).Replace(Scrubbers.All)</c> (design.md §6.3). On each builder it does what the
+/// array: <c>Snap(log).Replace(Scrubbers)</c> (design.md §6.3). On each builder it does what the
 /// <c>Replace</c> overload with the same arguments does. Immutable.
 /// </summary>
 public sealed class Replacement

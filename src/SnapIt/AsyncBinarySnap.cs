@@ -4,8 +4,9 @@ using SnapIt.Internal;
 namespace SnapIt;
 
 /// <summary>
-/// A binary snapshot of a <see cref="Stream"/> (design.md §6.4). The stream is read, compared and
-/// disposed when the snapshot is converted to <see cref="Task"/>. Each method returns a new builder.
+/// A binary snapshot of an asynchronous source: a <see cref="Stream"/>, a pipe, asynchronous
+/// fragments or an asynchronous writer (design.md §6.4). The source is read, compared and disposed
+/// when the snapshot is converted to <see cref="Task"/>. Each method returns a new builder.
 /// </summary>
 public readonly struct AsyncBinarySnap
 {

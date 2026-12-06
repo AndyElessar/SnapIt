@@ -27,23 +27,29 @@ public class AsyncMarkerTests
     private AsyncWholeSnap Chunked(string text, int size) =>
         SnapFactory.Create(Produce(text.Chunk(size).Select(c => new string(c))), Target);
 
-    public static IEnumerable<int> ChunkSizes() => Enumerable.Range(1, 30);
+    private const string TwoMarkers = "head [START] body [END] tail";
+    private const string RepeatedPrefix = "xaaab-y";
+
+    // Up to the length of the content: a larger chunk size gives the same single chunk
+    public static IEnumerable<int> TwoMarkersChunkSizes() => Enumerable.Range(1, TwoMarkers.Length);
+
+    public static IEnumerable<int> RepeatedPrefixChunkSizes() => Enumerable.Range(1, RepeatedPrefix.Length);
 
     [Test]
-    [MethodDataSource(nameof(ChunkSizes))]
+    [MethodDataSource(nameof(TwoMarkersChunkSizes))]
     public async Task MarkersAreFound_AtEveryChunkBoundary(int size)
     {
-        string received = await Received(() => Chunked("head [START] body [END] tail", size).From("[START]").To("[END]"));
+        string received = await Received(() => Chunked(TwoMarkers, size).From("[START]").To("[END]"));
 
         await Assert.That(received).IsEqualTo("[START] body [END]");
     }
 
     [Test]
-    [MethodDataSource(nameof(ChunkSizes))]
+    [MethodDataSource(nameof(RepeatedPrefixChunkSizes))]
     public async Task MarkerWithRepeatedPrefix_IsFound(int size)
     {
         // The first "aa" is a false start: the tail must still find "aab" one char later
-        string received = await Received(() => Chunked("xaaab-y", size).From("aab"));
+        string received = await Received(() => Chunked(RepeatedPrefix, size).From("aab"));
 
         await Assert.That(received).IsEqualTo("aab-y");
     }

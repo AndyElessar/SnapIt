@@ -414,6 +414,8 @@ Errors in the input or in the arguments are **not** `SnapItException`, so `catch
 
 Exceptions from your own code, such as a writer or an iterator, are not wrapped either.
 
+For content that is in memory, `From`, `To`, `FromIndex`, `ToIndex` and `Replace` run at the call. So an exception of a callback or a regex comes from the line that has the call. For an asynchronous source, such as a `Stream`, it comes when the snapshot runs.
+
 ## Diagnostics
 
 The generator reports mistakes at compile time:

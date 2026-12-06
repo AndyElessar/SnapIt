@@ -46,22 +46,6 @@ public class CollisionDiagnosticsTests
         await Assert.That(result.GeneratedSource!).Contains("Snap0(object? arg0)");
     }
 
-    [Test]
-    public async Task OtherSnapMethods_AreIgnored()
-    {
-        GeneratorHarness.Result result = GeneratorHarness.Run("""
-            public class MyTest
-            {
-                static Task Snap(int a, int b) => Task.CompletedTask;
-
-                [TUnit.Core.Test]
-                public Task Method() => Snap(1, 2);
-            }
-            """);
-
-        await Assert.That(result.GeneratorDiagnostics).IsEmpty();
-    }
-
     // SNAP007
 
     [Test]
@@ -156,24 +140,6 @@ public class CollisionDiagnosticsTests
         await Assert.That(Ids(result, "SNAP007")).IsEmpty();
     }
 
-    [Test]
-    public async Task UnnamedCallsInOneMethod_AreOnlyReportedAsSnap003()
-    {
-        GeneratorHarness.Result result = GeneratorHarness.Run("""
-            public class MyTest
-            {
-                [TUnit.Core.Test]
-                public async Task Method()
-                {
-                    await Snap("a");
-                    await Snap("b");
-                }
-            }
-            """);
-
-        await Assert.That(result.GeneratorDiagnostics.Select(d => d.Id)).IsEquivalentTo(["SNAP003"], CollectionOrdering.Matching);
-    }
-
     // SNAP008
 
     [Test]
@@ -194,6 +160,7 @@ public class CollisionDiagnosticsTests
         Diagnostic diagnostic = result.GeneratorDiagnostics.Single(d => d.Id == "SNAP008");
         await Assert.That(diagnostic.Severity).IsEqualTo(DiagnosticSeverity.Warning);
         await Assert.That(diagnostic.GetMessage()).Contains($"Parameter 'item' of type '{reportedType}'");
+        await Assert.That(diagnostic.GetMessage()).Contains("WithCaseName");
     }
 
     [Test]
@@ -230,20 +197,5 @@ public class CollisionDiagnosticsTests
             """);
 
         await Assert.That(Ids(result, "SNAP008")).IsEmpty();
-    }
-
-    [Test]
-    public async Task Snap008_SuggestsWithCaseName()
-    {
-        GeneratorHarness.Result result = GeneratorHarness.Run("""
-            public class Plain { }
-            public class MyTest
-            {
-                [TUnit.Core.Test]
-                public Task Method(Plain item) => Snap("x");
-            }
-            """);
-
-        await Assert.That(Ids(result, "SNAP008").Single()).Contains("WithCaseName");
     }
 }

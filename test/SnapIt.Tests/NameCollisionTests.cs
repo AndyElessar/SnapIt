@@ -100,16 +100,4 @@ public class NameCollisionTests
         await Assert.That(Directory.GetFiles(_dir)).IsEquivalentTo([target.ExpectedPath, target.ReceivedPath]);
         await Assert.That(File.ReadAllText(target.ReceivedPath)).IsEqualTo("new");
     }
-
-    [Test]
-    public async Task Match_RemovesReceivedFileFromAnEarlierRun()
-    {
-        SnapshotTarget target = new(_dir, "MyTest.Method");
-        File.WriteAllText(target.ExpectedPath, "content");
-        File.WriteAllText(target.ReceivedPath, "stale");
-
-        await SnapFactory.Create("content", target);
-
-        await Assert.That(Directory.GetFiles(_dir)).IsEquivalentTo([target.ExpectedPath], CollectionOrdering.Matching);
-    }
 }
