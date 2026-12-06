@@ -17,7 +17,7 @@ public class DirectoryOptionsTests
             """);
 
         await Assert.That(result.CompilationErrors).IsEmpty();
-        await Snap(result.GeneratedSource!);
+        await Snap(result.GeneratedSource!).Replace(GeneratorHarness.LocationData);
     }
 
     [Test]
@@ -35,7 +35,7 @@ public class DirectoryOptionsTests
             """);
 
         await Assert.That(result.CompilationErrors).IsEmpty();
-        await Snap(result.GeneratedSource!);
+        await Snap(result.GeneratedSource!).Replace(GeneratorHarness.LocationData);
     }
 
     [Test]

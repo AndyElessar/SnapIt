@@ -43,7 +43,7 @@ public class InputTypesTests
 
         await Assert.That(result.CompilationErrors).IsEmpty();
         await Assert.That(result.GeneratedCodeWarnings).IsEmpty();
-        await Snap(result.GeneratedSource!);
+        await Snap(result.GeneratedSource!).Replace(GeneratorHarness.LocationData);
     }
 
     [Test]

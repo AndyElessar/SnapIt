@@ -15,7 +15,7 @@ public class SnapGeneratorTests
             """);
 
         await Assert.That(result.CompilationErrors).IsEmpty();
-        await Snap(result.GeneratedSource!);
+        await Snap(result.GeneratedSource!).Replace(GeneratorHarness.LocationData);
     }
 
     [Test]
@@ -31,7 +31,7 @@ public class SnapGeneratorTests
             """);
 
         await Assert.That(result.CompilationErrors).IsEmpty();
-        await Snap(result.GeneratedSource!);
+        await Snap(result.GeneratedSource!).Replace(GeneratorHarness.LocationData);
     }
 
     // Stand-in for MSTest 4.2+: TestContext.Current is [Experimental], so generated code must suppress it

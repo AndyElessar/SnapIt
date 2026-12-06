@@ -33,7 +33,7 @@ public class BinaryTests
         await Assert.That(result.CompilationErrors).IsEmpty();
         await Assert.That(result.GeneratorDiagnostics).IsEmpty();
         await Assert.That(result.GeneratedCodeWarnings).IsEmpty();
-        await Snap(result.GeneratedSource!);
+        await Snap(result.GeneratedSource!).Replace(GeneratorHarness.LocationData);
     }
 
     [Test]

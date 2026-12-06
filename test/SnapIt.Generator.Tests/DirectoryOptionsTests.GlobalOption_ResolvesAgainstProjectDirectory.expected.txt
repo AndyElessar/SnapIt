@@ -16,7 +16,7 @@ namespace SnapIt.Generated
 {
     file static class SnapInterceptors
     {
-        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "TRC90AoD8NfcqDEwbdyKb7IAAABNeVRlc3RzLmNz")] // C:\repo\tests\MyTests.cs(7,38)
+        [global::System.Runtime.CompilerServices.InterceptsLocation(1, "<data>")] // C:\repo\tests\MyTests.cs(7,38)
         public static global::SnapIt.WholeSnap Snap0(string arg0)
             => global::SnapIt.Internal.SnapFactory.Create(arg0, global::SnapIt.Internal.SnapshotTarget.ForTest(global::SnapIt.Internal.SnapshotDirectory.Resolve("C:\\repo\\tests", "C:\\repo\\", "Snapshots"), "MyTest.Method", new string?[] { "p1" }, global::TUnit.Core.TestContext.Current?.Metadata?.TestDetails?.TestMethodArguments, "C:\\repo\\"));
     }

@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -10,6 +11,14 @@ namespace SnapIt.Generator.Tests;
 internal static class GeneratorHarness
 {
     public const string ProjectDirectory = @"C:\repo\";
+
+    /// <summary>
+    /// Replaces the data of each <c>InterceptsLocation</c> attribute in a snapshot of generated code. The data
+    /// ends with the file name, and Roslyn takes it from a Windows path such as <c>C:\repo\tests\MyTests.cs</c>
+    /// only on Windows; on other systems it is the whole path. The comment after the attribute keeps the position.
+    /// </summary>
+    public static Replacement LocationData { get; } =
+        new(new Regex(@"InterceptsLocation\(1, ""[^""]+""\)"), @"InterceptsLocation(1, ""<data>"")");
 
     private const string HookHintName = "SnapIt.TestingPlatformBuilderHook.g.cs";
 
