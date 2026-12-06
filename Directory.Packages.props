@@ -8,7 +8,7 @@
   </ItemGroup>
   <ItemGroup>
     <!-- Roslyn 5.0 = minimum .NET SDK 10.0.100; provides interceptors and AddEmbeddedAttributeDefinition -->
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
     <PackageVersion Include="PolySharp" Version="1.17.1" />
     <!-- Source-only package compiled into the generator; nothing extra is packed -->
     <PackageVersion Include="PolyType.Roslyn" Version="2.0.0-rc.4" />
