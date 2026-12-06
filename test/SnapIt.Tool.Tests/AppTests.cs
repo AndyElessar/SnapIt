@@ -62,6 +62,19 @@ public class AppTests
     }
 
     [Test]
+    public async Task Help_AnywhereOnTheCommandLine_PrintsTheUsage_AndRunsNoCommand()
+    {
+        Write("1", "A.received.txt");
+
+        (int exitCode, string output, string error) = Run("accept", "--filter", "A", "--help");
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(output).StartsWith("Usage:");
+        await Assert.That(error).IsEmpty();
+        await Assert.That(File.Exists(At("A.received.txt"))).IsTrue();
+    }
+
+    [Test]
     public async Task UnknownCommand_IsAUsageError()
     {
         (int exitCode, _, string error) = Run("show");
@@ -337,8 +350,18 @@ public class AppTests
         Write("1", "c", "C.received.txt");
 
         await Assert.That(Accepted("b", Path.Combine("a", "A.received.txt")))
-            .IsEquivalentTo(["A.expected.txt", "B.expected.txt"]);
+            .IsEquivalentTo(["A.expected.txt", "B.expected.txt"], CollectionOrdering.Matching);
         await Assert.That(File.Exists(At("c", "C.received.txt"))).IsTrue();
+    }
+
+    [Test]
+    public async Task Snapshots_AreInOrdinalPathOrder_NotInTheOrderOfTheFileSystem()
+    {
+        // A file system lists "a" before "Z" or after it; ordinal order always has "Z" first
+        Write("1", "a", "A.received.txt");
+        Write("1", "Z.received.txt");
+
+        await Assert.That(Accepted()).IsEquivalentTo(["Z.expected.txt", "A.expected.txt"], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -349,11 +372,11 @@ public class AppTests
         // The directory, the received file in other casing, and the expected file
         string[] accepted = Accepted("a", Path.Combine("A", "a.RECEIVED.txt"), Path.Combine("a", "A.expected.txt"));
 
-        await Assert.That(accepted).IsEquivalentTo(["A.expected.txt"]);
+        await Assert.That(accepted).IsEquivalentTo(["A.expected.txt"], CollectionOrdering.Matching);
     }
 
     [Test]
-    [Arguments("Order*", new[] { "OrderTests.Discount@level=gold.expected.txt", "OrderTests.Summary.expected.txt" })]
+    [Arguments("Order*", new[] { "OrderTests.Summary.expected.txt", "OrderTests.Discount@level=gold.expected.txt" })]   // In path order: "sub" comes last
     [Arguments("*.Summary", new[] { "OrderTests.Summary.expected.txt", "UserTests.Summary.expected.bin" })]
     [Arguments("ordertests.SUMMARY", new[] { "OrderTests.Summary.expected.txt" })]
     [Arguments("UserTests.Summar?", new[] { "UserTests.Summary.expected.bin" })]
@@ -366,7 +389,7 @@ public class AppTests
         Write("1", "sub", "OrderTests.Discount@level=gold.received.txt");
         WriteBytes([1], "UserTests.Summary.received.bin");
 
-        await Assert.That(Accepted("--filter", pattern)).IsEquivalentTo(expected);
+        await Assert.That(Accepted("--filter", pattern)).IsEquivalentTo(expected, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -420,7 +443,7 @@ public class AppTests
 
             """);
 
-        await Assert.That(Accepted(At("Api.Order.expected.json"))).IsEquivalentTo(["Api.Order.expected.json"]);
+        await Assert.That(Accepted(At("Api.Order.expected.json"))).IsEquivalentTo(["Api.Order.expected.json"], CollectionOrdering.Matching);
         await Assert.That(File.ReadAllText(At("Api.Order.expected.json"))).IsEqualTo("{\n  \"a\": 2\n}");
     }
 
@@ -446,7 +469,7 @@ public class AppTests
 
             """);
 
-        await Assert.That(Accepted(At("Api.Order.expected.xml"))).IsEquivalentTo(["Api.Order.expected.xml"]);
+        await Assert.That(Accepted(At("Api.Order.expected.xml"))).IsEquivalentTo(["Api.Order.expected.xml"], CollectionOrdering.Matching);
         await Assert.That(File.ReadAllText(At("Api.Order.expected.xml"))).IsEqualTo("<a/>\n<c/>");
     }
 
@@ -521,8 +544,8 @@ public class AppTests
         Write("1", "OrderTests.Summary.received.xml");
         Write("1", "Mail.received.Inbox.received.html");
 
-        await Assert.That(Accepted("--filter", "OrderTests.Summary")).IsEquivalentTo(["OrderTests.Summary.expected.xml"]);
-        await Assert.That(Accepted("--filter", "Mail.received.Inbox")).IsEquivalentTo(["Mail.received.Inbox.expected.html"]);
+        await Assert.That(Accepted("--filter", "OrderTests.Summary")).IsEquivalentTo(["OrderTests.Summary.expected.xml"], CollectionOrdering.Matching);
+        await Assert.That(Accepted("--filter", "Mail.received.Inbox")).IsEquivalentTo(["Mail.received.Inbox.expected.html"], CollectionOrdering.Matching);
     }
 
     // ----- diff: binary -----
@@ -671,7 +694,7 @@ public class AppTests
             """);
         await Assert.That(File.ReadAllText(At("A.expected.txt"))).IsEqualTo("new");
         await Assert.That(File.ReadAllText(At("sub", "B.expected.txt"))).IsEqualTo("first");
-        await Assert.That(File.ReadAllBytes(At("Wire.expected.bin"))).IsEquivalentTo(new byte[] { 1, 2 });
+        await Assert.That(File.ReadAllBytes(At("Wire.expected.bin"))).IsEquivalentTo(new byte[] { 1, 2 }, CollectionOrdering.Matching);
         await Assert.That(Directory.GetFiles(_directory, "*.received.*", SearchOption.AllDirectories)).IsEmpty();
     }
 

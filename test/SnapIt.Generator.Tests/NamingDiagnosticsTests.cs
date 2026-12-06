@@ -78,7 +78,7 @@ public class NamingDiagnosticsTests
             }
             """);
 
-        await Assert.That(result.GeneratorDiagnostics.Select(d => d.Id)).IsEquivalentTo(["SNAP003"]);
+        await Assert.That(result.GeneratorDiagnostics.Select(d => d.Id)).IsEquivalentTo(["SNAP003"], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -118,9 +118,10 @@ public class NamingDiagnosticsTests
             }
             """);
 
-        // Replace is not a name: the second and third calls collide with the first, and the third is discarded
+        // Replace is not a name: the second and third calls collide with the first, and the third is discarded.
+        // The order of the two rules is not part of the behavior.
         await Assert.That(result.CompilationErrors).IsEmpty();
-        await Assert.That(result.GeneratorDiagnostics.Select(d => d.Id)).IsEquivalentTo(["SNAP003", "SNAP003", "SNAP009"]);
+        await Assert.That(result.GeneratorDiagnostics.Select(d => d.Id)).IsEquivalentTo(["SNAP003", "SNAP003", "SNAP009"], CollectionOrdering.Any);
         await Assert.That(result.GeneratedSource!).Contains("Snap0(string arg0)");
     }
 
@@ -144,7 +145,7 @@ public class NamingDiagnosticsTests
             """);
 
         await Assert.That(result.CompilationErrors).IsEmpty();
-        await Assert.That(result.GeneratorDiagnostics.Select(d => d.Id)).IsEquivalentTo(["SNAP003"]);
+        await Assert.That(result.GeneratorDiagnostics.Select(d => d.Id)).IsEquivalentTo(["SNAP003"], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -175,7 +176,7 @@ public class NamingDiagnosticsTests
             }
             """);
 
-        await Assert.That(diagnostics.Select(d => d.Id)).IsEquivalentTo(["SNAP005", "SNAP005"]);
+        await Assert.That(diagnostics.Select(d => d.Id)).IsEquivalentTo(["SNAP005", "SNAP005"], CollectionOrdering.Matching);
         await Assert.That(diagnostics.Select(d => d.GetMessage())).Contains(m => m.Contains("'SnapFactory'"));
     }
 

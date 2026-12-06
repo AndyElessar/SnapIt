@@ -81,10 +81,10 @@ public class AcceptanceTests
         Accept();
 
         await (Task)SnapFactory.CreateBinary([1, 2, 3], BinaryTarget);
-        await Assert.That(File.ReadAllBytes(BinaryTarget.ExpectedPath)).IsEquivalentTo(new byte[] { 1, 2, 3 });
+        await Assert.That(File.ReadAllBytes(BinaryTarget.ExpectedPath)).IsEquivalentTo(new byte[] { 1, 2, 3 }, CollectionOrdering.Matching);
 
         await (Task)SnapFactory.CreateBinary(new MemoryStream([4, 5]), BinaryTarget);
-        await Assert.That(File.ReadAllBytes(BinaryTarget.ExpectedPath)).IsEquivalentTo(new byte[] { 4, 5 });
+        await Assert.That(File.ReadAllBytes(BinaryTarget.ExpectedPath)).IsEquivalentTo(new byte[] { 4, 5 }, CollectionOrdering.Matching);
         await Assert.That(File.Exists(BinaryTarget.ReceivedPath)).IsFalse();
     }
 
@@ -110,6 +110,23 @@ public class AcceptanceTests
         await Assert.That(File.ReadAllText(Target.ReceivedPath)).IsEqualTo("content");
         await Assert.That(error!.Message).EndsWith(
             "--snapit-accept and SNAPIT_ACCEPT are ignored on a CI server (CI or TF_BUILD is set).");
+    }
+
+    [Test]
+    [Arguments("1", true)]
+    [Arguments("true", true)]
+    [Arguments("TRUE", true)]
+    [Arguments("True", true)]
+    [Arguments("0", false)]
+    [Arguments("false", false)]
+    [Arguments("yes", false)]
+    [Arguments(" 1", false)]
+    [Arguments("", false)]
+    [Arguments(null, false)]
+    public async Task EnvironmentVariable_IsOn_For1AndTrueOnly(string? value, bool expected)
+    {
+        // SNAPIT_ACCEPT, CI and TF_BUILD are read once for the process, so only their values are tested here
+        await Assert.That(SnapshotAcceptance.IsTrueValue(value)).IsEqualTo(expected);
     }
 
     [Test]

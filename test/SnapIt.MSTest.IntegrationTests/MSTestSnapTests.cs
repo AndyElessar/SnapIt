@@ -21,6 +21,12 @@ public class MSTestSnapTests
     [DataRow(true)]
     public Task DataTestMethod(bool flag) => Snap($"flag: {flag}");
 
+    public static IEnumerable<object[]> Rows => [["from dynamic data", 3]];
+
+    [TestMethod]
+    [DynamicData(nameof(Rows))]
+    public Task FromDynamicData(string text, int count) => Snap($"{text} x{count}");
+
     [TestMethod]
     public async Task AsyncSource()
     {

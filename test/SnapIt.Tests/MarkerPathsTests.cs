@@ -77,6 +77,9 @@ public class MarkerPathsTests
     [Arguments("a b c", null, new[] { "+a", "-missing" })]                // Missing marker
     [Arguments("a b c", null, new[] { "-b", "+c" })]                      // From searches only what To kept
     [Arguments("abc", null, new[] { "+abcd" })]                           // Marker longer than the content
+    [Arguments("a b c d", null, new[] { "-c", "-b" })]                    // The second To ends first; the first still needs "c"
+    [Arguments("x a b c d", null, new[] { "+a", "-c", "-b" })]
+    [Arguments("a b d", null, new[] { "-c", "-b" })]                      // The first To is missing, after the second was found
     public async Task AllPaths_GiveTheSameResult(string content, string? expected, string[] steps)
     {
         Outcome inMemory = await Run("sync", expected, t => Apply(SnapFactory.Create(content, t), steps));

@@ -40,7 +40,7 @@ public class BinarySnapTests
         SnapshotMismatchException? error = await Assert.ThrowsAsync<SnapshotMismatchException>(
             () => SnapFactory.CreateBinary([1, 2, 3], Target));
 
-        await Assert.That(File.ReadAllBytes(ReceivedPath)).IsEquivalentTo(new byte[] { 1, 2, 3 });
+        await Assert.That(File.ReadAllBytes(ReceivedPath)).IsEquivalentTo(new byte[] { 1, 2, 3 }, CollectionOrdering.Matching);
         await Assert.That(error!.ExpectedPath).IsEqualTo(ExpectedPath);
         await Assert.That(error.ReceivedPath).IsEqualTo(ReceivedPath);
         await Assert.That(error.Message.ReplaceLineEndings("\n")).IsEqualTo($"""
@@ -73,7 +73,7 @@ public class BinarySnapTests
         SnapshotMismatchException? error = await Assert.ThrowsAsync<SnapshotMismatchException>(
             () => SnapFactory.CreateBinary(content, Target));
 
-        await Assert.That(File.ReadAllBytes(ReceivedPath)).IsEquivalentTo(content);
+        await Assert.That(File.ReadAllBytes(ReceivedPath)).IsEquivalentTo(content, CollectionOrdering.Matching);
         await Assert.That(error!.Message.ReplaceLineEndings("\n")).IsEqualTo($"""
             Snapshot mismatch: MyTest.Method
               expected: {ExpectedPath} (300 bytes)
@@ -91,7 +91,7 @@ public class BinarySnapTests
         await Assert.ThrowsAsync<SnapshotMismatchException>(() => SnapFactory.CreateBinary("a\r\nb"u8, Target));
         await Assert.ThrowsAsync<SnapshotMismatchException>(() => SnapFactory.CreateBinary("a\nb\n"u8, Target));
 
-        await Assert.That(File.ReadAllBytes(ReceivedPath)).IsEquivalentTo("a\nb\n"u8.ToArray());
+        await Assert.That(File.ReadAllBytes(ReceivedPath)).IsEquivalentTo("a\nb\n"u8.ToArray(), CollectionOrdering.Matching);
     }
 
     [Test]
@@ -109,7 +109,7 @@ public class BinarySnapTests
     {
         byte[] received = await Received(() => SnapFactory.CreateBinary(Segments.Split([1, 2, 3, 4, 5], 2, 4), Target));
 
-        await Assert.That(received).IsEquivalentTo(new byte[] { 1, 2, 3, 4, 5 });
+        await Assert.That(received).IsEquivalentTo(new byte[] { 1, 2, 3, 4, 5 }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -122,10 +122,10 @@ public class BinarySnapTests
         byte[] array = await Received(() => SnapFactory.CreateBinary(bytes, Target));
         byte[] segment = await Received(() => SnapFactory.CreateBinary(new ArraySegment<byte>(bytes, 1, 2), Target));
 
-        await Assert.That(memory).IsEquivalentTo(bytes);
-        await Assert.That(readOnly).IsEquivalentTo(bytes);
-        await Assert.That(array).IsEquivalentTo(bytes);
-        await Assert.That(segment).IsEquivalentTo(new byte[] { 2, 3 });
+        await Assert.That(memory).IsEquivalentTo(bytes, CollectionOrdering.Matching);
+        await Assert.That(readOnly).IsEquivalentTo(bytes, CollectionOrdering.Matching);
+        await Assert.That(array).IsEquivalentTo(bytes, CollectionOrdering.Matching);
+        await Assert.That(segment).IsEquivalentTo(new byte[] { 2, 3 }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -145,7 +145,7 @@ public class BinarySnapTests
         await Assert.ThrowsAsync<SnapshotMismatchException>(() => SnapFactory.CreateBinary(Fragments(), Target));
 
         await Assert.That(enumeratedAtTheCall).IsEqualTo(1);
-        await Assert.That(File.ReadAllBytes(ReceivedPath)).IsEquivalentTo(new byte[] { 1, 2, 3 });
+        await Assert.That(File.ReadAllBytes(ReceivedPath)).IsEquivalentTo(new byte[] { 1, 2, 3 }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -174,7 +174,7 @@ public class BinarySnapTests
         byte[] received = await Received(() => snap);
 
         await Assert.That(startedAtTheCall).IsFalse();
-        await Assert.That(received).IsEquivalentTo(new byte[] { 1, 2, 3 });
+        await Assert.That(received).IsEquivalentTo(new byte[] { 1, 2, 3 }, CollectionOrdering.Matching);
         await Assert.That(disposed).IsTrue();
     }
 
@@ -204,7 +204,7 @@ public class BinarySnapTests
 
         byte[] received = await Received(() => SnapFactory.CreateBinary(reader, Target));
 
-        await Assert.That(received).IsEquivalentTo(new byte[] { 1, 2, 3 });
+        await Assert.That(received).IsEquivalentTo(new byte[] { 1, 2, 3 }, CollectionOrdering.Matching);
         await Assert.That(stream.CanRead).IsFalse();
     }
 
@@ -222,7 +222,7 @@ public class BinarySnapTests
         byte[] received = await Received(() =>
             SnapFactory.CreateBinary("héllo", (w, v) => w.Write(Encoding.UTF8.GetBytes(v)), Target));
 
-        await Assert.That(received).IsEquivalentTo(Encoding.UTF8.GetBytes("héllo"));
+        await Assert.That(received).IsEquivalentTo(Encoding.UTF8.GetBytes("héllo"), CollectionOrdering.Matching);
     }
 
     [Test]
@@ -255,7 +255,7 @@ public class BinarySnapTests
         byte[] received = await Received(() =>
             SnapFactory.CreateBinary((string?)null, (w, v) => w.Write([(byte)(v is null ? 0 : 1)]), Target));
 
-        await Assert.That(received).IsEquivalentTo(new byte[] { 0 });
+        await Assert.That(received).IsEquivalentTo(new byte[] { 0 }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -275,7 +275,7 @@ public class BinarySnapTests
 
         byte[] received = await Received(() => SnapFactory.CreateBinary(stream, Target));
 
-        await Assert.That(received).IsEquivalentTo(new byte[] { 1, 2, 3 });
+        await Assert.That(received).IsEquivalentTo(new byte[] { 1, 2, 3 }, CollectionOrdering.Matching);
         await Assert.That(stream.CanRead).IsFalse();
     }
 

@@ -127,7 +127,7 @@ public class SnapshotSessionTests
         await Assert.ThrowsAsync<SnapshotMismatchException>(() => Snap("中文\r\nb"));
 
         var bytes = File.ReadAllBytes(Target.ReceivedPath);
-        await Assert.That(bytes).IsEquivalentTo(Encoding.UTF8.GetBytes("中文\nb"));
+        await Assert.That(bytes).IsEquivalentTo(Encoding.UTF8.GetBytes("中文\nb"), CollectionOrdering.Matching);
     }
 
     [Test]
@@ -159,7 +159,7 @@ public class SnapshotSessionTests
         await Assert.ThrowsAsync<SnapshotMismatchException>(() => SnapFactory.CreateBinary(new MemoryStream([1]), binary));
 
         await Assert.That(File.ReadAllText(text.ReceivedPath)).IsEqualTo("x");
-        await Assert.That(File.ReadAllBytes(Path.Combine(_dir, "Binary", "X.received.bin"))).IsEquivalentTo(new byte[] { 1 });
+        await Assert.That(File.ReadAllBytes(Path.Combine(_dir, "Binary", "X.received.bin"))).IsEquivalentTo(new byte[] { 1 }, CollectionOrdering.Matching);
     }
 
     [Test]

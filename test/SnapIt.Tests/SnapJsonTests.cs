@@ -137,7 +137,7 @@ public class SnapJsonTests
         await SnapFactory.CreateJson(new Utf8JsonReader(json), SnapJsonOptions.None, Target);
         await SnapFactory.CreateJson(new MemoryStream(json), SnapJsonOptions.None, Target);
 
-        await Assert.That(Directory.GetFiles(_dir)).IsEquivalentTo([ExpectedPath]);
+        await Assert.That(Directory.GetFiles(_dir)).IsEquivalentTo([ExpectedPath], CollectionOrdering.Matching);
     }
 
     // Invalid input

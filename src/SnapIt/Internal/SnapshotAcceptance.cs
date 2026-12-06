@@ -33,7 +33,9 @@ public static class SnapshotAcceptance
 
     private static (bool Requested, bool OnCi) Current => TestOverride.Value ?? (_byOption || ByEnvironment, OnCi);
 
-    private static bool IsTrue(string variable) =>
-        Environment.GetEnvironmentVariable(variable) is { } value &&
-        (value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase));
+    private static bool IsTrue(string variable) => IsTrueValue(Environment.GetEnvironmentVariable(variable));
+
+    /// <summary>The values of an environment variable that turn a switch on: <c>1</c> and <c>true</c> in any casing.</summary>
+    internal static bool IsTrueValue(string? value) =>
+        value == "1" || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
 }

@@ -79,6 +79,7 @@ public class AsyncMarkerTests
     [Test]
     public async Task MissingMarker_FailsWithFilterException_AndKeepsNoFile()
     {
+        File.WriteAllText(Target.ReceivedPath, "old");   // From an earlier run
         SnapshotFilterException? error = await Assert.ThrowsAsync<SnapshotFilterException>(() =>
             Chunked("a b c", 2).From("a").To("missing"));
 
@@ -90,6 +91,7 @@ public class AsyncMarkerTests
     public async Task Matching_DeletesReceived()
     {
         File.WriteAllText(Target.ExpectedPath, "[A]");
+        File.WriteAllText(Target.ReceivedPath, "old");   // From an earlier run
 
         await Chunked("x [A] y", 2).From("[").To("]");
 

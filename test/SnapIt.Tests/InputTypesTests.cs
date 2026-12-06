@@ -158,6 +158,8 @@ public class InputTypesTests
     // its caller's ExecutionContext when it returns. So setting it in these async tests needs no
     // try/finally: it does not leak to TUnit or to tests that run in parallel. A synchronous test
     // method must restore it itself (see InterpolatedUnderGermanCulture in the integration tests).
+    // For the same reason, a test that checks whether SnapIt restores the culture must read it in
+    // the lambda, right after the call: back in the test it is restored anyway.
 
     private static readonly CultureInfo German = CultureInfo.GetCultureInfo("de-DE");
 
@@ -166,10 +168,17 @@ public class InputTypesTests
     {
         CultureInfo.CurrentCulture = German;
 
-        string received = await Received(() => SnapFactory.Create((object)new Price(12.5m), Target));
+        CultureInfo? afterTheCall = null;
+
+        string received = await Received(() =>
+        {
+            WholeSnap snap = SnapFactory.Create((object)new Price(12.5m), Target);
+            afterTheCall = CultureInfo.CurrentCulture;
+            return snap;
+        });
 
         await Assert.That(received).IsEqualTo("Price { Amount = 12.5 }");
-        await Assert.That(CultureInfo.CurrentCulture).IsEqualTo(German);
+        await Assert.That(afterTheCall).IsEqualTo(German);
     }
 
     [Test]
@@ -181,12 +190,18 @@ public class InputTypesTests
 
         Price price = new(12.5m);
         object boxed = new Price(1.5m);
+        CultureInfo? afterTheCall = null;
 
-        string received = await Received(() => SnapFactory.Create($"{value} {date} {price} {boxed}", Target));
+        string received = await Received(() =>
+        {
+            WholeSnap snap = SnapFactory.Create($"{value} {date} {price} {boxed}", Target);
+            afterTheCall = CultureInfo.CurrentCulture;
+            return snap;
+        });
 
         // Records are not IFormattable: their ToString must run with the invariant culture too
         await Assert.That(received).IsEqualTo("12.5 11/27/2026 00:00:00 Price { Amount = 12.5 } Price { Amount = 1.5 }");
-        await Assert.That(CultureInfo.CurrentCulture).IsEqualTo(German);
+        await Assert.That(afterTheCall).IsEqualTo(German);
     }
 
     [Test]
@@ -264,21 +279,28 @@ public class InputTypesTests
     {
         CultureInfo.CurrentCulture = German;
 
+        CultureInfo? afterTheCall = null;
+
         // Write(double) uses the writer's FormatProvider; ToString() and the record read CurrentCulture
-        string received = await Received(() => SnapFactory.Create(
-            12.5,
-            (w, v) =>
-            {
-                w.Write(v);
-                w.Write(' ');
-                w.Write(v.ToString());
-                w.Write(' ');
-                w.Write(new Price(1.5m));
-            },
-            Target));
+        string received = await Received(() =>
+        {
+            WholeSnap snap = SnapFactory.Create(
+                12.5,
+                (w, v) =>
+                {
+                    w.Write(v);
+                    w.Write(' ');
+                    w.Write(v.ToString());
+                    w.Write(' ');
+                    w.Write(new Price(1.5m));
+                },
+                Target);
+            afterTheCall = CultureInfo.CurrentCulture;
+            return snap;
+        });
 
         await Assert.That(received).IsEqualTo("12.5 12.5 Price { Amount = 1.5 }");
-        await Assert.That(CultureInfo.CurrentCulture).IsEqualTo(German);
+        await Assert.That(afterTheCall).IsEqualTo(German);
     }
 
     [Test]

@@ -75,8 +75,34 @@ internal sealed class LinePipeline(ImmutableArray<LineFilter> filters)
     // Created for this run; null for steps that are not a Replace
     private readonly LineReplacer?[] _replacers = [.. filters.Select(f => f.CreateReplacer?.Invoke())];
 
-    /// <summary>True once a To filter has matched: no later line can pass, so reading can stop.</summary>
-    public bool IsFinished { get; private set; }
+    /// <summary>
+    /// True once a To filter has matched and every From/To before it has matched too: no later line
+    /// can pass, so reading can stop. A From/To before it that still searches needs the later lines,
+    /// as in <c>To(c).To(b)</c>, where the line for b comes first.
+    /// </summary>
+    public bool IsFinished
+    {
+        get
+        {
+            for (int i = 0; i < filters.Length; i++)
+            {
+                if (filters[i].Kind is LineFilterKind.From or LineFilterKind.To)
+                {
+                    if (!_matched[i])
+                    {
+                        return false;
+                    }
+
+                    if (filters[i].Kind == LineFilterKind.To)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+    }
 
     /// <summary>
     /// Returns whether the line is kept. Steps run in call order; a <c>Replace</c> changes
@@ -106,9 +132,11 @@ internal sealed class LinePipeline(ImmutableArray<LineFilter> filters)
                     _matched[i] = true;
                     break;
 
+                case LineFilterKind.To when _matched[i]:
+                    return false;   // After the marker: only the steps before this one still see the line
+
                 case LineFilterKind.To when filter.Predicate!(line):
                     _matched[i] = true;
-                    IsFinished = true;
                     break;
             }
         }

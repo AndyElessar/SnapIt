@@ -143,6 +143,7 @@ public class LineModeTests
     [Arguments("To")]
     public async Task MissingMarker_FailsWithFilterException_AndRemovesReceivedFile(string kind)
     {
+        File.WriteAllText(Target.ReceivedPath, "old");   // From an earlier run
         Func<Task> snap = kind == "From"
             ? () => Snap(Code).Split().From(l => l.StartsWith("missing"))
             : () => Snap(Code).Split().To(l => l.StartsWith("missing"));
@@ -151,6 +152,47 @@ public class LineModeTests
 
         await Assert.That(ex!.Message).Contains($"{kind}: no line matched");
         await Assert.That(Directory.GetFiles(_dir)).IsEmpty();
+    }
+
+    [Test]
+    public async Task ExceptionInAPredicate_FailsTheSnapshot_Unwrapped_AndRemovesReceivedFile()
+    {
+        File.WriteAllText(Target.ReceivedPath, "old");   // From an earlier run
+        InvalidOperationException error = new("boom");
+
+        Exception? thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Snap("a\nb").Split().Exclude(l => l.SequenceEqual("b") ? throw error : false));
+
+        await Assert.That(thrown).IsSameReferenceAs(error);
+        await Assert.That(Directory.GetFiles(_dir)).IsEmpty();
+    }
+
+    [Test]
+    public async Task TwoToMarkers_TheSecondEndsFirst_AndTheFirstStillFindsItsLine()
+    {
+        // Each To sees what the steps before it kept, as in whole mode: To(c) keeps a, b, c; To(b) keeps a, b
+        string split = await Received(() => Snap("a\nb\nc\nd").Split().To(l => l.SequenceEqual("c")).To(l => l.SequenceEqual("b")));
+        string lines = await Received(() => SnapFactory.CreateLines(["a", "b", "c", "d"], Target).To(Line.Contains("c")).To(Line.Contains("b")));
+
+        await Assert.That(split).IsEqualTo("a\nb\n");
+        await Assert.That(lines).IsEqualTo("a\nb\n");
+
+        // The first To never finds its line, also after the second one was found
+        SnapshotFilterException? error = await Assert.ThrowsAsync<SnapshotFilterException>(
+            () => Snap("a\nb\nd").Split().To(l => l.SequenceEqual("c")).To(l => l.SequenceEqual("b")));
+        await Assert.That(error!.Message).Contains("To: no line matched");
+    }
+
+    [Test]
+    public async Task SnapLines_NamingOptions_Apply()
+    {
+        await Assert.ThrowsAsync<SnapshotMismatchException>(
+            () => SnapFactory.CreateLines(["a"], Target).WithName("Custom").WithCaseName("Case1").WithExtension("log"));
+        await Assert.ThrowsAsync<SnapshotMismatchException>(
+            () => Snap("a").Split().WithCaseName("Case2").WithName("Split"));
+
+        await Assert.That(File.ReadAllText(Path.Combine(_dir, "Custom@Case1.received.log"))).IsEqualTo("a\n");
+        await Assert.That(File.ReadAllText(Path.Combine(_dir, "Split@Case2.received.txt"))).IsEqualTo("a\n");
     }
 
     [Test]
@@ -180,6 +222,7 @@ public class LineModeTests
     public async Task MatchingContent_PassesAgainstExpected()
     {
         File.WriteAllText(Target.ExpectedPath, "#region R1\nint a = 1;\n#endregion\n");
+        File.WriteAllText(Target.ReceivedPath, "old");   // From an earlier run
 
         await Snap(Code).Split()
             .From(l => l.StartsWith("#region"))

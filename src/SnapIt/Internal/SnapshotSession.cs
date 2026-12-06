@@ -55,6 +55,11 @@ internal sealed class SnapshotSession : IDisposable
     /// </summary>
     public static void Prepare(SnapshotTarget target)
     {
+        if (target.Directory is null)
+        {
+            throw NotCreatedBySnap();
+        }
+
         string root = target.RootDirectory;
         if (!ExistingRoots.ContainsKey(root))
         {
@@ -70,6 +75,10 @@ internal sealed class SnapshotSession : IDisposable
 
         SnapshotNameRegistry.Register(target);
     }
+
+    /// <summary>For a default-initialized builder, which has no snapshot location and no recorded settings.</summary>
+    public static InvalidOperationException NotCreatedBySnap() =>
+        new("This snapshot was not created by Snap(...). Do not use a default builder, for example default(WholeSnap).");
 
     /// <summary>
     /// A unique temp file in the build output: tests that run at the same time never share an open

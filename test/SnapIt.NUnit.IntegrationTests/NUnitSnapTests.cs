@@ -15,6 +15,13 @@ public class NUnitSnapTests
     [TestCaseSource(nameof(Sources))]
     public Task FromSource(string text) => Snap(text);
 
+    // NUnit gives both values of a bool to a theory
+    [Theory]
+    public Task TheoryWithBool(bool flag) => Snap($"flag: {flag}");
+
+    [Test]
+    public Task FromValues([Values("a", "b")] string text, [Values(1)] int count) => Snap($"{text} x{count}");
+
     [Test]
     public async Task AsyncSource()
     {

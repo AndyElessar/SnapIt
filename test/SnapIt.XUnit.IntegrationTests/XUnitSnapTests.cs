@@ -17,6 +17,15 @@ public class XUnitSnapTests
     [MemberData(nameof(Sources))]
     public Task FromMemberData(string text) => Snap(text);
 
+    public class Rows : TheoryData<string, int>
+    {
+        public Rows() => Add("from class data", 3);
+    }
+
+    [Theory]
+    [ClassData(typeof(Rows))]
+    public Task FromClassData(string text, int count) => Snap($"{text} x{count}");
+
     [Fact]
     public async Task AsyncSource()
     {

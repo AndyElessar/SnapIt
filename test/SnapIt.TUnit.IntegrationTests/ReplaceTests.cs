@@ -33,14 +33,17 @@ public partial class ReplaceTests
         10:15:04 order 3F2504E0-4F89-11D3-9A0C-0305E82C3301 shipped
         """;
 
-    private static readonly Replacement[] Scrub = [Replacement.Guids, new(Time, "<time>"), new(Time, m => m.Value.ToUpperInvariant())];
+    [GeneratedRegex(@"\b(created|shipped)\b")]
+    private static partial Regex Status { get; }
+
+    private static readonly Replacement[] Scrub = [Replacement.Guids, new(Time, "<time>"), new(Status, m => m.Value.ToUpperInvariant())];
 
     [Test]
     public Task SharedReplacements() => Snap(TwoOrders).Replace(Scrub);
 
     [Test]
     public Task SharedReplacementsInAsyncLines() =>
-        Snap(new StringReader(TwoOrders)).Split().Exclude(Line.IsBlank).Replace(Scrub).Exclude(Line.EndsWith("Guid_2 created"));
+        Snap(new StringReader(TwoOrders)).Split().Exclude(Line.IsBlank).Replace(Scrub).Exclude(Line.EndsWith("Guid_2 CREATED"));
 
     [Test]
     public Task ScrubGuids() => Snap(TwoOrders).ScrubGuids().Split().From(Line.Contains("Guid_2"));

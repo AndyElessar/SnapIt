@@ -19,20 +19,20 @@ public class LineSplitterTests
     [Test]
     public async Task Default_SplitsOnCrLfLfAndCr()
     {
-        await Assert.That(Split("a\r\nb\nc\rd")).IsEquivalentTo(["a", "b", "c", "d"]);
+        await Assert.That(Split("a\r\nb\nc\rd")).IsEquivalentTo(["a", "b", "c", "d"], CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task Default_TreatsCrLfAsOneSeparator()
     {
-        await Assert.That(Split("a\r\n\r\nb")).IsEquivalentTo(["a", "", "b"]);
+        await Assert.That(Split("a\r\n\r\nb")).IsEquivalentTo(["a", "", "b"], CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task TrailingSeparator_DoesNotAddAnEmptyLine()
     {
-        await Assert.That(Split("a\nb\n")).IsEquivalentTo(["a", "b"]);
-        await Assert.That(Split("a\n\n")).IsEquivalentTo(["a", ""]);
+        await Assert.That(Split("a\nb\n")).IsEquivalentTo(["a", "b"], CollectionOrdering.Matching);
+        await Assert.That(Split("a\n\n")).IsEquivalentTo(["a", ""], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -44,13 +44,13 @@ public class LineSplitterTests
     [Test]
     public async Task CustomSeparators_EarliestWins_ThenLongest()
     {
-        await Assert.That(Split("a;b;;c", ";", ";;")).IsEquivalentTo(["a", "b", "c"]);
-        await Assert.That(Split("a|b;c", ";", "|")).IsEquivalentTo(["a", "b", "c"]);
+        await Assert.That(Split("a;b;;c", ";", ";;")).IsEquivalentTo(["a", "b", "c"], CollectionOrdering.Matching);
+        await Assert.That(Split("a|b;c", ";", "|")).IsEquivalentTo(["a", "b", "c"], CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task CustomSeparators_DoNotSplitOnNewlines()
     {
-        await Assert.That(Split("a\nb;c", ";")).IsEquivalentTo(["a\nb", "c"]);
+        await Assert.That(Split("a\nb;c", ";")).IsEquivalentTo(["a\nb", "c"], CollectionOrdering.Matching);
     }
 }

@@ -13,11 +13,13 @@ internal static class GeneratorHarness
 
     private const string HookHintName = "SnapIt.TestingPlatformBuilderHook.g.cs";
 
-    /// <param name="GeneratedSource">The interceptors; null when there are none.</param>
+    /// <param name="GeneratedSource">The interceptors; null when there are none. For several source files: their interceptor files, joined in path order.</param>
+    /// <param name="GeneratedFiles">The file names of the interceptor files, one for each source file that has calls.</param>
     /// <param name="HookSource">The testing platform hook for <c>--snapit-accept</c>; null when it is not emitted.</param>
     /// <param name="Output">The compilation including generated code.</param>
     public sealed record Result(
         string? GeneratedSource,
+        ImmutableArray<string> GeneratedFiles,
         string? HookSource,
         ImmutableArray<Diagnostic> GeneratorDiagnostics,
         ImmutableArray<Diagnostic> CompilationErrors,
@@ -43,7 +45,11 @@ internal static class GeneratorHarness
     /// <param name="source">Test source, compiled as <c>C:\repo\tests\MyTests.cs</c>.</param>
     /// <param name="projectDirectory">Value of <c>build_property.ProjectDir</c>; null leaves it unset.</param>
     /// <param name="testingPlatform">False compiles without a reference to Microsoft.Testing.Platform.</param>
-    public static Result Run(string source, string? projectDirectory = ProjectDirectory, bool testingPlatform = true)
+    public static Result Run(string source, string? projectDirectory = ProjectDirectory, bool testingPlatform = true) =>
+        Run([(@"C:\repo\tests\MyTests.cs", source)], projectDirectory, testingPlatform);
+
+    /// <summary>Runs the generator on several source files, each with its full path.</summary>
+    public static Result Run((string Path, string Source)[] files, string? projectDirectory = ProjectDirectory, bool testingPlatform = true)
     {
         CSharpParseOptions parseOptions = CSharpParseOptions.Default
             .WithLanguageVersion(LanguageVersion.Preview)
@@ -55,7 +61,7 @@ internal static class GeneratorHarness
             "TestAssembly",
             [
                 CSharpSyntaxTree.ParseText(usings, parseOptions, @"C:\repo\tests\Usings.cs"),
-                CSharpSyntaxTree.ParseText(source, parseOptions, @"C:\repo\tests\MyTests.cs"),
+                .. files.Select(file => CSharpSyntaxTree.ParseText(file.Source, parseOptions, file.Path)),
             ],
             References(testingPlatform),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
@@ -74,11 +80,12 @@ internal static class GeneratorHarness
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out ImmutableArray<Diagnostic> generatorDiagnostics);
 
         ImmutableArray<SyntaxTree> trees = driver.GetRunResult().GeneratedTrees;
-        string? generated = trees.SingleOrDefault(tree => !IsHook(tree))?.ToString();
+        SyntaxTree[] interceptors = [.. trees.Where(tree => !IsHook(tree)).OrderBy(tree => tree.FilePath, StringComparer.Ordinal)];
+        string? generated = interceptors.Length == 0 ? null : string.Join("\n", interceptors.Select(tree => tree.ToString()));
         string? hook = trees.SingleOrDefault(IsHook)?.ToString();
         ImmutableArray<Diagnostic> errors = [.. output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)];
 
-        return new Result(generated, hook, generatorDiagnostics, errors, output);
+        return new Result(generated, [.. interceptors.Select(tree => Path.GetFileName(tree.FilePath))], hook, generatorDiagnostics, errors, output);
     }
 
     private static bool IsHook(SyntaxTree tree) => tree.FilePath.EndsWith(HookHintName, StringComparison.Ordinal);

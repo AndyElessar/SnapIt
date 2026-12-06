@@ -59,7 +59,7 @@ public class ExtensionTests
 
         await SnapFactory.Create("<a/>", Target).WithExtension("xml");
 
-        await Assert.That(Files).IsEquivalentTo(["MyTest.Method.expected.xml"]);
+        await Assert.That(Files).IsEquivalentTo(["MyTest.Method.expected.xml"], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -103,7 +103,7 @@ public class ExtensionTests
         await Assert.ThrowsAsync<SnapshotMismatchException>(
             () => SnapFactory.Create("x", Target).WithExtension("xml").WithExtension(".Html"));
 
-        await Assert.That(Files).IsEquivalentTo(["MyTest.Method.received.Html"]);
+        await Assert.That(Files).IsEquivalentTo(["MyTest.Method.received.Html"], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -154,6 +154,6 @@ public class ExtensionTests
 
         await (Task)SnapFactory.CreateBinary(Encoding.UTF8.GetBytes("x"), Target).WithExtension("msgpack");
 
-        await Assert.That(Files).IsEquivalentTo(["MyTest.Method.expected.msgpack"]);
+        await Assert.That(Files).IsEquivalentTo(["MyTest.Method.expected.msgpack"], CollectionOrdering.Matching);
     }
 }

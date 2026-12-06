@@ -283,7 +283,8 @@ public partial class ReplaceTests
 
     // Replacement: one set of scrubbers for every builder
 
-    private static readonly Replacement[] Scrub = [new(Digits, "#"), new("b", "B"), new(DigitAtLineEnd, m => $"<{m.Value}>")];
+    // The evaluator comes first: after Digits -> "#" it would have nothing to match
+    private static readonly Replacement[] Scrub = [new(DigitAtLineEnd, m => $"<{m.Value}>"), new(Digits, "#"), new("b", "B")];
 
     [Test]
     public async Task Replacements_GiveTheSameResultAsSeparateCalls_InEveryMode()
@@ -291,13 +292,13 @@ public partial class ReplaceTests
         const string content = "a 1\r\nb 21";
 
         string chained = await Received(() =>
-            SnapFactory.Create(content, Target).Replace(Digits, "#").Replace("b", "B").Replace(DigitAtLineEnd, m => $"<{m.Value}>"));
+            SnapFactory.Create(content, Target).Replace(DigitAtLineEnd, m => $"<{m.Value}>").Replace(Digits, "#").Replace("b", "B"));
         string whole = await Received(() => SnapFactory.Create(content, Target).Replace(Scrub));
         string lines = await Received(() => SnapFactory.Create(content, Target).Split().Replace(Scrub));
         string asyncWhole = await Received(() => SnapFactory.Create(Produce(content), Target).Replace(Scrub));
         string asyncLines = await Received(() => SnapFactory.Create(Produce(content), Target).Split().Replace(Scrub));
 
-        await Assert.That(chained).IsEqualTo("a #\nB #");
+        await Assert.That(chained).IsEqualTo("a <#>\nB #<#>");
         await Assert.That(whole).IsEqualTo(chained);
         await Assert.That(lines).IsEqualTo(chained + "\n");
         await Assert.That(asyncWhole).IsEqualTo(chained);

@@ -85,11 +85,11 @@ public class NameCollisionTests
 
         await Task.WhenAll(Enumerable.Range(0, 50).Select(_ => Task.Run(async () => await SnapFactory.Create("same content", target))));
 
-        await Assert.That(Directory.GetFiles(_dir)).IsEquivalentTo([target.ExpectedPath]);
+        await Assert.That(Directory.GetFiles(_dir)).IsEquivalentTo([target.ExpectedPath], CollectionOrdering.Matching);
     }
 
     [Test]
-    public async Task ParallelMismatches_LeaveOneReceivedFile_AndNoTempFiles()
+    public async Task ParallelMismatches_LeaveOneReceivedFile_AndNothingElseInTheSnapshotDirectory()
     {
         SnapshotTarget target = new(_dir, "MyTest.Parallel");
         File.WriteAllText(target.ExpectedPath, "old");
@@ -110,6 +110,6 @@ public class NameCollisionTests
 
         await SnapFactory.Create("content", target);
 
-        await Assert.That(Directory.GetFiles(_dir)).IsEquivalentTo([target.ExpectedPath]);
+        await Assert.That(Directory.GetFiles(_dir)).IsEquivalentTo([target.ExpectedPath], CollectionOrdering.Matching);
     }
 }

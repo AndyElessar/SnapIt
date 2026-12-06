@@ -25,8 +25,31 @@ internal sealed class ChunkPipeline
         _session = session;
     }
 
-    /// <summary>True once a To marker has been found: no later chunk can be kept, so reading can stop.</summary>
-    public bool IsFinished { get; private set; }
+    /// <summary>
+    /// True once a To marker has been found and every stage before it has found its marker: no later
+    /// chunk can be kept, so reading can stop. A stage before it that still searches needs the rest
+    /// of the content, as in <c>To("c").To("b")</c>, where "b" comes first.
+    /// </summary>
+    public bool IsFinished
+    {
+        get
+        {
+            foreach (MarkerStage stage in _stages)
+            {
+                if (!stage.Found)
+                {
+                    return false;
+                }
+
+                if (!stage.Step.IsFrom)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
 
     public void Write(ReadOnlySpan<char> chunk) => Write(0, chunk);
 
@@ -106,7 +129,6 @@ internal sealed class ChunkPipeline
         }
 
         stage.Found = true;
-        IsFinished = true;
         Write(index + 1, chunk[..(start + stage.Step.Marker.Length)]);
     }
 

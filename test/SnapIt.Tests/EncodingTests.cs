@@ -107,7 +107,7 @@ public class EncodingTests
         string asyncFragments = await Received(() => SnapFactory.Create(Produce(OddFragments(bytes)), Utf16, Target));
         string stream = await Received(() => SnapFactory.Create(new MemoryStream(bytes), Utf16, Target));
 
-        await Assert.That(new[] { span, sequence, fragments, asyncFragments, stream }).IsEquivalentTo([Text, Text, Text, Text, Text]);
+        await Assert.That(new[] { span, sequence, fragments, asyncFragments, stream }).IsEquivalentTo([Text, Text, Text, Text, Text], CollectionOrdering.Matching);
     }
 
     [Test]

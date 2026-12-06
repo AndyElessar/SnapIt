@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\SnapIt\SnapIt.csproj" />
     <PackageReference Include="TUnit" />
+    <Using Include="TUnit.Assertions.Enums" />    <!-- CollectionOrdering.Matching: IsEquivalentTo ignores the order without it -->
   </ItemGroup>
 
 </Project>

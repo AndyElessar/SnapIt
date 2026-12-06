@@ -74,7 +74,7 @@ public class BinaryTests
             }
             """);
 
-        await Assert.That(result.GeneratorDiagnostics.Select(d => d.Id).Distinct()).IsEquivalentTo([id]);
+        await Assert.That(result.GeneratorDiagnostics.Select(d => d.Id).Distinct()).IsEquivalentTo([id], CollectionOrdering.Matching);
         await Assert.That(result.GeneratorDiagnostics.Select(d => d.GetMessage())).Contains(m => m.Contains(message));
     }
 }

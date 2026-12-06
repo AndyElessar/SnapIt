@@ -152,6 +152,7 @@ public class AsyncWriterTests
     [Test]
     public async Task Text_WriterException_FailsTheSnapshot_Unwrapped_AndLeavesNoReceivedFile()
     {
+        File.WriteAllText(TextPath, "old");   // From an earlier run
         InvalidOperationException error = new("boom");
 
         Exception? thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -172,12 +173,63 @@ public class AsyncWriterTests
     [Test]
     public async Task Text_Cancellation_ReachesTheWriter()
     {
-        using CancellationTokenSource cts = new(TimeSpan.FromMilliseconds(50));
+        File.WriteAllText(TextPath, "old");   // From an earlier run
+        WriterSignals signals = new();
+        using CancellationTokenSource cts = new();
 
-        await Assert.ThrowsAsync<OperationCanceledException>(() =>
-            SnapFactory.Create(1, (_, _, ct) => Task.Delay(Timeout.Infinite, ct), Target).WithCancellation(cts.Token));
+        Task snapshot = SnapFactory.Create(1, (_, _, ct) => signals.WaitForCancellation(ct), Target).WithCancellation(cts.Token);
+        await signals.Started;
+        cts.Cancel();
 
+        await Assert.ThrowsAsync<OperationCanceledException>(() => snapshot);
+        await signals.Cancelled;   // The token of the writer is the one that was cancelled
         await Assert.That(Directory.GetFiles(_dir)).IsEmpty();
+    }
+
+    /// <summary>
+    /// A writer that waits until its token is cancelled. The test cancels after the writer has
+    /// started, and then waits for the token of the writer, so neither depends on timing.
+    /// </summary>
+    private sealed class WriterSignals
+    {
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Started => _started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        public Task Cancelled => _cancelled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        public Task WaitForCancellation(CancellationToken ct)
+        {
+            ct.Register(() => _cancelled.TrySetResult());
+            _started.TrySetResult();
+            return Task.Delay(Timeout.Infinite, ct);
+        }
+    }
+
+    [Test]
+    public async Task Text_WriterThatOnlyWritesSynchronously_DoesNotBlockTheSnapshot()
+    {
+        // More than the pipe holds: on the thread of the snapshot, this writer would wait for a
+        // reader that never runs
+        string line = new string('x', 99) + "\n";
+
+        string received = await ReceivedText(() =>
+            SnapFactory.Create(
+                line,
+                (w, v, _) =>
+                {
+                    for (int i = 0; i < 5000; i++)
+                    {
+                        w.Write(v);
+                    }
+
+                    w.Flush();
+                    return Task.CompletedTask;
+                },
+                Target));
+
+        await Assert.That(received.Length).IsEqualTo(500_000);
     }
 
     [Test]
@@ -263,7 +315,7 @@ public class AsyncWriterTests
         byte[] received = await ReceivedBytes(() => snap);
 
         await Assert.That(startedAtTheCall).IsFalse();
-        await Assert.That(received).IsEquivalentTo(new byte[] { 1, 0, 2, 255 });
+        await Assert.That(received).IsEquivalentTo(new byte[] { 1, 0, 2, 255 }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -300,12 +352,13 @@ public class AsyncWriterTests
                 },
                 Target));
 
-        await Assert.That(received).IsEquivalentTo("abc"u8.ToArray());
+        await Assert.That(received).IsEquivalentTo("abc"u8.ToArray(), CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task Binary_WriterException_FailsTheSnapshot_Unwrapped_AndLeavesNoReceivedFile()
     {
+        File.WriteAllBytes(BinaryPath, [9]);   // From an earlier run
         InvalidOperationException error = new("boom");
 
         Exception? thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -336,12 +389,36 @@ public class AsyncWriterTests
     [Test]
     public async Task Binary_Cancellation_ReachesTheWriter()
     {
-        using CancellationTokenSource cts = new(TimeSpan.FromMilliseconds(50));
+        File.WriteAllBytes(BinaryPath, [9]);   // From an earlier run
+        WriterSignals signals = new();
+        using CancellationTokenSource cts = new();
 
-        await Assert.ThrowsAsync<OperationCanceledException>(() =>
-            SnapFactory.CreateBinary(1, (_, _, ct) => Task.Delay(Timeout.Infinite, ct), Target).WithCancellation(cts.Token));
+        Task snapshot = SnapFactory.CreateBinary(1, (_, _, ct) => signals.WaitForCancellation(ct), Target).WithCancellation(cts.Token);
+        await signals.Started;
+        cts.Cancel();
 
+        await Assert.ThrowsAsync<OperationCanceledException>(() => snapshot);
+        await signals.Cancelled;
         await Assert.That(Directory.GetFiles(_dir)).IsEmpty();
+    }
+
+    [Test]
+    public async Task Binary_WriterThatOnlyWritesSynchronously_DoesNotBlockTheSnapshot()
+    {
+        byte[] content = new byte[500_000];
+        Random.Shared.NextBytes(content);
+
+        byte[] received = await ReceivedBytes(() =>
+            SnapFactory.CreateBinary(
+                content,
+                (s, v, _) =>
+                {
+                    s.Write(v);
+                    return Task.CompletedTask;
+                },
+                Target));
+
+        await Assert.That(received).IsEquivalentTo(content, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -378,7 +455,7 @@ public class AsyncWriterTests
             byte[] received = await ReceivedBytes(() =>
                 SnapFactory.CreateBinary(1.5, (s, v, ct) => s.WriteAsync(Encoding.UTF8.GetBytes(v.ToString()), ct).AsTask(), Target));
 
-            await Assert.That(received).IsEquivalentTo("1,5"u8.ToArray());
+            await Assert.That(received).IsEquivalentTo("1,5"u8.ToArray(), CollectionOrdering.Matching);
         }
         finally
         {

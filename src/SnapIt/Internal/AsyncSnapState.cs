@@ -32,9 +32,8 @@ internal sealed record AsyncSnapState(
     {
     }
 
-    /// <summary>For a default-initialized builder, which has no recorded settings.</summary>
-    public static InvalidOperationException NotCreatedBySnap() =>
-        new("This snapshot was not created by Snap(...). Do not use default(AsyncWholeSnap) or default(AsyncLineSnap).");
+    /// <inheritdoc cref="SnapshotSession.NotCreatedBySnap"/>
+    public static InvalidOperationException NotCreatedBySnap() => SnapshotSession.NotCreatedBySnap();
 
     /// <summary>
     /// The elements of <c>SnapLines(IAsyncEnumerable&lt;string&gt;)</c>, which replace
@@ -51,10 +50,19 @@ internal sealed record AsyncSnapState(
     private async Task ReadLinesThenCompareAsync(IAsyncEnumerable<string> lines)
     {
         List<string> elements = [];
-        await foreach (string element in lines.WithCancellation(CancellationToken).ConfigureAwait(false))
+        try
         {
-            CancellationToken.ThrowIfCancellationRequested();
-            elements.Add(element);
+            await foreach (string element in lines.WithCancellation(CancellationToken).ConfigureAwait(false))
+            {
+                CancellationToken.ThrowIfCancellationRequested();
+                elements.Add(element);
+            }
+        }
+        catch
+        {
+            // Reading failed or was cancelled: a received file from an earlier run is no result of this run
+            ReceivedFiles.Delete(Target);
+            throw;
         }
 
         await CompareLines([.. elements]).ConfigureAwait(false);
@@ -99,10 +107,19 @@ internal sealed record AsyncSnapState(
     private async Task ReadAllThenCompareAsync()
     {
         StringBuilder content = new();
-        await foreach (ReadOnlyMemory<char> chunk in Source(BufferSize, CancellationToken).ConfigureAwait(false))
+        try
         {
-            CancellationToken.ThrowIfCancellationRequested();
-            content.Append(chunk.Span);
+            await foreach (ReadOnlyMemory<char> chunk in Source(BufferSize, CancellationToken).ConfigureAwait(false))
+            {
+                CancellationToken.ThrowIfCancellationRequested();
+                content.Append(chunk.Span);
+            }
+        }
+        catch
+        {
+            // As in ReadLinesThenCompareAsync
+            ReceivedFiles.Delete(Target);
+            throw;
         }
 
         await Compare(content.ToString()).ConfigureAwait(false);

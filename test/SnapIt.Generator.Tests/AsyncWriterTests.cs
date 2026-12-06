@@ -75,7 +75,7 @@ public class AsyncWriterTests
             public Task Method() => {{snap}};
             """);
 
-        await Assert.That(result.GeneratorDiagnostics.Select(d => d.Id)).IsEquivalentTo(["SNAP006"]);
+        await Assert.That(result.GeneratorDiagnostics.Select(d => d.Id)).IsEquivalentTo(["SNAP006"], CollectionOrdering.Matching);
         await Assert.That(result.GeneratorDiagnostics.Single().GetMessage()).Contains("or pass a writer as a lambda");
     }
 
@@ -85,12 +85,18 @@ public class AsyncWriterTests
     [Arguments("Snap(new Person(\"a\"), async delegate(TextWriter w, Person p) { await w.WriteAsync(p.Name); })", "Snap")]
     [Arguments("SnapBinary(new Person(\"a\"), async (w, p) => await Task.Yield())", "SnapBinary")]
     [Arguments("Snap(new Person(\"a\"), async (w, p) => await Generated.WriteAsync(w, p))", "Snap")]   // Also when it does not bind yet
+    [Arguments("Snap(new Person(\"a\"), (w, p) => w.WriteAsync(p.Name))", "Snap")]   // Not async, but its task is thrown away
+    [Arguments("Snap(new Person(\"a\"), (w, p) => WriteTaskAsync(w, p, default))", "Snap")]
+    [Arguments("SnapBinary(new Person(\"a\"), (w, p) => new ValueTask<int>(1))", "SnapBinary")]
     [Arguments("Snap(new Person(\"a\"), WriteVoidAsync)", "Snap")]   // An async void method passed by name
+    [Arguments("SnapBinary(new Person(\"a\"), WriteBytesVoidAsync)", "SnapBinary")]
     [Arguments("Snap(new Person(\"a\"), new SnapIt.SnapWriter<Person>(WriteVoidAsync))", "Snap")]
     public async Task AsyncLambdaOrAsyncVoidMethod_AsASynchronousWriter_ReportsSnap012(string snap, string entry)
     {
         GeneratorHarness.Result result = Run($$"""
             static async void WriteVoidAsync(TextWriter w, Person p) => await w.WriteAsync(p.Name);
+            static async void WriteBytesVoidAsync(System.Buffers.IBufferWriter<byte> w, Person p) => await Task.Yield();
+            static Task WriteTaskAsync(TextWriter w, Person p, CancellationToken ct) => w.WriteAsync(p.Name);
 
             [TUnit.Core.Test]
             public Task Method() => {{snap}};
@@ -108,6 +114,7 @@ public class AsyncWriterTests
     [Arguments("Snap(new Person(\"a\"), (w, p) => w.Write(p.Name))")]
     [Arguments("Snap(new Person(\"a\"), async (w, p, ct) => await w.WriteAsync(p.Name))")]
     [Arguments("SnapBinary(new Person(\"a\"), (w, p) => { })")]
+    [Arguments("Snap(new Person(\"a\"), (w, p) => w.Write(p.Name.Length))")]   // An expression body that is not a task
     [Arguments("SnapJson(\"{}\", SnapIt.SnapJsonOptions.SortKeys)")]
     [Arguments("Snap(new Person(\"a\"), WriteNow)")]              // A synchronous method passed by name
     [Arguments("Snap(new Person(\"a\"), WriteTaskAsync)")]        // An async Task method with a token is the asynchronous writer

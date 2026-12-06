@@ -80,7 +80,7 @@ public class StreamPositionTests
         await Assert.ThrowsAsync<SnapshotMismatchException>(() => SnapFactory.CreateBinary(binary, Target).WithCaseName("bin"));
 
         await Assert.That(File.ReadAllText(Target.ReceivedPath)).IsEqualTo("body");
-        await Assert.That(File.ReadAllBytes(Path.Combine(_dir, "MyTest.Method@bin.received.bin"))).IsEquivalentTo(new byte[] { 4 });
+        await Assert.That(File.ReadAllBytes(Path.Combine(_dir, "MyTest.Method@bin.received.bin"))).IsEquivalentTo(new byte[] { 4 }, CollectionOrdering.Matching);
     }
 
     [Test]

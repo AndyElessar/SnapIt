@@ -124,10 +124,17 @@ public readonly ref struct LineSnap
     }
 
     // A new array per call, so a builder that is reused for two chains is not changed by either
-    private LineSnap Add(LineFilter filter) => new(_content, _target, _separators, _filters.Add(filter), _filterError, _lines);
+    private LineSnap Add(LineFilter filter) => _filters.IsDefault
+        ? throw SnapshotSession.NotCreatedBySnap()   // default(LineSnap)
+        : new(_content, _target, _separators, _filters.Add(filter), _filterError, _lines);
 
     private void Run()
     {
+        if (_filters.IsDefault)
+        {
+            throw SnapshotSession.NotCreatedBySnap();
+        }
+
         if (_filterError is not null)
         {
             throw new SnapshotFilterException(_target, _filterError);
@@ -138,17 +145,26 @@ public readonly ref struct LineSnap
 
         // Kept lines are compared as they come: nothing is kept in memory, and a match creates no
         // file (design.md §8)
-        if (_lines is null)
+        try
         {
-            LineSplitter splitter = new(_content, _separators);
-            while (!pipeline.IsFinished && splitter.TryNext(out ReadOnlySpan<char> line))
+            if (_lines is null)
             {
-                Keep(line, pipeline, session);
+                LineSplitter splitter = new(_content, _separators);
+                while (!pipeline.IsFinished && splitter.TryNext(out ReadOnlySpan<char> line))
+                {
+                    Keep(line, pipeline, session);
+                }
+            }
+            else
+            {
+                KeepElements(_lines, pipeline, session);
             }
         }
-        else
+        catch
         {
-            KeepElements(_lines, pipeline, session);
+            // A predicate or an evaluator of the user failed: as for a filter error below
+            session.Abort();
+            throw;
         }
 
         if (pipeline.GetError() is { } error)

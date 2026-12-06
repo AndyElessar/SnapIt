@@ -148,7 +148,7 @@ internal static class SnapCallParser
             unsupported ? framework!.DisplayPath : "",
             unsupported ? framework!.Requirement : "",
             IsDiscarded(chain.Outermost, model, ct),
-            IsAsyncCodeForSyncWriter(invocation, operation, target),
+            IsAsyncCodeForSyncWriter(invocation, model, operation, target, ct),
             invocation.SyntaxTree.FilePath,
             nameSyntax.Span,
             lineSpan.Span);
@@ -223,9 +223,12 @@ internal static class SnapCallParser
     /// <summary>
     /// SNAP012: an <c>async</c> lambda or an <c>async void</c> method as the writer of the synchronous
     /// <c>Snap(value, writer)</c> or <c>SnapBinary(value, writer)</c>. It runs as <c>async void</c>
-    /// there, so the snapshot would compare before it has finished writing.
+    /// there, so the snapshot would compare before it has finished writing. The same holds for a
+    /// lambda whose expression body is a task, such as <c>(w, v) => WriteAsync(w, v)</c>: the task is
+    /// thrown away.
     /// </summary>
-    private static bool IsAsyncCodeForSyncWriter(InvocationExpressionSyntax invocation, IInvocationOperation? operation, IMethodSymbol target)
+    private static bool IsAsyncCodeForSyncWriter(
+        InvocationExpressionSyntax invocation, SemanticModel model, IInvocationOperation? operation, IMethodSymbol target, CancellationToken ct)
     {
         if (target.Parameters.Length != 2
             || target.Parameters[1].Type.Name is not ("SnapWriter" or "SnapBinaryWriter")
@@ -237,13 +240,19 @@ internal static class SnapCallParser
         // A lambda: its syntax is enough, so this also works when the call does not bind yet
         if (invocation.ArgumentList.Arguments[1].Expression is AnonymousFunctionExpressionSyntax function)
         {
-            return function.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword);
+            return function.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword)
+                || (function.ExpressionBody is { } body && IsTask(model.GetTypeInfo(body, ct).Type));
         }
 
         // A method passed by name. Only a method in source says that it is async.
         return operation is { Arguments.Length: 2 }
             && operation.Arguments[1].Value is IDelegateCreationOperation { Target: IMethodReferenceOperation { Method: { IsAsync: true, ReturnsVoid: true } } };
     }
+
+    /// <summary>Task, ValueTask and their generic forms.</summary>
+    private static bool IsTask(ITypeSymbol? type) =>
+        type is { Name: "Task" or "ValueTask" }
+        && type.ContainingNamespace?.ToDisplayString() == "System.Threading.Tasks";
 
     /// <summary>
     /// For <c>Snap(object)</c>: the display name of the argument's type when it does not override

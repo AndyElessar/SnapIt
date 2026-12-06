@@ -154,7 +154,7 @@ public class DirectoryOptionsTests
             }
             """);
 
-        await Assert.That(result.GeneratorDiagnostics.Select(d => d.Id)).IsEquivalentTo(["SNAP007"]);   // Second and Third
+        await Assert.That(result.GeneratorDiagnostics.Select(d => d.Id)).IsEquivalentTo(["SNAP007"], CollectionOrdering.Matching);   // Second and Third
     }
 
     [Test]

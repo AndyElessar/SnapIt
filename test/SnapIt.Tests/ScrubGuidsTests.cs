@@ -85,7 +85,7 @@ public class ScrubGuidsTests
         string linesFirst = await Received(() => SnapFactory.Create(A, Target).Split().Replace(Replacement.Guids));
         string linesSecond = await Received(() => SnapFactory.Create(B, Target).Split().Replace(Replacement.Guids));
 
-        await Assert.That([wholeFirst, wholeSecond, linesFirst, linesSecond]).IsEquivalentTo(["Guid_1", "Guid_1", "Guid_1\n", "Guid_1\n"]);
+        await Assert.That([wholeFirst, wholeSecond, linesFirst, linesSecond]).IsEquivalentTo(["Guid_1", "Guid_1", "Guid_1\n", "Guid_1\n"], CollectionOrdering.Matching);
     }
 
     [Test]

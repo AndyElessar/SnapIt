@@ -171,7 +171,7 @@ public class CollisionDiagnosticsTests
             }
             """);
 
-        await Assert.That(result.GeneratorDiagnostics.Select(d => d.Id)).IsEquivalentTo(["SNAP003"]);
+        await Assert.That(result.GeneratorDiagnostics.Select(d => d.Id)).IsEquivalentTo(["SNAP003"], CollectionOrdering.Matching);
     }
 
     // SNAP008

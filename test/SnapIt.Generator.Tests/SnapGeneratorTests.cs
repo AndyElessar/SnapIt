@@ -297,6 +297,97 @@ public class SnapGeneratorTests
     }
 
     [Test]
+    [Arguments("SnapIt.Snapshot.Snap(\"x\")")]
+    [Arguments("global::SnapIt.Snapshot.Snap(\"x\")")]
+    [Arguments("Snapshot.Snap(\"x\")")]
+    public async Task QualifiedCall_IsIntercepted(string call)
+    {
+        // What a project with SnapItImplicitUsings=false writes
+        GeneratorHarness.Result result = GeneratorHarness.Run($$"""
+            using SnapIt;
+
+            public class MyTest
+            {
+                [TUnit.Core.Test]
+                public Task Method() => {{call}};
+            }
+            """);
+
+        await Assert.That(result.GeneratorDiagnostics).IsEmpty();
+        await Assert.That(result.CompilationErrors).IsEmpty();
+        await Assert.That(result.GeneratedSource!).Contains("Snap0(string arg0)");
+        await Assert.That(result.GeneratedSource!).Contains("\"MyTest.Method\"");
+    }
+
+    [Test]
+    public async Task TestAttributeWithoutParameters_OfNUnit_IsATestMethod()
+    {
+        GeneratorHarness.Result result = GeneratorHarness.Run(NUnitApi + """
+
+            public class MyTest
+            {
+                [NUnit.Framework.Test]
+                public Task Method() => Snap("x");
+            }
+            """);
+
+        // Not a test method would be SNAP001
+        await Assert.That(result.GeneratorDiagnostics).IsEmpty();
+        await Assert.That(result.CompilationErrors).IsEmpty();
+        await Assert.That(result.GeneratedSource!).Contains("\"MyTest.Method\"");
+    }
+
+    [Test]
+    public async Task AttributeDerivedFromATestAttribute_IsATestMethod_OfThatFramework()
+    {
+        GeneratorHarness.Result result = GeneratorHarness.Run(MSTestWithCurrent + """
+
+            public class RetryTestMethodAttribute : Microsoft.VisualStudio.TestTools.UnitTesting.TestMethodAttribute { }
+
+            public class MyTest
+            {
+                [RetryTestMethod]
+                public Task Method(string p1) => Snap(p1);
+            }
+            """);
+
+        await Assert.That(result.GeneratorDiagnostics).IsEmpty();
+        await Assert.That(result.CompilationErrors).IsEmpty();
+        await Assert.That(result.GeneratedSource!).Contains(
+            "global::Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.Current?.TestData");
+    }
+
+    [Test]
+    [Arguments("SnapJson(new Derived(\"a\"), Info)",
+        "Snap0(global::Base arg0, global::System.Text.Json.Serialization.Metadata.JsonTypeInfo<global::Base> arg1, global::SnapIt.SnapJsonOptions arg2)")]
+    [Arguments("Snap<Base>(new Derived(\"a\"), (w, p) => w.Write(p.Name))",
+        "Snap0(global::Base arg0, global::SnapIt.SnapWriter<global::Base> arg1)")]
+    [Arguments("SnapBinary<Base?>(null, (w, p) => { })",
+        "Snap0(global::Base? arg0, global::SnapIt.SnapBinaryWriter<global::Base?> arg1)")]
+    public async Task GenericOverload_WhoseTypeArgumentIsNotTheTypeOfTheValue_GetsTheSignatureOfTheCall(string call, string signature)
+    {
+        GeneratorHarness.Result result = GeneratorHarness.Run($$"""
+            using System.Text.Json.Serialization.Metadata;
+
+            public record Base(string Name);
+            public record Derived(string Name) : Base(Name);
+
+            public class MyTest
+            {
+                static JsonTypeInfo<Base> Info => null!;
+
+                [TUnit.Core.Test]
+                public Task Method() => {{call}};
+            }
+            """);
+
+        // A signature that differs from the call would be a compile error of the interceptor
+        await Assert.That(result.GeneratorDiagnostics).IsEmpty();
+        await Assert.That(result.CompilationErrors).IsEmpty();
+        await Assert.That(result.GeneratedSource!).Contains(signature);
+    }
+
+    [Test]
     public async Task Output_IsDeterministic()
     {
         var source = """

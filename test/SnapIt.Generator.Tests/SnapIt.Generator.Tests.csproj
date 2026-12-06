@@ -13,6 +13,7 @@
                       ReferenceOutputAssembly="true" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="TUnit" />
+    <Using Include="TUnit.Assertions.Enums" />    <!-- CollectionOrdering.Matching: IsEquivalentTo ignores the order without it -->
   </ItemGroup>
 
   <Import Project="..\..\src\SnapIt\build\SnapIt.targets" />

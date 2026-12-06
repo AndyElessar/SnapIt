@@ -391,7 +391,7 @@ public Task WireAsync() =>
     SnapBinary(order, (stream, v, cancellationToken) => MessagePackSerializer.SerializeAsync(stream, v, cancellationToken: cancellationToken));
 ```
 
-An asynchronous writer has a `CancellationToken` parameter. An `async` lambda without it would be the synchronous writer, and SNAP012 reports that.
+An asynchronous writer has a `CancellationToken` parameter. An `async` lambda without it would be the synchronous writer, and SNAP012 reports that. SNAP012 also reports a lambda that returns a task without `async`, such as `(writer, v) => WriteAsync(writer, v)`.
 
 ## Exceptions
 
@@ -431,7 +431,7 @@ The generator reports mistakes at compile time:
 | SNAP009 | Error | The result of `Snap` is thrown away, so nothing is compared |
 | SNAP010 | Warning | `Snap` gets a string collection such as `string[]`. You probably want `SnapLines` |
 | SNAP011 | Warning | A parameterized test gives `WithCaseName` a constant |
-| SNAP012 | Error | An `async` lambda or an `async void` method is the writer of the synchronous `Snap(value, writer)` or `SnapBinary(value, writer)`. Add a `CancellationToken` parameter and return `Task` to use the asynchronous writer |
+| SNAP012 | Error | An `async` lambda, a lambda that returns a task, or an `async void` method is the writer of the synchronous `Snap(value, writer)` or `SnapBinary(value, writer)`. Add a `CancellationToken` parameter and return `Task` to use the asynchronous writer |
 
 ## License
 

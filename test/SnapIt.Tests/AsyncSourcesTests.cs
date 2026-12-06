@@ -137,6 +137,7 @@ public class AsyncSourcesTests
     [Test]
     public async Task PipeReader_WithCancellation_StopsWaitingForData()
     {
+        File.WriteAllText(Target.ReceivedPath, "old");   // From an earlier run
         Pipe pipe = new();   // Nothing is ever written, so reading waits until it is canceled
         using CancellationTokenSource cts = new(TimeSpan.FromMilliseconds(50));
 
@@ -195,16 +196,73 @@ public class AsyncSourcesTests
         await Assert.That(File.Exists(Path.Combine(_dir, "Custom@Case1.received.txt"))).IsTrue();
     }
 
-    [Test]
-    public async Task WithCancellation_StopsReading_AndWritesNoFile()
+    /// <summary>The three ways an asynchronous source is read: streamed, read whole, and as the lines of SnapLines.</summary>
+    private Task Run(string path, IAsyncEnumerable<string> source, CancellationToken ct = default) => path switch
     {
+        "streamed" => SnapFactory.Create(source, Target).WithCancellation(ct),
+        "whole" => SnapFactory.Create(source, Target).FromIndex(_ => 0).WithCancellation(ct),
+        "split" => SnapFactory.Create(source, Target).Split().WithCancellation(ct),
+        _ => SnapFactory.CreateLines(source, Target).WithCancellation(ct),
+    };
+
+    [Test]
+    [Arguments("streamed")]
+    [Arguments("whole")]
+    [Arguments("split")]
+    [Arguments("lines")]
+    public async Task WithCancellation_StopsReading_DisposesTheSource_AndKeepsNoFile(string path)
+    {
+        File.WriteAllText(Target.ReceivedPath, "old");   // From an earlier run
         using CancellationTokenSource cts = new();
-        await cts.CancelAsync();
+        TrackingSource source = new(afterFirst: cts.Cancel);
 
-        await Assert.ThrowsAsync<OperationCanceledException>(() =>
-            SnapFactory.Create(Produce(["a", "b"]), Target).WithCancellation(cts.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => Run(path, source.Read(), cts.Token));
 
+        await Assert.That(source.IsDisposed).IsTrue();
         await Assert.That(Directory.GetFiles(_dir)).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("streamed")]
+    [Arguments("whole")]
+    [Arguments("split")]
+    [Arguments("lines")]
+    public async Task SourceException_FailsTheSnapshot_Unwrapped_DisposesTheSource_AndKeepsNoFile(string path)
+    {
+        File.WriteAllText(Target.ReceivedPath, "old");   // From an earlier run
+        InvalidOperationException error = new("boom");
+        TrackingSource source = new(afterFirst: () => throw error);
+
+        Exception? thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => Run(path, source.Read()));
+
+        await Assert.That(thrown).IsSameReferenceAs(error);
+        await Assert.That(source.IsDisposed).IsTrue();
+        await Assert.That(Directory.GetFiles(_dir)).IsEmpty();
+    }
+
+    /// <summary>Gives one element, runs <paramref name="afterFirst"/>, and then would give elements for ever.</summary>
+    private sealed class TrackingSource(Action afterFirst)
+    {
+        public bool IsDisposed { get; private set; }
+
+        public async IAsyncEnumerable<string> Read([EnumeratorCancellation] CancellationToken ct = default)
+        {
+            try
+            {
+                yield return "first\n";
+                afterFirst();
+                while (true)
+                {
+                    await Task.Yield();
+                    ct.ThrowIfCancellationRequested();
+                    yield return "more\n";
+                }
+            }
+            finally
+            {
+                IsDisposed = true;
+            }
+        }
     }
 
     [Test]
@@ -225,6 +283,22 @@ public class AsyncSourcesTests
 
         await Assert.That(error!.Message).Contains("not created by Snap");
         await Assert.ThrowsAsync<InvalidOperationException>(() => (Task)default(AsyncLineSnap));
+    }
+
+    [Test]
+    public async Task DefaultSynchronousBuilder_ThrowsTheSameError()
+    {
+        InvalidOperationException? whole = await Assert.ThrowsAsync<InvalidOperationException>(() => default(WholeSnap));
+        InvalidOperationException? named = await Assert.ThrowsAsync<InvalidOperationException>(() => default(WholeSnap).WithName("x").Split());
+        InvalidOperationException? lines = await Assert.ThrowsAsync<InvalidOperationException>(() => default(LineSnap));
+        InvalidOperationException? binary = await Assert.ThrowsAsync<InvalidOperationException>(() => default(BinarySnap));
+
+        foreach (InvalidOperationException? error in new[] { whole, named, lines, binary })
+        {
+            await Assert.That(error!.Message).Contains("not created by Snap");
+        }
+
+        await Assert.That(() => { _ = default(LineSnap).Exclude(Line.IsBlank); }).Throws<InvalidOperationException>();
     }
 
     private sealed class TrackingStream(byte[] bytes) : MemoryStream(bytes)

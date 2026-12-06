@@ -20,43 +20,43 @@ public class LineDiffTests
     [Test]
     public async Task Compute_IdenticalContent_HasOnlySameLines()
     {
-        await Assert.That(Edits("a\nb", "a\nb")).IsEquivalentTo([" a", " b"]);
+        await Assert.That(Edits("a\nb", "a\nb")).IsEquivalentTo([" a", " b"], CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task Compute_ChangedLine_IsRemovedThenAdded()
     {
-        await Assert.That(Edits("a\nb\nc", "a\nx\nc")).IsEquivalentTo([" a", "-b", "+x", " c"]);
+        await Assert.That(Edits("a\nb\nc", "a\nx\nc")).IsEquivalentTo([" a", "-b", "+x", " c"], CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task Compute_AddedLine()
     {
-        await Assert.That(Edits("a\nc", "a\nb\nc")).IsEquivalentTo([" a", "+b", " c"]);
+        await Assert.That(Edits("a\nc", "a\nb\nc")).IsEquivalentTo([" a", "+b", " c"], CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task Compute_RemovedLine()
     {
-        await Assert.That(Edits("a\nb\nc", "a\nc")).IsEquivalentTo([" a", "-b", " c"]);
+        await Assert.That(Edits("a\nb\nc", "a\nc")).IsEquivalentTo([" a", "-b", " c"], CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task Compute_ChangesAtTheStartAndTheEnd()
     {
-        await Assert.That(Edits("a\nb\nc", "x\nb\ny")).IsEquivalentTo(["-a", "+x", " b", "-c", "+y"]);
+        await Assert.That(Edits("a\nb\nc", "x\nb\ny")).IsEquivalentTo(["-a", "+x", " b", "-c", "+y"], CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task Compute_EmptyExpected_EveryLineIsAdded()
     {
-        await Assert.That(Edits("", "a\nb")).IsEquivalentTo(["+a", "+b"]);
+        await Assert.That(Edits("", "a\nb")).IsEquivalentTo(["+a", "+b"], CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task Compute_EmptyReceived_EveryLineIsRemoved()
     {
-        await Assert.That(Edits("a\nb", "")).IsEquivalentTo(["-a", "-b"]);
+        await Assert.That(Edits("a\nb", "")).IsEquivalentTo(["-a", "-b"], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -68,41 +68,41 @@ public class LineDiffTests
     [Test]
     public async Task Compute_RunOfChanges_PutsRemovedLinesBeforeAddedLines()
     {
-        await Assert.That(Edits("a\nb\nc", "x\ny\nz")).IsEquivalentTo(["-a", "-b", "-c", "+x", "+y", "+z"]);
+        await Assert.That(Edits("a\nb\nc", "x\ny\nz")).IsEquivalentTo(["-a", "-b", "-c", "+x", "+y", "+z"], CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task Compute_NewlineStyle_IsIgnored()
     {
-        await Assert.That(Edits("a\r\nb\rc", "a\nb\nc")).IsEquivalentTo([" a", " b", " c"]);
+        await Assert.That(Edits("a\r\nb\rc", "a\nb\nc")).IsEquivalentTo([" a", " b", " c"], CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task Compute_FinalNewline_IsIgnored()
     {
-        await Assert.That(Edits("a\nb", "a\nb\n")).IsEquivalentTo([" a", " b"]);
-        await Assert.That(Edits("a\nb\r\n", "a\nb")).IsEquivalentTo([" a", " b"]);
+        await Assert.That(Edits("a\nb", "a\nb\n")).IsEquivalentTo([" a", " b"], CollectionOrdering.Matching);
+        await Assert.That(Edits("a\nb\r\n", "a\nb")).IsEquivalentTo([" a", " b"], CollectionOrdering.Matching);
         await Assert.That(Edits("", "\n")).IsEmpty();
     }
 
     [Test]
     public async Task Compute_OnlyOneFinalNewline_IsIgnored()
     {
-        await Assert.That(Edits("a", "a\n\n")).IsEquivalentTo([" a", "+"]);
-        await Assert.That(Edits("", "\n\n")).IsEquivalentTo(["+", "+"]);
+        await Assert.That(Edits("a", "a\n\n")).IsEquivalentTo([" a", "+"], CollectionOrdering.Matching);
+        await Assert.That(Edits("", "\n\n")).IsEquivalentTo(["+", "+"], CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task Compute_BlankLines_AreLines()
     {
-        await Assert.That(Edits("a\n\nb", "a\nb")).IsEquivalentTo([" a", "-", " b"]);
+        await Assert.That(Edits("a\n\nb", "a\nb")).IsEquivalentTo([" a", "-", " b"], CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task Compute_ComparesLinesOrdinally()
     {
-        await Assert.That(Edits("a", "A")).IsEquivalentTo(["-a", "+A"]);
-        await Assert.That(Edits("a", "a ")).IsEquivalentTo(["-a", "+a "]);
+        await Assert.That(Edits("a", "A")).IsEquivalentTo(["-a", "+A"], CollectionOrdering.Matching);
+        await Assert.That(Edits("a", "a ")).IsEquivalentTo(["-a", "+a "], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -128,8 +128,8 @@ public class LineDiffTests
             string[] rebuiltReceived = [.. lines.Where(line => line.Kind != DiffKind.Removed).Select(line => line.Text)];
             int edits = lines.Count(line => line.Kind != DiffKind.Same);
 
-            await Assert.That(rebuiltExpected).IsEquivalentTo(expected);
-            await Assert.That(rebuiltReceived).IsEquivalentTo(received);
+            await Assert.That(rebuiltExpected).IsEquivalentTo(expected, CollectionOrdering.Matching);
+            await Assert.That(rebuiltReceived).IsEquivalentTo(received, CollectionOrdering.Matching);
             await Assert.That(edits).IsEqualTo(expected.Length + received.Length - 2 * LongestCommonSubsequence(expected, received));
         }
     }
@@ -140,7 +140,7 @@ public class LineDiffTests
         // Two edits: b is removed and x is added
         string[] edits = [.. LineDiff.Compute("a\nb\nc\nd", "a\nc\nx\nd", maxEdits: 2).Select(line => line.ToString())];
 
-        await Assert.That(edits).IsEquivalentTo([" a", "-b", " c", "+x", " d"]);
+        await Assert.That(edits).IsEquivalentTo([" a", "-b", " c", "+x", " d"], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -148,7 +148,7 @@ public class LineDiffTests
     {
         string[] edits = [.. LineDiff.Compute("a\nb\nc\nd", "a\nc\nx\nd", maxEdits: 1).Select(line => line.ToString())];
 
-        await Assert.That(edits).IsEquivalentTo([" a", "-b", "-c", "+c", "+x", " d"]);
+        await Assert.That(edits).IsEquivalentTo([" a", "-b", "-c", "+c", "+x", " d"], CollectionOrdering.Matching);
     }
 
     [Test]
