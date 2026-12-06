@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using SnapIt.Internal;
@@ -52,6 +53,24 @@ public readonly ref struct LineSnap
     /// line matches.
     /// </summary>
     public LineSnap To(LinePredicate predicate) => Add(LineFilterKind.To, predicate);
+
+    // The marker text of whole mode does not say how a line must match it. These overloads only
+    // turn "cannot convert from string to LinePredicate" into an error that names the fix.
+    internal const string FromTextMessage =
+        "In line mode, From takes a line predicate. Use From(Line.Contains(\"...\")), or call From(\"...\") before Split().";
+
+    internal const string ToTextMessage =
+        "In line mode, To takes a line predicate. Use To(Line.Contains(\"...\")), or call To(\"...\") before Split().";
+
+    /// <summary>Not supported. Use <see cref="From(LinePredicate)"/> with <see cref="Line.Contains"/>.</summary>
+    [Obsolete(FromTextMessage, error: true)]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public LineSnap From(string marker) => throw new NotSupportedException(FromTextMessage);
+
+    /// <summary>Not supported. Use <see cref="To(LinePredicate)"/> with <see cref="Line.Contains"/>.</summary>
+    [Obsolete(ToTextMessage, error: true)]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public LineSnap To(string marker) => throw new NotSupportedException(ToTextMessage);
 
     /// <summary>
     /// Replaces every match of <paramref name="regex"/> in each line, with the same semantics as

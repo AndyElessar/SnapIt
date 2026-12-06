@@ -28,12 +28,48 @@ public static class SnapFactory
 
     public static WholeSnap Create(ReadOnlySpan<char> value, SnapshotTarget target) => new(value, target);
 
+    // Byte inputs without an encoding are UTF-8, and bytes that are not UTF-8 fail (design.md §5.5).
+    // Replacement characters would hide that the content is binary or in another encoding, and
+    // different bytes would give the same text.
+
+    /// <summary>UTF-8 that throws <see cref="DecoderFallbackException"/> for bytes that are not UTF-8.</summary>
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
+
+    private static InvalidDataException NotUtf8(DecoderFallbackException error)
+    {
+        string bytes = error.BytesUnknown is { Length: > 0 } unknown ? $" (bytes {Convert.ToHexString(unknown)})" : "";
+        return new InvalidDataException(
+            $"The content is not valid UTF-8{bytes}. For binary content, use SnapBinary(...). " +
+            "For text in another encoding, pass the encoding: Snap(bytes, encoding).",
+            error);
+    }
+
     [OverloadResolutionPriority(1)]   // As on Snapshot.Snap
-    public static WholeSnap Create(ReadOnlySpan<byte> utf8, SnapshotTarget target) => Create(utf8, Encoding.UTF8, target);
+    public static WholeSnap Create(ReadOnlySpan<byte> utf8, SnapshotTarget target)
+    {
+        try
+        {
+            return Create(utf8, StrictUtf8, target);
+        }
+        catch (DecoderFallbackException error)
+        {
+            throw NotUtf8(error);
+        }
+    }
 
-    public static WholeSnap Create(ReadOnlyMemory<byte> utf8, SnapshotTarget target) => Create(utf8.Span, Encoding.UTF8, target);
+    public static WholeSnap Create(ReadOnlyMemory<byte> utf8, SnapshotTarget target) => Create(utf8.Span, target);
 
-    public static WholeSnap Create(ReadOnlySequence<byte> utf8, SnapshotTarget target) => Create(utf8, Encoding.UTF8, target);
+    public static WholeSnap Create(ReadOnlySequence<byte> utf8, SnapshotTarget target)
+    {
+        try
+        {
+            return Create(utf8, StrictUtf8, target);
+        }
+        catch (DecoderFallbackException error)
+        {
+            throw NotUtf8(error);
+        }
+    }
 
     // Byte inputs with an explicit encoding (design.md §5.5): its own byte order mark is dropped
 
@@ -115,8 +151,17 @@ public static class SnapFactory
         return new(sb.ToString(), target);
     }
 
-    public static WholeSnap Create(IEnumerable<ReadOnlyMemory<byte>> utf8Fragments, SnapshotTarget target) =>
-        Create(utf8Fragments, Encoding.UTF8, target);
+    public static WholeSnap Create(IEnumerable<ReadOnlyMemory<byte>> utf8Fragments, SnapshotTarget target)
+    {
+        try
+        {
+            return Create(utf8Fragments, StrictUtf8, target);
+        }
+        catch (DecoderFallbackException error)
+        {
+            throw NotUtf8(error);
+        }
+    }
 
     public static WholeSnap Create(ref InvariantInterpolatedStringHandler value, SnapshotTarget target) =>
         new(value.ToStringAndClear(), target);
@@ -426,14 +471,46 @@ public static class SnapFactory
         return Async((_, ct) => ReadChars(fragments, ct), target);
     }
 
-    public static AsyncWholeSnap Create(IAsyncEnumerable<ReadOnlyMemory<byte>> utf8Fragments, SnapshotTarget target) =>
-        Create(utf8Fragments, Encoding.UTF8, target);
+    public static AsyncWholeSnap Create(IAsyncEnumerable<ReadOnlyMemory<byte>> utf8Fragments, SnapshotTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Fragments);
+        return Async((_, ct) => RejectInvalidUtf8(Decode(utf8Fragments, StrictUtf8, ct), ct), target);
+    }
 
     /// <summary>Reads the stream as UTF-8 (a byte order mark selects its encoding) and disposes it.</summary>
     public static AsyncWholeSnap Create(Stream utf8, SnapshotTarget target)
     {
         ThrowIfNullOrAtEnd(utf8);
-        return Async((size, ct) => ReadText(new StreamReader(utf8, Encoding.UTF8, detectEncodingFromByteOrderMarks: true), size, ct), target);
+        return Async(
+            (size, ct) => RejectInvalidUtf8(ReadText(new StreamReader(utf8, StrictUtf8, detectEncodingFromByteOrderMarks: true), size, ct), ct),
+            target);
+    }
+
+    /// <summary>Turns the decoder's exception for bytes that are not UTF-8 into <see cref="NotUtf8"/>.</summary>
+    private static async IAsyncEnumerable<ReadOnlyMemory<char>> RejectInvalidUtf8(
+        IAsyncEnumerable<ReadOnlyMemory<char>> chunks, [EnumeratorCancellation] CancellationToken ct)
+    {
+        ConfiguredCancelableAsyncEnumerable<ReadOnlyMemory<char>>.Enumerator enumerator =
+            chunks.WithCancellation(ct).ConfigureAwait(false).GetAsyncEnumerator();
+        await using (enumerator)
+        {
+            while (true)
+            {
+                try
+                {
+                    if (!await enumerator.MoveNextAsync())
+                    {
+                        break;
+                    }
+                }
+                catch (DecoderFallbackException error)
+                {
+                    throw NotUtf8(error);
+                }
+
+                yield return enumerator.Current;
+            }
+        }
     }
 
     /// <summary>Reads the pipe the same way as a stream (design.md §5.2) and completes it.</summary>

@@ -100,7 +100,7 @@ The generator references `Microsoft.CodeAnalysis.CSharp` 5.0, so consumers need 
 
 | ID | Severity | Condition |
 | --- | --- | --- |
-| SNAP001 | Error | `Snap` is called outside a test method and the chain has no `WithName`. With `WithName` (for example in a shared helper) the call is intercepted normally, using the enclosing class and member name as the default base name |
+| SNAP001 | Error | `Snap` is called outside a test method and the chain has no `WithName`. With `WithName` (for example in a shared helper) the call is intercepted normally, using the enclosing class and member name as the default base name. The message says that the name must be different for each test that reaches the call: a constant name in a helper gives every calling test the same file, and the run-time registry (§8) sees that as a retry of one snapshot |
 | SNAP002 | Warning | The snapshot value is a class/struct that does not override `ToString()`. The message suggests `SnapJson(value, jsonTypeInfo)` or a writer. Records, enums, tuples, anonymous types and BCL types override it. No warning when the static type is `object`, an interface, or a type parameter, because the runtime type is unknown |
 | SNAP003 | Error | One test method (including its lambdas and local functions) contains more than one `Snap` call without `WithName` or `WithCaseName`. Reported on every such call after the first. The message suggests `.WithCaseName("...")`, which keeps the generated `{ClassName}.{MethodName}`, so renaming the class or method still renames the file |
 | SNAP004 | Error | A parameterized test calls `Snap`, but the referenced test framework version does not have the API for reading argument values (for example MSTest before 4.2, or xUnit v2) |
@@ -109,7 +109,7 @@ The generator references `Microsoft.CodeAnalysis.CSharp` 5.0, so consumers need 
 | SNAP007 | Error | Two intercepted calls would use the same snapshot file: same snapshot directory and same compile-time name, ignoring case. Covers classes with the same name in different namespaces, overloads with the same parameter names, and equal constant `WithName`/`WithCaseName` values (after making them shell-safe). Unnamed calls in one method are left to SNAP003. Not checked when a non-constant `WithName`/`WithCaseName` decides the name |
 | SNAP008 | Warning | A parameterized test has a parameter (or collection element) type that does not override `ToString()`, so every case would get the same file name. Not reported when the chain has `WithCaseName`. The message suggests overriding `ToString()` or building a case name from the parameters with `WithCaseName` |
 | SNAP009 | Error | The result of a `Snap`/`SnapLines` chain is thrown away, so the comparison never runs and the test passes without checking anything (§3). Reported for an expression statement (`Snap(x);`, also in an async method without `await`), a `void` expression body (`void M() => Snap(x);`, `Action a = () => Snap(x);`), and a discard (`_ = Snap(x);`). Not reported when the result is stored and then never used (`Task t = Snap(x);` without `await`), which would need flow analysis |
-| SNAP010 | Warning | A synchronous `Snap` gets a string collection whose static type is not exactly `IEnumerable<string>` (`string[]`, `List<string>`, `IReadOnlyList<string>`, ...). Its elements are joined without separators, which is rarely what `Snap(File.ReadAllLines(path))` means. The message suggests `SnapLines(...)`. To join on purpose, cast to `IEnumerable<string>` (`Snap((IEnumerable<string>)lines)`) or use `string.Concat`. Not reported when the static type is `IEnumerable<string>`, as for iterators and LINQ that stream tokens, nor for `ReadOnlyMemory` fragments |
+| SNAP010 | Warning | A synchronous `Snap` gets a string collection whose static type is not exactly `IEnumerable<string>` (`string[]`, `List<string>`, `IReadOnlyList<string>`, ...). Its elements are joined without separators, which is rarely what `Snap(File.ReadAllLines(path))` means. The message suggests `SnapLines(...)`. To join on purpose, cast to `IEnumerable<string>` (`Snap((IEnumerable<string>)lines)`) or use `string.Concat`. Not reported when the static type is `IEnumerable<string>`, as for iterators and LINQ that stream tokens, nor for `ReadOnlyMemory` fragments. One exception: the result of `File.ReadLines` or `File.ReadLinesAsync` is reported, also for the asynchronous `Snap`. It has exactly that type, but its elements are lines. The rule is a list of two methods, so a method of the user that returns lines is not found |
 | SNAP011 | Warning | A parameterized test (parameters other than `CancellationToken`) gives `WithCaseName` a compile-time constant, so every case gets the same file name. The message suggests building the name from the parameters, for example `WithCaseName($"after_{id}")`. Only checks whether the argument is constant; no flow analysis. The run-time registry (§8) also catches non-constant names that turn out equal |
 | SNAP012 | Error | The writer of the synchronous `Snap(value, writer)` or `SnapBinary(value, writer)` is an `async` lambda or an `async void` method. Both run as `async void`. The snapshot then compares what the writer wrote before its first `await` that does not complete at once, and the test can pass on incomplete content. The message suggests the asynchronous writer, which has a `CancellationToken` parameter and returns `Task` (§5.4). A lambda is found by its `async` modifier, also when the call does not bind yet. A lambda without the modifier is also reported when its expression body is a `Task` or a `ValueTask`, as in `(w, v) => WriteAsync(w, v)`: the task is thrown away. A method is only found when it is in the source code of the test project, because a referenced assembly does not say that a method is `async` |
 
@@ -129,7 +129,7 @@ Generated code is in the user's assembly, so the APIs it calls must be public. A
 | `ReadOnlySpan<byte>` | Whole | Decoded as UTF-8. A leading byte order mark is ignored. Also takes `byte[]` |
 | `ReadOnlyMemory<byte>` | Whole | Same as `ReadOnlySpan<byte>`. Also takes `Memory<byte>` |
 | `ReadOnlySequence<byte>` | Whole | Same as `ReadOnlySpan<byte>`. A character (or the byte order mark) may span two segments |
-| `IEnumerable<string>` / `IAsyncEnumerable<string>` | Whole | Each element is a fragment, and the fragments are concatenated. SNAP010 warns when a synchronous call gets a concrete collection such as `string[]`, which usually holds lines (§4) |
+| `IEnumerable<string>` / `IAsyncEnumerable<string>` | Whole | Each element is a fragment, and the fragments are concatenated. SNAP010 warns when a synchronous call gets a concrete collection such as `string[]`, which usually holds lines, and for the lines of `File.ReadLines`/`File.ReadLinesAsync` (§4) |
 | `IEnumerable` / `IAsyncEnumerable` of `ReadOnlyMemory<char>` or `ReadOnlyMemory<byte>` | Whole | Same as above. UTF-8 fragments use a stateful decoder, so a character may span two fragments |
 | `SnapLines(IEnumerable<string>)` / `SnapLines(IAsyncEnumerable<string>)` | Line | Each element is one line, also an empty one and also the last one: `["a", ""]` is the line `a` and an empty line. An element is cut at every `\n` it contains and nothing is dropped, so `"a\nb"` is two lines and `"a\n"` is `a` and an empty line. To snapshot text that ends with a newline, use `Snap(text).Split()`, not `SnapLines(text.Split('\n'))`: the last element of that split is an empty string, which is a line. The asynchronous version reads all elements before comparing, like an asynchronous source with `Split()` |
 | `Stream` | Whole | Read as UTF-8, asynchronously |
@@ -163,6 +163,7 @@ JSON inputs use `SnapJson` and are listed in §5.1. Binary inputs use `SnapBinar
   - SnapIt does not move the stream back to the start automatically. That would also change a position that the caller set on purpose, and nothing would show the change. `TextReader` and `PipeReader` sources cannot move back, so the sources would not behave the same.
   - The rule covers every `Stream` input: `Snap(Stream)`, `Snap(Stream, Encoding)`, `SnapJson(Stream)` and `SnapBinary(Stream)`.
 - SnapIt reads a `Stream` as UTF-8 unless it starts with a byte order mark of another encoding.
+- A byte input without an `Encoding` must be valid UTF-8 (§5.5).
 - Generators do not see each other's output. `MyContext.Default.Type` comes from the System.Text.Json source generator. It does not exist while SnapIt's generator runs, so `SnapJson(value, MyContext.Default.Type)` does not bind yet. The same happens to a writer lambda whose body calls code that another generator adds.
   - SnapIt's generator then resolves the generic call itself and takes `T` from the first argument. In the final compilation the call binds to the same method.
   - The generator finds the overload from the method name and the number of arguments (two, or three with the options of `SnapJson`). It does not need the type of the second argument, which can be unknown. This is one reason why JSON has its own method name (§5.1).
@@ -298,6 +299,12 @@ Snap(bytes, Encoding.Unicode);
 - Byte order marks: the content never replaces an explicit encoding. SnapIt skips a leading byte order mark of that encoding (it decodes to U+FEFF). It does not detect the byte order mark of another encoding and decodes it like any other bytes. The overloads without an encoding keep their behaviour: a `Stream` or `PipeReader` still switches encoding on a byte order mark.
 - Characters may span fragments or segments, as with UTF-8.
 - Invalid bytes follow the encoding's own fallback (replacement characters by default). To fail instead, pass an encoding created with `throwOnInvalidBytes`.
+- Without an encoding, bytes that are not valid UTF-8 throw `InvalidDataException`. The message names `SnapBinary(...)` and `Snap(bytes, encoding)`.
+  - With replacement characters, `Snap(File.ReadAllBytes("logo.png"))` would give a text snapshot, and different bytes would give the same text. A test would then pass after the content changed.
+  - It applies to every byte input: span, memory, sequence, fragments, `Stream` and `PipeReader`. A synchronous input throws from the call, an asynchronous one when the snapshot runs.
+  - A `Stream` or `PipeReader` that starts with the byte order mark of UTF-16 or UTF-32 is read in that encoding, with its own fallback.
+  - An explicit `Encoding.UTF8` keeps replacement characters. That is the way to snapshot text that is known to have invalid bytes.
+  - `InvalidDataException` is not a `SnapItException`, as `JsonException` for invalid JSON is not: the error is in the input.
 - A `null` encoding throws `ArgumentNullException` at once.
 - Code-page encodings (`Encoding.GetEncoding(1252)`) need `CodePagesEncodingProvider` registered by the test project, as everywhere in .NET.
 
@@ -312,6 +319,8 @@ Snap(x)         → whole mode  WholeSnap / AsyncWholeSnap : .Split() / From/To 
 ```
 
 All operations form a pipeline in call order. `From`/`To` always keep their markers (both ends inclusive) in both modes. Only `ToIndex` has an exclusive end, and its name says that it works on an index.
+
+The line mode builders also have `From(string)` and `To(string)`, which cannot be called: they are `[Obsolete]` with `error: true` and hidden from IntelliSense. A marker text in line mode, `Split().From("#region")`, would otherwise give "cannot convert from 'string' to 'LinePredicate'". The overloads replace that with an error that names the fix, `From(Line.Contains("..."))`. They do not match text themselves, because a text does not say whether the line must contain it, start with it or be equal to it. With them, `From(null)` is ambiguous, which has no use.
 
 ### 6.1 Whole mode
 
@@ -459,12 +468,12 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
     - It does not change how SnapIt compares. The entry point still decides that: `Snap(...).WithExtension("bin")` is compared as text.
     - Two snapshots with the same name and different extensions fail at run time, like a text and a binary snapshot with the same name (§8).
   - A tool that formats the JSON files of a repository (for example Prettier in a commit hook) can change an expected file. Line endings and a final newline do not matter (§7.3), but a mismatch occurs when the tool puts a short array on one line. Such tools must ignore `*.expected.json`.
-- File names only use characters that need no quoting or escaping in PowerShell or bash: letters, digits, and `. _ - + = @`.
+- File names only use characters that need no quoting or escaping in PowerShell or bash: letters, digits, and `. _ - + = @`. Letters and digits are those of any language (`char.IsLetterOrDigit`), so a value such as `中文` stays readable in the file name.
   - `@` separates the parameter part. It never appears in class, method, or parameter names, and in values it becomes `_`, so the parameter part can always be parsed.
   - Brackets, commas, parentheses, and spaces are avoided: `[` `]` are wildcards in both shells, and `,` splits arguments in PowerShell.
 - Nested classes: `Outer.Inner.Method`
 - Generic classes: type arguments are dropped.
-- Inheritance: the name of the class that declares the test method is used.
+- Inheritance: the name of the class that declares the test method is used. An interceptor is a static method and does not get `this`, so it cannot use the run-time type. All subclasses compare with one file. For one file for each subclass, the test adds the class name: `WithCaseName(GetType().Name)`.
 - Argument value format:
   - Uses `IFormattable.ToString(null, InvariantCulture)`. `null` becomes `null`.
   - Arrays and collections are joined with `+` (for example `p1=1+2+3`).
@@ -473,7 +482,7 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
 - `WithCaseName(name)`: replaces the whole parameter part with `@{name}`. An empty string removes the parameter part.
   - It has two uses. One is a short name for a test case whose parameter values are long (cut at 50 chars) or do not format well. The other is a name for each of several snapshots in one test method (`.WithCaseName("after")`).
   - In a parameterized test, build the name from the parameters (`WithCaseName($"after_{id}")`), so each case keeps its own file (SNAP011, §4).
-- `WithName(name)`: replaces only the `{ClassName}.{MethodName}` part and keeps the parameter part. A blank name throws `ArgumentException`. It is mainly for `Snap` outside a test method (SNAP001), for example in a shared helper.
+- `WithName(name)`: replaces only the `{ClassName}.{MethodName}` part and keeps the parameter part. A blank name throws `ArgumentException`. It is mainly for `Snap` outside a test method (SNAP001), for example in a shared helper. Such a helper builds the name from its caller, for example with a `[CallerMemberName]` parameter and a prefix that tells the test classes apart.
 - There is no separate "variant" method for several snapshots in one test. `WithCaseName` already covers it and keeps the generated `{ClassName}.{MethodName}`, which follows renames.
 - Names given to `WithName` / `WithCaseName` follow the same shell-safe character rule (other characters become `_`), without the 50-char limit.
 - `WithName` and `WithCaseName` each replace only their own part, so they can be combined in any order.

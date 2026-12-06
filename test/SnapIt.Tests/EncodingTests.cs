@@ -137,6 +137,78 @@ public class EncodingTests
         await Assert.That(stream).IsEqualTo(span);
     }
 
+    // Bytes that are not UTF-8: an input without an encoding fails, an explicit encoding replaces them
+
+    /// <summary>"a", a byte that is never UTF-8, "b", and a character that is cut off at the end.</summary>
+    private static readonly byte[] NotUtf8 = [(byte)'a', 0xFF, (byte)'b', 0xE4, 0xB8];
+
+    public static IEnumerable<Func<(string Name, Func<byte[], SnapshotTarget, Task> Snap)>> InputsWithoutAnEncoding()
+    {
+        yield return () => ("span", (bytes, target) => SnapFactory.Create(bytes.AsSpan(), target));
+        yield return () => ("memory", (bytes, target) => SnapFactory.Create(new ReadOnlyMemory<byte>(bytes), target));
+        yield return () => ("sequence", (bytes, target) => SnapFactory.Create(Segments.Split(bytes, 1, 3), target));
+        yield return () => ("fragments", (bytes, target) => SnapFactory.Create(OddFragments(bytes), target));
+        yield return () => ("async fragments", (bytes, target) => SnapFactory.Create(Produce(OddFragments(bytes)), target));
+        yield return () => ("stream", (bytes, target) => SnapFactory.Create(new MemoryStream(bytes), target));
+        yield return () => ("pipe", (bytes, target) => SnapFactory.Create(PipeReader.Create(new MemoryStream(bytes)), target));
+    }
+
+    [Test]
+    [MethodDataSource(nameof(InputsWithoutAnEncoding))]
+    public async Task BytesThatAreNotUtf8_Fail_WithoutAnEncoding(string name, Func<byte[], SnapshotTarget, Task> snap)
+    {
+        // A synchronous input fails at the call, an asynchronous one when the snapshot runs
+        InvalidDataException? error = await Assert.ThrowsAsync<InvalidDataException>(async () => await snap(NotUtf8, Target));
+
+        await Assert.That(error!.Message).Contains("not valid UTF-8");
+        await Assert.That(error.Message).Contains("SnapBinary(...)");
+        await Assert.That(error.Message).Contains("Snap(bytes, encoding)");
+        await Assert.That(error.InnerException).IsTypeOf<DecoderFallbackException>();
+        await Assert.That(Directory.GetFiles(_dir)).IsEmpty();
+    }
+
+    [Test]
+    [MethodDataSource(nameof(InputsWithoutAnEncoding))]
+    public async Task BytesThatAreNotUtf8_AfterAByteOrderMark_Fail_WithoutAnEncoding(string name, Func<byte[], SnapshotTarget, Task> snap)
+    {
+        byte[] bytes = [.. Encoding.UTF8.Preamble, .. NotUtf8];
+
+        await Assert.ThrowsAsync<InvalidDataException>(async () => await snap(bytes, Target));
+    }
+
+    [Test]
+    [MethodDataSource(nameof(InputsWithoutAnEncoding))]
+    public async Task ValidUtf8_WithAByteOrderMark_IsDecoded_WithoutAnEncoding(string name, Func<byte[], SnapshotTarget, Task> snap)
+    {
+        byte[] bytes = [.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes(Text)];
+
+        string received = await Received(() => snap(bytes, Target));
+
+        await Assert.That(received).IsEqualTo(Text);
+    }
+
+    [Test]
+    public async Task BytesThatAreNotUtf8_BecomeTheReplacementCharacter_WithAnExplicitEncoding()
+    {
+        const string replaced = "a�b�";
+
+        string span = await Received(() => SnapFactory.Create(NotUtf8, Encoding.UTF8, Target));
+        string stream = await Received(() => SnapFactory.Create(new MemoryStream(NotUtf8), Encoding.UTF8, Target));
+
+        await Assert.That(span).IsEqualTo(replaced);
+        await Assert.That(stream).IsEqualTo(replaced);
+    }
+
+    [Test]
+    public async Task Stream_WithAUtf16ByteOrderMark_IsStillReadAsUtf16_WithoutAnEncoding()
+    {
+        byte[] bytes = [.. Utf16.Preamble, .. Utf16.GetBytes(Text)];
+
+        string received = await Received(() => SnapFactory.Create(new MemoryStream(bytes), Target));
+
+        await Assert.That(received).IsEqualTo(Text);
+    }
+
     // Arguments
 
     [Test]

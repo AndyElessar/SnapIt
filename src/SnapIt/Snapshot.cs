@@ -26,7 +26,11 @@ public static class Snapshot
     /// <summary>Creates a snapshot of text.</summary>
     public static WholeSnap Snap(ReadOnlySpan<char> value) => throw NotIntercepted();
 
-    /// <summary>Creates a snapshot of UTF-8 text. A leading byte order mark is ignored.</summary>
+    /// <summary>
+    /// Creates a snapshot of UTF-8 text. A leading byte order mark is ignored. Bytes that are not
+    /// valid UTF-8 throw <see cref="InvalidDataException"/>, as for every byte input without an
+    /// <see cref="Encoding"/>: use <c>SnapBinary</c> for binary content, or pass the encoding.
+    /// </summary>
     [OverloadResolutionPriority(1)]   // An ArraySegment<byte> converts to a span and to a memory: take the span
     public static WholeSnap Snap(ReadOnlySpan<byte> utf8) => throw NotIntercepted();
 
@@ -83,7 +87,8 @@ public static class Snapshot
     /// <summary>
     /// Creates a snapshot of a UTF-8 stream and disposes the stream. The stream is read asynchronously
     /// when the snapshot runs, from its current position. A seekable stream that is already at its end
-    /// throws <see cref="ArgumentException"/>: set <c>Position = 0</c> after writing to it.
+    /// throws <see cref="ArgumentException"/>: set <c>Position = 0</c> after writing to it. Bytes
+    /// that are not valid UTF-8 fail the snapshot with <see cref="InvalidDataException"/>.
     /// </summary>
     public static AsyncWholeSnap Snap(Stream utf8) => throw NotIntercepted();
 

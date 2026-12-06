@@ -12,6 +12,7 @@ public class JoinedCollectionTests
         public class MyTest
         {
             static IEnumerable<string> Tokens() { yield return "a"; }
+            static async IAsyncEnumerable<string> AsyncTokens() { await Task.Yield(); yield return "a"; }
 
             [TUnit.Core.Test]
             public Task M() => {{snap}};
@@ -24,6 +25,8 @@ public class JoinedCollectionTests
     [Arguments("Snap(System.IO.File.ReadAllLines(\"x\"))", "string[]")]
     [Arguments("Snap((IReadOnlyList<string>)new List<string>())", "System.Collections.Generic.IReadOnlyList<string>")]
     [Arguments("Snap(new List<string>()).Split()", "System.Collections.Generic.List<string>")]
+    [Arguments("Snap(System.IO.File.ReadLines(\"x\"))", "File.ReadLines(...)")]                  // Exactly IEnumerable<string>, but lines
+    [Arguments("Snap(System.IO.File.ReadLinesAsync(\"x\"))", "File.ReadLinesAsync(...)")]        // The asynchronous overload
     public async Task ConcreteCollection_ReportsSnap010(string snap, string type)
     {
         GeneratorHarness.Result result = Run(snap);
@@ -41,6 +44,9 @@ public class JoinedCollectionTests
     [Arguments("Snap(Tokens())")]                                         // An iterator streams tokens
     [Arguments("Snap(new[] { 1 }.Select(i => i.ToString()))")]            // LINQ
     [Arguments("Snap((IEnumerable<string>)new[] { \"a\" })")]             // Joined on purpose
+    [Arguments("Snap((IEnumerable<string>)System.IO.File.ReadLines(\"x\"))")]
+    [Arguments("Snap(AsyncTokens())")]                                    // An asynchronous token stream
+    [Arguments("SnapLines(System.IO.File.ReadLines(\"x\"))")]
     [Arguments("Snap(new[] { \"a\".AsMemory() })")]                       // ReadOnlyMemory fragments
     [Arguments("SnapLines(new[] { \"a\", \"b\" })")]                      // Lines
     public async Task TokenStreamsAndLines_DoNotReportSnap010(string snap)

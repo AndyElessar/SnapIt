@@ -391,6 +391,27 @@ public class SnapGeneratorTests
     }
 
     [Test]
+    [Arguments("Snap(\"a\").Split().From(\"x\")", "From")]
+    [Arguments("Snap(\"a\").Split().To(\"x\")", "To")]
+    [Arguments("Snap(new System.IO.StringReader(\"a\")).Split().From(\"x\")", "From")]
+    [Arguments("SnapLines([\"a\"]).To(\"x\")", "To")]
+    public async Task MarkerTextInLineMode_IsACompileErrorThatNamesThePredicate(string snap, string method)
+    {
+        GeneratorHarness.Result result = GeneratorHarness.Run($$"""
+            public class MyTest
+            {
+                [TUnit.Core.Test]
+                public Task Method() => {{snap}};
+            }
+            """);
+
+        // Without the overload it would be CS1503: cannot convert from 'string' to 'SnapIt.LinePredicate'
+        Microsoft.CodeAnalysis.Diagnostic error = result.CompilationErrors.Single();
+        await Assert.That(error.Id).IsEqualTo("CS0619");
+        await Assert.That(error.GetMessage()).Contains($"Use {method}(Line.Contains(\"...\"))");
+    }
+
+    [Test]
     public async Task Output_IsDeterministic()
     {
         var source = """

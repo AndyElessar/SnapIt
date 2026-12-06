@@ -156,7 +156,11 @@ The default name is `{ClassName}.{MethodName}`, followed by the arguments of a p
 | `OrderTests.Discount("gold")` with parameter `level` | `OrderTests.Discount@level=gold.expected.txt` |
 | `OrderTests.Mixed(2.5, "a/b")` with parameters `number`, `text` | `OrderTests.Mixed@number=2.5@text=a_b.expected.txt` |
 
-Names only use characters that need no quoting in PowerShell or bash. Other characters in a value become `_`, and a value is cut at 50 characters.
+| `Shared()` in `BaseTests`, run by the subclasses `FirstTests` and `SecondTests` | `BaseTests.Shared.expected.txt` for both |
+
+Names only use characters that need no quoting in PowerShell or bash: letters and digits of any language, and `. _ - + = @`. Other characters in a value become `_`, and a value is cut at 50 characters.
+
+A test that a class inherits uses the name of the class that declares it, so all subclasses compare with one file. For one file for each subclass, add the class name: `Snap(value).WithCaseName(GetType().Name)`.
 
 ```csharp
 [Test]
@@ -171,7 +175,14 @@ public async Task Ship(int id)
 ```
 
 - `WithCaseName(name)` replaces the argument part. Use it for several snapshots in one test, and for arguments that are long or do not format well. In a parameterized test, build the name from the arguments, so each case keeps its own file.
-- `WithName(name)` replaces the `{ClassName}.{MethodName}` part. You need it when you call `Snap` outside a test method, for example in a shared helper.
+- `WithName(name)` replaces the `{ClassName}.{MethodName}` part. You need it when you call `Snap` outside a test method, for example in a shared helper. The name must be different for each test that calls the helper, or the tests compare with the same file:
+
+  ```csharp
+  static Task Verify(Order order, [CallerMemberName] string test = "") =>
+      Snap(order.ToString()).WithName($"Orders.{test}");
+  ```
+
+  `[CallerMemberName]` gives the name of the test method only. When test classes with the same method names share the helper, the prefix must tell the classes apart.
 - `WithExtension("xml")` replaces the extension, so the files are `*.expected.xml` and `*.received.xml`. Editors and code review then highlight the content. For a binary snapshot it can name the format, for example `SnapBinary(bytes).WithExtension("msgpack")`. The extension is letters and digits only. It does not change how SnapIt compares the content.
 
 SnapIt writes snapshot files next to the source file of the test class. To put them somewhere else:
@@ -198,12 +209,14 @@ The tests need their source directory at run time. If you copy only the build ou
 | `SnapJson(...)` | Indented JSON, from a value or from JSON that you already have, see [JSON](#json) |
 | `Snap(value, (writer, v) => ...)` | The text that your code writes to a `TextWriter` |
 | `Snap(value, async (writer, v, cancellationToken) => ...)` | The same with an asynchronous writer. It runs when the snapshot runs, and SnapIt compares the text while your code writes it |
-| `ReadOnlySpan<byte>`, `byte[]`, `ReadOnlyMemory<byte>`, `Memory<byte>`, `ReadOnlySequence<byte>` | The bytes decoded as UTF-8 |
+| `ReadOnlySpan<byte>`, `byte[]`, `ReadOnlyMemory<byte>`, `Memory<byte>`, `ReadOnlySequence<byte>` | The bytes decoded as UTF-8. Bytes that are not UTF-8 throw `InvalidDataException` |
 | `Stream`, `TextReader`, `PipeReader` | Read asynchronously, in chunks, and disposed afterwards. A `Stream` is read from its current position |
 | `IEnumerable<string>`, `IAsyncEnumerable<string>` | The elements joined **without** separators, for sources that produce text piece by piece |
 | `SnapLines(lines)` | Each element is one line |
 
 Every byte input also takes an `Encoding`: `Snap(File.OpenRead("legacy.txt"), Encoding.Latin1)`. The snapshot file itself is always UTF-8.
+
+Without an `Encoding`, a byte input must be valid UTF-8. This also applies to a `Stream` and a `PipeReader`. Other bytes fail the test with `InvalidDataException`, because replacement characters would hide a difference in the content. For binary content, use [`SnapBinary`](#binary-snapshots). With an explicit `Encoding`, also `Encoding.UTF8`, invalid bytes become replacement characters.
 
 Asynchronous sources take a cancellation token: `await Snap(stream).WithCancellation(token);`.
 
@@ -251,7 +264,7 @@ public Task Region() =>
 ```
 
 - `Include(...)` keeps the lines that match, and `Exclude(...)` removes them.
-- `From(...)` and `To(...)` keep the first block between two lines, and the two lines themselves.
+- `From(...)` and `To(...)` keep the first block between two lines, and the two lines themselves. In line mode they take a predicate, not a marker text: `From(Line.Contains("#region"))`.
 - `Line` has ready-made predicates: `Contains`, `StartsWith`, `EndsWith`, `Is`, `Matches(regex)` and `IsBlank`. They compare ordinally. For anything else, write a lambda on `ReadOnlySpan<char>`.
 - All steps run in the order you write them, and each step sees what the earlier steps kept.
 
@@ -409,6 +422,7 @@ Errors in the input or in the arguments are **not** `SnapItException`, so `catch
 | --- | --- |
 | `JsonException` | Invalid JSON given to `SnapJson`, or a failure in the serializer |
 | `ArgumentException`, `ArgumentNullException` | A `null` or empty argument, such as an empty marker, or a stream that is already at its end |
+| `InvalidDataException` | Bytes that are not valid UTF-8, given to `Snap` without an `Encoding` |
 | `InvalidOperationException` | A `Snap` call that the generator did not intercept, or a `default` builder |
 | `RegexMatchTimeoutException` | A regex in `Replace` or `Line.Matches` that takes too long |
 
@@ -422,7 +436,7 @@ The generator reports mistakes at compile time:
 
 | ID | Severity | Meaning |
 | --- | --- | --- |
-| SNAP001 | Error | `Snap` outside a test method without `WithName` |
+| SNAP001 | Error | `Snap` outside a test method without `WithName`. The name must be different for each test that reaches the call |
 | SNAP002 | Warning | The type does not override `ToString()` |
 | SNAP003 | Error | Several `Snap` calls in one test without `WithCaseName` or `WithName` |
 | SNAP004 | Error | The test framework version cannot give the arguments of a parameterized test |
@@ -431,7 +445,7 @@ The generator reports mistakes at compile time:
 | SNAP007 | Error | Two `Snap` calls would use the same file |
 | SNAP008 | Warning | A parameter type does not override `ToString()`, so every case gets the same file name |
 | SNAP009 | Error | The result of `Snap` is thrown away, so nothing is compared |
-| SNAP010 | Warning | `Snap` gets a string collection such as `string[]`. You probably want `SnapLines` |
+| SNAP010 | Warning | `Snap` gets a string collection such as `string[]`, or the lines of `File.ReadLines` or `File.ReadLinesAsync`. You probably want `SnapLines` |
 | SNAP011 | Warning | A parameterized test gives `WithCaseName` a constant |
 | SNAP012 | Error | An `async` lambda, a lambda that returns a task, or an `async void` method is the writer of the synchronous `Snap(value, writer)` or `SnapBinary(value, writer)`. Add a `CancellationToken` parameter and return `Task` to use the asynchronous writer |
 

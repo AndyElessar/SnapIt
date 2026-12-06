@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using SnapIt.Internal;
@@ -23,11 +24,21 @@ public readonly struct AsyncLineSnap
     /// <inheritdoc cref="LineSnap.Include"/>
     public AsyncLineSnap Include(LinePredicate predicate) => AddFilter(LineFilterKind.Include, predicate);
 
-    /// <inheritdoc cref="LineSnap.From"/>
+    /// <inheritdoc cref="LineSnap.From(LinePredicate)"/>
     public AsyncLineSnap From(LinePredicate predicate) => AddFilter(LineFilterKind.From, predicate);
 
-    /// <inheritdoc cref="LineSnap.To"/>
+    /// <inheritdoc cref="LineSnap.To(LinePredicate)"/>
     public AsyncLineSnap To(LinePredicate predicate) => AddFilter(LineFilterKind.To, predicate);
+
+    /// <inheritdoc cref="LineSnap.From(string)"/>
+    [Obsolete(LineSnap.FromTextMessage, error: true)]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public AsyncLineSnap From(string marker) => throw new NotSupportedException(LineSnap.FromTextMessage);
+
+    /// <inheritdoc cref="LineSnap.To(string)"/>
+    [Obsolete(LineSnap.ToTextMessage, error: true)]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public AsyncLineSnap To(string marker) => throw new NotSupportedException(LineSnap.ToTextMessage);
 
     /// <inheritdoc cref="LineSnap.Replace(Regex, string)"/>
     public AsyncLineSnap Replace(Regex regex, string replacement) => Add(LineFilter.ForReplace(regex, replacement));

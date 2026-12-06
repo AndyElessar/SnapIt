@@ -274,30 +274,50 @@ internal static class SnapCallParser
     /// For <c>Snap(IEnumerable&lt;string&gt;)</c>: the display name of the argument's type when it is a
     /// collection such as <c>string[]</c> or <c>List&lt;string&gt;</c>, whose elements are usually lines
     /// (SNAP010). Null when the static type is exactly <c>IEnumerable&lt;string&gt;</c>, as for token streams.
+    /// The lines of a file are reported too, also for <c>Snap(IAsyncEnumerable&lt;string&gt;)</c>:
+    /// <c>File.ReadLines</c> and <c>File.ReadLinesAsync</c> have that exact type.
     /// </summary>
     private static string? GetJoinedCollectionType(IMethodSymbol target, IInvocationOperation operation)
     {
-        if (target.Name != "Snap"
-            || target.Parameters.Length != 1
-            || !IsEnumerableOfString(target.Parameters[0].Type)
-            || operation.Arguments.Length != 1)
+        if (target.Name != "Snap" || target.Parameters.Length != 1 || operation.Arguments.Length != 1)
         {
             return null;
         }
 
-        return StaticArgumentType(operation) is { } type && !IsEnumerableOfString(type) ? type.ToDisplayString() : null;
+        ITypeSymbol parameter = target.Parameters[0].Type;
+        bool synchronous = IsEnumerableOfString(parameter);
+        if (!synchronous && !IsAsyncEnumerableOfString(parameter))
+        {
+            return null;
+        }
+
+        IOperation argument = ArgumentBeforeImplicitConversions(operation);
+        if (argument is IInvocationOperation { TargetMethod: { Name: "ReadLines" or "ReadLinesAsync" } method }
+            && method.ContainingType?.ToDisplayString() == "System.IO.File")
+        {
+            return $"File.{method.Name}(...)";
+        }
+
+        return synchronous && argument.Type is { } type && !IsEnumerableOfString(type) ? type.ToDisplayString() : null;
     }
 
     private static bool IsEnumerableOfString(ITypeSymbol type) =>
         type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Collections_Generic_IEnumerable_T } named
         && named.TypeArguments[0].SpecialType == SpecialType.System_String;
 
+    private static bool IsAsyncEnumerableOfString(ITypeSymbol type) =>
+        type is INamedTypeSymbol { Name: "IAsyncEnumerable", TypeArguments: [{ SpecialType: SpecialType.System_String }] } named
+        && named.ContainingNamespace?.ToDisplayString() == "System.Collections.Generic";
+
     /// <summary>
     /// The static type of the only argument before implicit conversions (boxing, or the conversion to
     /// the parameter type). An explicit cast written by the user is kept: <c>(object)x</c> means "type
     /// unknown", and <c>(IEnumerable&lt;string&gt;)lines</c> means "join on purpose".
     /// </summary>
-    private static ITypeSymbol? StaticArgumentType(IInvocationOperation operation)
+    private static ITypeSymbol? StaticArgumentType(IInvocationOperation operation) =>
+        ArgumentBeforeImplicitConversions(operation).Type;
+
+    private static IOperation ArgumentBeforeImplicitConversions(IInvocationOperation operation)
     {
         IOperation argument = operation.Arguments[0].Value;
         while (argument is IConversionOperation { IsImplicit: true } conversion)
@@ -305,7 +325,7 @@ internal static class SnapCallParser
             argument = conversion.Operand;
         }
 
-        return argument.Type;
+        return argument;
     }
 
     /// <summary>

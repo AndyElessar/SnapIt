@@ -56,7 +56,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor MissingName = new(
         id: "SNAP001",
         title: "Snap is called outside a test method",
-        messageFormat: "{0} is called outside a test method, so there is no test name for the snapshot file. Call WithName to name it.",
+        messageFormat: "{0} is called outside a test method, so there is no test name for the snapshot file. Call WithName with a name that is different for each test that reaches this call.",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
