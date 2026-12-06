@@ -4,6 +4,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Stays at 5.0.0: a newer Roslyn raises the minimum .NET SDK of the users (see Directory.Packages.props)
+      - dependency-name: Microsoft.CodeAnalysis.CSharp
   - package-ecosystem: dotnet-sdk
     directory: /
     schedule:
