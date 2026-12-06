@@ -121,7 +121,7 @@ snapit accept [--filter <pattern>] [path...]    # rename received snapshots to e
 
 Each `path` is a directory or one received or expected file. The tool searches a directory recursively, except for `bin/` and `obj/`. The default is the current directory.
 
-`--filter` keeps the snapshots whose name matches a pattern. The name is the file name without `.received` and the extension. `*` matches any number of characters, `?` matches one, and case is ignored. The pattern must match the whole name:
+`--filter` keeps the snapshots whose name matches a pattern. The name is the file name without `.received` and the extension. `*` matches any number of characters, `?` matches one, and the tool ignores case. The pattern must match the whole name:
 
 ```shell
 snapit accept --filter "OrderTests.*"      # every snapshot of OrderTests
