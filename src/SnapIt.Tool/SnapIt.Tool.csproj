@@ -19,6 +19,8 @@
     <PublishAot>true</PublishAot>
     <ToolPackageRuntimeIdentifiers>win-x64;linux-x64;osx-arm64;any</ToolPackageRuntimeIdentifiers>
     <RuntimeIdentifiers>win-x64;linux-x64;osx-arm64</RuntimeIdentifiers>
+    <!-- The top-level package holds no program, so it has no symbols to pack (NU5017) -->
+    <IncludeSymbols Condition="'$(RuntimeIdentifier)' == ''">false</IncludeSymbols>
     <Description>Shows and accepts the received snapshot files of SnapIt tests: snapit diff, snapit accept.</Description>
   </PropertyGroup>
 

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A real NuGet consumer: it references the packed SnapIt package, so it tests the package layout
+    (analyzers/, build/SnapIt.targets) that the project references of the other tests go around.
+    Not in SnapIt.slnx, because it needs the package first. From the repository root:
+      dotnet pack src/SnapIt -c Release -o artifacts
+    Then in this directory:
+      dotnet run -c Release -p:SnapItPackageVersion=VERSION
+  -->
+  <PropertyGroup>
+    <TargetFramework>$(SnapItTestTargetFramework)</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RestoreAdditionalProjectSources>$(MSBuildThisFileDirectory)..\..\artifacts</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SnapIt" VersionOverride="$(SnapItPackageVersion)" />
+    <PackageReference Include="TUnit" />
+  </ItemGroup>
+
+</Project>

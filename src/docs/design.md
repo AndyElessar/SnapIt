@@ -31,6 +31,7 @@ test/SnapIt.NUnit.IntegrationTests/   Same, with NUnit
 test/SnapIt.XUnit.IntegrationTests/   Same, with xUnit v3
 test/SnapIt.Tool.Tests/       CLI tool tests (TUnit)
 test/SnapIt.AotSmoke/         NativeAOT smoke test (TUnit, PublishAot=true; publish with -r <RID> and run the exe)
+test/SnapIt.PackageSmoke/     Tests the packed SnapIt package as a NuGet consumer (not in SnapIt.slnx; CI runs it after dotnet pack)
 ```
 
 - Users install one package, `SnapIt`. There are no adapter packages for each framework.

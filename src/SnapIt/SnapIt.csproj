@@ -3,6 +3,7 @@
   <PropertyGroup>
     <TargetFrameworks>$(SnapItTargetFrameworks)</TargetFrameworks>
     <IsAotCompatible>true</IsAotCompatible>
+    <Description>Snapshot testing for C# with TUnit, MSTest, NUnit and xUnit v3. A source generator names the snapshot files at compile time; no reflection, compatible with NativeAOT.</Description>
   </PropertyGroup>
 
   <ItemGroup>

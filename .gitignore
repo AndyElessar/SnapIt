@@ -2,6 +2,7 @@
 bin/
 obj/
 TestResults/
+artifacts/
 
 # SnapIt received files
 *.received.*

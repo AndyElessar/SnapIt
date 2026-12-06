@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  test:
+    name: Test (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, rid: linux-x64 }
+          - { os: windows-latest, rid: win-x64 }
+          - { os: macos-latest, rid: osx-arm64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Nerdbank.GitVersioning reads the git history
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.x # the test projects run on net10.0
+      - name: Test
+        run: dotnet test -c Release
+      - name: NativeAOT smoke test
+        shell: bash
+        run: |
+          dotnet publish test/SnapIt.AotSmoke -c Release -r ${{ matrix.rid }} -o aot
+          ./aot/SnapIt.AotSmoke
+      - name: Upload received snapshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: received-${{ matrix.rid }}
+          path: '**/*.received.*'
+          if-no-files-found: ignore
+
+  pack:
+    name: Pack
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Nerdbank.GitVersioning reads the git history
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+      - name: Pack
+        run: |
+          dotnet pack src/SnapIt -c Release -o artifacts
+          dotnet pack src/SnapIt.Tool -c Release -o artifacts
+          dotnet pack src/SnapIt.Tool -c Release -r any -p:PublishAot=false -o artifacts
+      - name: Read the package version
+        id: version
+        run: |
+          version=$(basename artifacts/SnapIt.[0-9]*.nupkg .nupkg)
+          echo "version=${version#SnapIt.}" >> "$GITHUB_OUTPUT"
+      - name: Test the SnapIt package
+        run: dotnet run --project test/SnapIt.PackageSmoke -c Release -p:SnapItPackageVersion=${{ steps.version.outputs.version }}
+      - name: Test the SnapIt.Tool package
+        run: |
+          dotnet tool install SnapIt.Tool --tool-path tools --add-source artifacts --version ${{ steps.version.outputs.version }}
+          ./tools/snapit --help
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: artifacts/

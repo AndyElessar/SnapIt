@@ -6,6 +6,8 @@
     <IsRoslynComponent>true</IsRoslynComponent>
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
     <IncludeBuildOutput>false</IncludeBuildOutput>
+    <!-- Not a package of its own: the SnapIt package holds the generator in analyzers/ -->
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>
