@@ -15,4 +15,11 @@ public sealed class SnapItOptionsAttribute : Attribute
     /// outside it. The directory is created when it does not exist.
     /// </summary>
     public string? Directory { get; set; }
+
+    /// <summary>
+    /// True gives each target framework of the test project its own snapshot files: the target
+    /// framework is added to the file name (<c>MyTests.Summary.net10.0.expected.txt</c>). When set, it
+    /// replaces the value of the levels outside it: the innermost level that sets it decides.
+    /// </summary>
+    public bool PerTargetFramework { get; set; }
 }

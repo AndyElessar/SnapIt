@@ -197,6 +197,25 @@ SnapIt writes snapshot files next to the source file of the test class. To put t
 
 The options stack from the outside in: the global option, then each class from the outermost to the innermost, then the method. SnapIt appends each directory to the one before it. An absolute path drops what came before it.
 
+### Target frameworks
+
+When a test project has several target frameworks, `dotnet test` runs them at the same time. They all compare with the same expected file. If the content of a snapshot depends on the runtime, give each target framework its own file:
+
+```csharp
+[assembly: SnapItGlobalOptions(PerTargetFramework = true)]   // every snapshot of the project
+
+[SnapItOptions(PerTargetFramework = true)]                   // a class or a method
+public Task Summary() => Snap(...);   // OrderTests.Summary.net10.0.expected.txt, OrderTests.Summary.net11.0.expected.txt
+```
+
+- The innermost level that sets the option decides. `[SnapItOptions(PerTargetFramework = false)]` on a method replaces `true` on its class or on the project.
+- The name gets the `TargetFramework` of the test project, not the version of the runtime that runs the test.
+- Each target framework needs its own expected file. When that file does not exist, SnapIt does not use the file without a target framework in its place.
+- When you set the option for a snapshot that already has an expected file, accept the new files and delete the old one.
+- Without the option, two target frameworks that fail on the same snapshot write the same received file. The file keeps the content of the test run that finished last. This also holds for the expected file with `--snapit-accept`. Each failure message still shows its own diff.
+
+For other differences, such as the operating system, put them in the name: `WithCaseName(OperatingSystem.IsWindows() ? "windows" : "unix")`.
+
 The tests need their source directory at run time. If you copy only the build output to another machine and run it there, the tests fail with `SnapshotConfigurationException`.
 
 ## What you can snapshot
@@ -448,6 +467,7 @@ The generator reports mistakes at compile time:
 | SNAP010 | Warning | `Snap` gets a string collection such as `string[]`, or the lines of `File.ReadLines` or `File.ReadLinesAsync`. You probably want `SnapLines` |
 | SNAP011 | Warning | A parameterized test gives `WithCaseName` a constant |
 | SNAP012 | Error | An `async` lambda, a lambda that returns a task, or an `async void` method is the writer of the synchronous `Snap(value, writer)` or `SnapBinary(value, writer)`. Add a `CancellationToken` parameter and return `Task` to use the asynchronous writer |
+| SNAP013 | Error | A call has `PerTargetFramework`, but the build does not give the target framework to the generator. Build the project with MSBuild |
 
 ## License
 

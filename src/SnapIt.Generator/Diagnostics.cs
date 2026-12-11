@@ -159,4 +159,13 @@ internal static class Diagnostics
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+
+    /// <summary>{0}: Snap, SnapLines, SnapJson or SnapBinary.</summary>
+    public static readonly DiagnosticDescriptor MissingTargetFramework = new(
+        id: "SNAP013",
+        title: "Target framework is not known",
+        messageFormat: "This {0} call has PerTargetFramework, but SnapIt cannot read the target framework of the project, so it cannot name the snapshot file. Build the project with MSBuild, or make the 'TargetFramework' property visible to the compiler as 'build_property.TargetFramework'.",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
 }

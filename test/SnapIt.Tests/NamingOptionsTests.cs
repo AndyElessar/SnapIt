@@ -60,6 +60,34 @@ public class NamingOptionsTests
     }
 
     [Test]
+    public async Task TargetFramework_IsTheLastPartOfTheName()
+    {
+        string name = await ReceivedFileName(() => SnapFactory.Create("x", Target with { TargetFramework = "net10.0" }));
+
+        await Assert.That(name).IsEqualTo("MyTest.Method@p1=a.net10.0.received.txt");
+    }
+
+    [Test]
+    public async Task TargetFramework_StaysAfterWithNameAndWithCaseName()
+    {
+        string name = await ReceivedFileName(() =>
+            SnapFactory.Create("x", Target with { TargetFramework = "net10.0" }).WithCaseName("Case1").WithName("Custom"));
+
+        await Assert.That(name).IsEqualTo("Custom@Case1.net10.0.received.txt");
+    }
+
+    [Test]
+    public async Task TargetFramework_IsInTheExpectedPathToo()
+    {
+        SnapshotTarget target = Target with { TargetFramework = "net10.0" };
+        await File.WriteAllTextAsync(Path.Combine(_dir, "MyTest.Method@p1=a.net10.0.expected.txt"), "x");
+
+        await SnapFactory.Create("x", target);
+
+        await Assert.That(Directory.GetFiles(_dir, "*.received.*")).IsEmpty();
+    }
+
+    [Test]
     public async Task Names_AreMadeShellSafe()
     {
         string name = await ReceivedFileName(() =>

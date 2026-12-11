@@ -142,6 +142,7 @@ internal static class SnapCallParser
             BuildStaticName(chain, className + "." + member.Name, needsArguments ? names : []),
             parametersWithoutToString,
             [.. ProjectSettings.ReadLocalDirectories(member)],
+            ProjectSettings.ReadLocalPerTargetFramework(member),
             needsArguments ? string.Join(",", names) : "",
             argumentsExpression ?? "",
             string.Join(",", experimentalIds),

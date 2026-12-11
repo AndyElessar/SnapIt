@@ -101,16 +101,22 @@ internal static class InterceptorEmitter
         string baseName = Literal(call.ClassName + "." + call.MethodName);
         (string directory, string? root) = DirectoryExpression(call, settings);
 
+        // One file for each target framework (design.md §7.4); without the option the call is unchanged
+        string framework = settings.TargetFrameworkPart(call).Length == 0
+            ? ""
+            : $" {{ TargetFramework = {Literal(settings.TargetFramework)} }}";
+
         if (call.ParameterNames.Length == 0)
         {
             string rootArgument = root is null ? "" : ", Root: " + root;
-            return $"new global::SnapIt.Internal.SnapshotTarget({directory}, {baseName}{rootArgument})";
+            return $"new global::SnapIt.Internal.SnapshotTarget({directory}, {baseName}{rootArgument}){framework}";
         }
 
         string names = string.Join(", ", call.ParameterNames.Split(',').Select(n => n.Length == 0 ? "null" : Literal(n)));
         string rootParameter = root is null ? "" : ", " + root;
         return $"global::SnapIt.Internal.SnapshotTarget.ForTest({directory}, {baseName}, " +
-               $"new string?[] {{ {names} }}, {call.ArgumentsExpression}{rootParameter})";
+               $"new string?[] {{ {names} }}, {call.ArgumentsExpression}{rootParameter})" +
+               (framework.Length == 0 ? "" : " with" + framework);
     }
 
     /// <summary>

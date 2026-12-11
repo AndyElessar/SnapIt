@@ -54,11 +54,14 @@ internal static class GeneratorHarness
     /// <param name="source">Test source, compiled as <c>C:\repo\tests\MyTests.cs</c>.</param>
     /// <param name="projectDirectory">Value of <c>build_property.ProjectDir</c>; null leaves it unset.</param>
     /// <param name="testingPlatform">False compiles without a reference to Microsoft.Testing.Platform.</param>
-    public static Result Run(string source, string? projectDirectory = ProjectDirectory, bool testingPlatform = true) =>
-        Run([(@"C:\repo\tests\MyTests.cs", source)], projectDirectory, testingPlatform);
+    /// <param name="targetFramework">Value of <c>build_property.TargetFramework</c>; null leaves it unset.</param>
+    public static Result Run(
+        string source, string? projectDirectory = ProjectDirectory, bool testingPlatform = true, string? targetFramework = null) =>
+        Run([(@"C:\repo\tests\MyTests.cs", source)], projectDirectory, testingPlatform, targetFramework);
 
     /// <summary>Runs the generator on several source files, each with its full path.</summary>
-    public static Result Run((string Path, string Source)[] files, string? projectDirectory = ProjectDirectory, bool testingPlatform = true)
+    public static Result Run(
+        (string Path, string Source)[] files, string? projectDirectory = ProjectDirectory, bool testingPlatform = true, string? targetFramework = null)
     {
         CSharpParseOptions parseOptions = CSharpParseOptions.Default
             .WithLanguageVersion(LanguageVersion.Preview)
@@ -79,6 +82,11 @@ internal static class GeneratorHarness
         if (projectDirectory is not null)
         {
             globalOptions["build_property.ProjectDir"] = projectDirectory;
+        }
+
+        if (targetFramework is not null)
+        {
+            globalOptions["build_property.TargetFramework"] = targetFramework;
         }
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create(

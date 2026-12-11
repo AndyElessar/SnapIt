@@ -2,7 +2,7 @@
   <PropertyGroup>
     <!-- Target frameworks for library projects; the generator uses netstandard2.0 -->
     <SnapItTargetFrameworks>net10.0;net11.0</SnapItTargetFrameworks>
-    <!-- Test projects target a single framework so test runs never write the same snapshot file concurrently -->
+    <!-- Test projects target one framework to keep test runs short; SnapIt.TUnit.IntegrationTests targets both (design.md §1) -->
     <SnapItTestTargetFramework>net10.0</SnapItTestTargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

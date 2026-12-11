@@ -6,7 +6,8 @@ namespace SnapIt.Internal;
 /// <summary>
 /// Location of a snapshot: the directory and the file name without .expected.txt / .received.txt
 /// (or .json / .bin, see <see cref="SnapshotFormat"/>).
-/// The file name is <see cref="BaseName"/> followed by <see cref="Suffix"/>.
+/// The file name is <see cref="BaseName"/> followed by <see cref="Suffix"/> and, when set, a dot and
+/// <see cref="TargetFramework"/>.
 /// </summary>
 /// <param name="Directory">Directory of the snapshot files. Created when it does not exist.</param>
 /// <param name="BaseName"><c>{ClassName}.{MethodName}</c>, or the value of <c>WithName</c>.</param>
@@ -61,13 +62,21 @@ public readonly record struct SnapshotTarget(string Directory, string BaseName, 
     /// <summary>The test's parameter part before values were made shell-safe and cut; null when not a parameterized test.</summary>
     internal string? RawParameters { get; init; }
 
-    public string Name => BaseName + Suffix;
+    /// <summary>
+    /// The target framework of the test project (<c>net10.0</c>) when the snapshot has one file for
+    /// each target framework (design.md §7.4); null for one file shared by all of them.
+    /// </summary>
+    public string? TargetFramework { get; init; }
+
+    private string TargetFrameworkPart => TargetFramework is null ? "" : "." + TargetFramework;
+
+    public string Name => BaseName + Suffix + TargetFrameworkPart;
 
     /// <summary>
     /// What the name stands for, before anything was replaced or cut. Two snapshots with the same
     /// file name but different raw names collide (see <see cref="SnapshotNameRegistry"/>).
     /// </summary>
-    internal string RawName => (RawBaseName ?? BaseName) + (RawSuffix ?? Suffix);
+    internal string RawName => (RawBaseName ?? BaseName) + (RawSuffix ?? Suffix) + TargetFrameworkPart;
 
     public string RootDirectory => Root ?? Directory;
 
