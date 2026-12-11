@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>$(SnapItTestTargetFramework)</TargetFramework>
+    <!-- Both target frameworks: their test runs share the snapshot files and run at the same time (design.md §1) -->
+    <TargetFrameworks>$(SnapItTargetFrameworks)</TargetFrameworks>
     <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>

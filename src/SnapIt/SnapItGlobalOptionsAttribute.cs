@@ -10,4 +10,12 @@ public sealed class SnapItGlobalOptionsAttribute : Attribute
     /// they do not exist.
     /// </summary>
     public string? Directory { get; set; }
+
+    /// <summary>
+    /// True gives each target framework of the test project its own snapshot files: the target
+    /// framework is added to the file name (<c>MyTests.Summary.net10.0.expected.txt</c>). The default
+    /// is one file for all target frameworks. <see cref="SnapItOptionsAttribute.PerTargetFramework"/>
+    /// on a class or method replaces this value.
+    /// </summary>
+    public bool PerTargetFramework { get; set; }
 }

@@ -5,6 +5,11 @@
     <InterceptorsNamespaces>$(InterceptorsNamespaces);SnapIt.Generated</InterceptorsNamespaces>
   </PropertyGroup>
 
+  <!-- The generator reads the target framework for PerTargetFramework (design.md §7.4) -->
+  <ItemGroup>
+    <CompilerVisibleProperty Include="TargetFramework" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(SnapItImplicitUsings)' != 'false'">
     <Using Include="SnapIt.Snapshot" Static="true" />
   </ItemGroup>

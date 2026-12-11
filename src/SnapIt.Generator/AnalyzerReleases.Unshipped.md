@@ -17,3 +17,4 @@ SNAP009 | SnapIt | Error | Snap result is not used
 SNAP010 | SnapIt | Warning | String collection is joined without separators
 SNAP011 | SnapIt | Warning | Case name of a parameterized test is a constant
 SNAP012 | SnapIt | Error | Async code is used as a synchronous writer
+SNAP013 | SnapIt | Error | Target framework is not known

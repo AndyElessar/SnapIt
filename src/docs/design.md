@@ -7,7 +7,7 @@ SnapIt is a C# snapshot testing library. It supports MSTest, TUnit, NUnit and xU
 | Item | Decision |
 | --- | --- |
 | Library target frameworks | `net10.0;net11.0` |
-| Test project target framework | `net10.0` only, so test runs never write the same snapshot file concurrently. `SnapIt.Tool.Tests` targets `net11.0`, like the tool (§11.5) |
+| Test project target framework | `net10.0`. `SnapIt.TUnit.IntegrationTests` targets `net10.0;net11.0`, so each test run checks that two target frameworks run at the same time, with shared and with separate snapshot files (§7.4). `SnapIt.Tool.Tests` targets `net11.0`, like the tool (§11.5) |
 | .NET SDK | 11.0.100 (pinned in `global.json`) |
 | Test frameworks | MSTest ≥ 4.2, TUnit (stable), NUnit and xUnit v3 |
 | Test platform | The tests of this repository run on MTP: NUnit with NUnit3TestAdapter's MTP runner (`EnableNUnitRunner=true`), xUnit v3 as `xunit.v3.mtp-v2`. VSTest works too (below). TUnit only runs on MTP |
@@ -64,6 +64,7 @@ The generator uses C# interceptors to intercept every `Snap(...)`, `SnapLines(..
 - The class name, method name, and parameter names
 - The snapshot directory, after applying `SnapItGlobalOptions` and `SnapItOptions`
 - The project directory, read from the built-in `build_property.ProjectDir`
+- The target framework, read from `build_property.TargetFramework`, only for calls with `PerTargetFramework` (§7.4)
 
 The interceptors are in the `SnapIt.Generated` namespace. `build/SnapIt.targets` appends it to `InterceptorsNamespaces`.
 
@@ -113,6 +114,7 @@ The generator references `Microsoft.CodeAnalysis.CSharp` 5.0, so consumers need 
 | SNAP010 | Warning | A synchronous `Snap` gets a string collection whose static type is not exactly `IEnumerable<string>` (`string[]`, `List<string>`, `IReadOnlyList<string>`, ...). Its elements are joined without separators, which is rarely what `Snap(File.ReadAllLines(path))` means. The message suggests `SnapLines(...)`. To join on purpose, cast to `IEnumerable<string>` (`Snap((IEnumerable<string>)lines)`) or use `string.Concat`. Not reported when the static type is `IEnumerable<string>`, as for iterators and LINQ that stream tokens, nor for `ReadOnlyMemory` fragments. One exception: the result of `File.ReadLines` or `File.ReadLinesAsync` is reported, also for the asynchronous `Snap`. It has exactly that type, but its elements are lines. The rule is a list of two methods, so a method of the user that returns lines is not found |
 | SNAP011 | Warning | A parameterized test (parameters other than `CancellationToken`) gives `WithCaseName` a compile-time constant, so every case gets the same file name. The message suggests building the name from the parameters, for example `WithCaseName($"after_{id}")`. The rule only checks whether the argument is constant, without flow analysis. The run-time registry (§8) also catches non-constant names that turn out equal |
 | SNAP012 | Error | The writer of the synchronous `Snap(value, writer)` or `SnapBinary(value, writer)` is an `async` lambda or an `async void` method. Both run as `async void`. The snapshot then compares what the writer wrote before its first `await` that does not complete at once, and the test can pass on incomplete content. The message suggests the asynchronous writer, which has a `CancellationToken` parameter and returns `Task` (§5.4). A lambda is found by its `async` modifier, also when the call does not bind yet. A lambda without the modifier is also reported when its expression body is a `Task` or a `ValueTask`, as in `(w, v) => WriteAsync(w, v)`: the task is thrown away. A method is only found when it is in the source code of the test project, because a referenced assembly does not say that a method is `async` |
+| SNAP013 | Error | A call has `PerTargetFramework` (§7.4), but `build_property.TargetFramework` is missing, for example in a build without MSBuild. The file name needs the target framework. Without the error the call would use the shared file, and the result would depend on how the project was built |
 
 - Every rule that names `Snap` also covers `SnapLines`, `SnapJson` and `SnapBinary`. The messages of SNAP001, SNAP003, SNAP006, SNAP007 and SNAP009 name the method that was called.
 - SNAP002 and SNAP010 only check the one-argument `Snap(object?)` and `Snap(IEnumerable<string>)` overloads, so they never fire for a writer overload (§5.4, §6.4).
@@ -532,6 +534,35 @@ SnapBinary(parcel, (w, v) => v.WriteTo(w));                           // Protobu
 - The comparison ignores the final newline.
 - Binary snapshots (§6.4) are written and compared as they are: no encoding, no newline handling, and a different length is a mismatch.
 
+### 7.4 Target frameworks
+
+A test project with several target frameworks runs one test process for each, and `dotnet test` runs them at the same time.
+
+- Default: all target frameworks share one expected file. Most content does not depend on the runtime, and a shared file shows when a runtime changes the content.
+- `PerTargetFramework = true` gives each target framework its own files. Set it on `[assembly: SnapItGlobalOptions]`, or on `[SnapItOptions]` of a class or a method.
+  - The innermost level that sets the option decides. So `PerTargetFramework = false` on a method replaces `true` on its class or on the project.
+  - There is no builder method. The generator decides at compile time, and the generated code of a call without the option has no target framework.
+- The target framework is the last part of the name: `{name}.{TargetFramework}.expected.txt` and `{name}.{TargetFramework}.received.txt`.
+  - `WithName` and `WithCaseName` do not replace it.
+  - The tool reads the part as a part of the name (§11.1). So `--filter "*.net10.0"` selects one target framework.
+  - The files of one snapshot are next to each other in the directory.
+- The value is the MSBuild property `TargetFramework` of the test project (`net10.0`, `net10.0-windows`). The generator writes it into generated code. `build/SnapIt.targets` makes the property visible to the compiler.
+  - It is not the version of the runtime that runs the test. That version changes with roll-forward and from one machine to the next, so the file name would not be stable. A `net10.0` build that runs on .NET 11 uses the `net10.0` files.
+  - If the property is missing, the call is an error (SNAP013, §4).
+- When the expected file of a target framework does not exist, SnapIt does not use the shared file in its place. Each target framework needs its own expected file, also when the content is the same. A fallback would need a second file open, and it would not be clear which file an accepted snapshot replaces.
+- A project with one target framework gets the part too. The name then depends only on the option, and a second target framework does not rename the files of the first.
+- SnapIt does not move or delete the shared expected file when a snapshot gets the option. Accept the new files and delete the old one.
+- Without the option, two target frameworks can fail on one snapshot with different content. Each test result is correct, and each failure message has its own diff (§9).
+  - Both processes move their temp file to the same received file (§8). The file has the content of the process that finished last.
+  - With `--snapit-accept` (§8), the expected file has the content of the process that finished last. The other target framework fails on the next run. That failure shows that the snapshot needs the option.
+- Only the target framework has an option. Runs for another operating system, CPU architecture or build configuration do not use one directory at the same time, so their files cannot collide. When the content depends on one of them, put it in the name, for example `WithCaseName(OperatingSystem.IsWindows() ? "windows" : "unix")`.
+
+| Option | Target frameworks | Expected files |
+| --- | --- | --- |
+| none | `net10.0;net11.0` | `MyTest.Basic.expected.txt` |
+| `PerTargetFramework = true` | `net10.0;net11.0` | `MyTest.Basic.net10.0.expected.txt`, `MyTest.Basic.net11.0.expected.txt` |
+| `PerTargetFramework = true` | `net10.0;net11.0` | `MyTest.WithArgs@p1=value1.net10.0.expected.txt`, `MyTest.WithArgs@p1=value1.net11.0.expected.txt` |
+
 ## 8. Comparison flow
 
 1. SnapIt runs the pipeline and compares. There are two paths, with the same normalization, result, message and received file. Equivalence tests check this.
@@ -633,7 +664,7 @@ Two snapshots that use the same file overwrite each other. SnapIt finds them as 
 | When | Check | Finds |
 | --- | --- | --- |
 | Compile time | SNAP003 | Several unnamed `Snap` calls in one test method |
-| Compile time | SNAP007 | Calls with the same directory and compile-time name (same class name in other namespaces, overloads, equal constant names, names that differ only in case) |
+| Compile time | SNAP007 | Calls with the same directory, compile-time name and target framework part (§7.4) (same class name in other namespaces, overloads, equal constant names, names that differ only in case) |
 | Compile time | SNAP008 | Parameter types whose values all format as the type name |
 | Run time | Name registry | Different raw names that give the same file: characters replaced with `_` (`"a b"` and `"a/b"`), values cut at 50 chars, or names that differ only in case |
 
