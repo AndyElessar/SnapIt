@@ -583,7 +583,7 @@ A test project with several target frameworks runs one test process for each, an
 - SnapIt reads both when the test runs, because one build can run on several machines.
 - The operating system comes from `OperatingSystem.IsWindows()`, `IsLinux()` and `IsMacOS()`. On another operating system, a snapshot with `PerOperatingSystem` throws `SnapshotConfigurationException`. SnapIt does not guess a name.
 - The architecture comes from `RuntimeInformation.ProcessArchitecture`. It is the architecture of the test process. An x64 process on an Arm64 machine uses the `x64` files.
-- Neither needs reflection, so both work under NativeAOT.
+- Neither needs reflection, so both work under NativeAOT. The NativeAOT smoke test has a snapshot for each.
 
 #### Collisions
 
