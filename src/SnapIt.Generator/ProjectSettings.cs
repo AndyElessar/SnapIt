@@ -7,19 +7,27 @@ namespace SnapIt.Generator;
 /// <param name="ProjectDirectory">The MSBuild <c>ProjectDir</c>; empty when unknown.</param>
 /// <param name="GlobalDirectory"><c>[assembly: SnapItGlobalOptions(Directory = ...)]</c>; null when not set.</param>
 /// <param name="TargetFramework">The MSBuild <c>TargetFramework</c>; empty when unknown.</param>
-/// <param name="GlobalPerTargetFramework"><c>[assembly: SnapItGlobalOptions(PerTargetFramework = ...)]</c>; false when not set.</param>
+/// <param name="GlobalVariants">The <c>Per...</c> options of <c>[assembly: SnapItGlobalOptions]</c>.</param>
 internal sealed record ProjectSettings(
-    string ProjectDirectory, string? GlobalDirectory, string TargetFramework = "", bool GlobalPerTargetFramework = false)
+    string ProjectDirectory, string? GlobalDirectory, string TargetFramework = "", VariantOptions GlobalVariants = default)
 {
     /// <summary>
-    /// Whether the call has one snapshot file for each target framework (design.md §7.4): the innermost
-    /// level that sets the option decides.
+    /// The <c>Per...</c> options that the attributes give a call (design.md §7.4): for each option, the
+    /// innermost level that sets it decides.
     /// </summary>
-    public bool IsPerTargetFramework(SnapCall call) => call.PerTargetFramework ?? GlobalPerTargetFramework;
+    public VariantOptions AttributeVariants(SnapCall call) => call.LocalVariants.Or(GlobalVariants);
 
-    /// <summary>The part that <see cref="IsPerTargetFramework"/> adds to the file name; empty when none.</summary>
-    public string TargetFrameworkPart(SnapCall call) =>
-        IsPerTargetFramework(call) && TargetFramework.Length > 0 ? "." + TargetFramework : "";
+    /// <summary>
+    /// The file name parts of a call as far as they are known at compile time, for SNAP007. The names
+    /// of the operating system and the architecture are only known at run time, so each is a marker.
+    /// </summary>
+    public string VariantKey(SnapCall call)
+    {
+        VariantOptions variants = call.FluentVariants.Or(AttributeVariants(call));
+        return (variants.TargetFramework == true ? "." + TargetFramework : "")
+            + (variants.OperatingSystem == true ? ".{os}" : "")
+            + (variants.Architecture == true ? ".{architecture}" : "");
+    }
 
     public const string GlobalOptionsAttribute = "SnapIt.SnapItGlobalOptionsAttribute";
     public const string ClassOptionsAttribute = "SnapIt.SnapItOptionsAttribute";
@@ -48,43 +56,19 @@ internal sealed record ProjectSettings(
         return null;
     }
 
-    /// <summary>Reads the <c>PerTargetFramework</c> named argument of the first matching attribute; null when not set.</summary>
-    public static bool? ReadPerTargetFramework(IEnumerable<AttributeData> attributes, string attributeName)
-    {
-        foreach (AttributeData attribute in attributes)
-        {
-            if (attribute.AttributeClass?.ToDisplayString() != attributeName)
-            {
-                continue;
-            }
-
-            foreach (KeyValuePair<string, TypedConstant> argument in attribute.NamedArguments)
-            {
-                if (argument.Key == "PerTargetFramework" && argument.Value.Value is bool value)
-                {
-                    return value;
-                }
-            }
-        }
-
-        return null;
-    }
-
     /// <summary>
-    /// Reads <c>[SnapItOptions(PerTargetFramework = ...)]</c> from the innermost level that sets it:
-    /// the member first, then each containing type. Null when no level sets it.
+    /// Reads the <c>Per...</c> options of <c>[SnapItOptions]</c>: for each option, the innermost level
+    /// that sets it decides (the member first, then each containing type).
     /// </summary>
-    public static bool? ReadLocalPerTargetFramework(ISymbol member)
+    public static VariantOptions ReadLocalVariants(ISymbol member)
     {
+        VariantOptions variants = default;
         for (ISymbol? current = member; current is not null and not INamespaceSymbol; current = current.ContainingType)
         {
-            if (ReadPerTargetFramework(current.GetAttributes(), ClassOptionsAttribute) is { } value)
-            {
-                return value;
-            }
+            variants = variants.Or(VariantOptions.Read(current.GetAttributes(), ClassOptionsAttribute));
         }
 
-        return null;
+        return variants;
     }
 
     /// <summary>
@@ -104,5 +88,51 @@ internal sealed record ProjectSettings(
         }
 
         return directories;
+    }
+}
+
+/// <summary>
+/// The options that give a snapshot separate files (design.md §7.4). Null means that this level does
+/// not set the option.
+/// </summary>
+internal readonly record struct VariantOptions(bool? TargetFramework, bool? OperatingSystem, bool? Architecture)
+{
+    /// <summary>Takes each option that this level does not set from the level outside it.</summary>
+    public VariantOptions Or(VariantOptions outer) => new(
+        TargetFramework ?? outer.TargetFramework,
+        OperatingSystem ?? outer.OperatingSystem,
+        Architecture ?? outer.Architecture);
+
+    /// <summary>Reads the named arguments of the first matching attribute.</summary>
+    public static VariantOptions Read(IEnumerable<AttributeData> attributes, string attributeName)
+    {
+        foreach (AttributeData attribute in attributes)
+        {
+            if (attribute.AttributeClass?.ToDisplayString() != attributeName)
+            {
+                continue;
+            }
+
+            VariantOptions variants = default;
+            foreach (KeyValuePair<string, TypedConstant> argument in attribute.NamedArguments)
+            {
+                if (argument.Value.Value is not bool value)
+                {
+                    continue;
+                }
+
+                variants = argument.Key switch
+                {
+                    "PerTargetFramework" => variants with { TargetFramework = value },
+                    "PerOperatingSystem" => variants with { OperatingSystem = value },
+                    "PerArchitecture" => variants with { Architecture = value },
+                    _ => variants,
+                };
+            }
+
+            return variants;
+        }
+
+        return default;
     }
 }

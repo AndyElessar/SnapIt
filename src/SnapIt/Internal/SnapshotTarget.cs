@@ -6,8 +6,8 @@ namespace SnapIt.Internal;
 /// <summary>
 /// Location of a snapshot: the directory and the file name without .expected.txt / .received.txt
 /// (or .json / .bin, see <see cref="SnapshotFormat"/>).
-/// The file name is <see cref="BaseName"/> followed by <see cref="Suffix"/> and, when set, a dot and
-/// <see cref="TargetFramework"/>.
+/// The file name is <see cref="BaseName"/> followed by <see cref="Suffix"/> and the parts of
+/// <see cref="Variants"/>.
 /// </summary>
 /// <param name="Directory">Directory of the snapshot files. Created when it does not exist.</param>
 /// <param name="BaseName"><c>{ClassName}.{MethodName}</c>, or the value of <c>WithName</c>.</param>
@@ -63,20 +63,64 @@ public readonly record struct SnapshotTarget(string Directory, string BaseName, 
     internal string? RawParameters { get; init; }
 
     /// <summary>
-    /// The target framework of the test project (<c>net10.0</c>) when the snapshot has one file for
-    /// each target framework (design.md §7.4); null for one file shared by all of them.
+    /// The target framework of the test project (<c>net10.0</c>); null when the generator could not
+    /// read it. It is only a part of the name with <see cref="SnapshotVariants.TargetFramework"/>.
     /// </summary>
     public string? TargetFramework { get; init; }
 
-    private string TargetFrameworkPart => TargetFramework is null ? "" : "." + TargetFramework;
+    /// <summary>What the snapshot has separate files for (design.md §7.4).</summary>
+    public SnapshotVariants Variants { get; init; }
 
-    public string Name => BaseName + Suffix + TargetFrameworkPart;
+    /// <summary>Implements <c>PerTargetFramework</c>, <c>PerOperatingSystem</c> and <c>PerArchitecture</c> for every builder.</summary>
+    internal SnapshotTarget WithVariant(SnapshotVariants variant, bool enabled)
+    {
+        if (enabled && variant == SnapshotVariants.TargetFramework && TargetFramework is null)
+        {
+            throw new SnapshotConfigurationException(
+                $"PerTargetFramework needs the target framework of the test project for snapshot '{Name}', " +
+                "but the build did not give it to the SnapIt generator. Build the project with MSBuild.");
+        }
+
+        return this with { Variants = enabled ? Variants | variant : Variants & ~variant };
+    }
+
+    /// <summary>The parts always have the same order: target framework, operating system, architecture.</summary>
+    private string VariantPart
+    {
+        get
+        {
+            if (Variants == SnapshotVariants.None)
+            {
+                return "";
+            }
+
+            string part = "";
+            if (Variants.HasFlag(SnapshotVariants.TargetFramework))
+            {
+                part += "." + TargetFramework;
+            }
+
+            if (Variants.HasFlag(SnapshotVariants.OperatingSystem))
+            {
+                part += "." + SnapshotVariantNames.OperatingSystem;
+            }
+
+            if (Variants.HasFlag(SnapshotVariants.Architecture))
+            {
+                part += "." + SnapshotVariantNames.Architecture;
+            }
+
+            return part;
+        }
+    }
+
+    public string Name => BaseName + Suffix + VariantPart;
 
     /// <summary>
     /// What the name stands for, before anything was replaced or cut. Two snapshots with the same
     /// file name but different raw names collide (see <see cref="SnapshotNameRegistry"/>).
     /// </summary>
-    internal string RawName => (RawBaseName ?? BaseName) + (RawSuffix ?? Suffix) + TargetFrameworkPart;
+    internal string RawName => (RawBaseName ?? BaseName) + (RawSuffix ?? Suffix) + VariantPart;
 
     public string RootDirectory => Root ?? Directory;
 

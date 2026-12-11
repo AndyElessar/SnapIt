@@ -101,22 +101,19 @@ internal static class InterceptorEmitter
         string baseName = Literal(call.ClassName + "." + call.MethodName);
         (string directory, string? root) = DirectoryExpression(call, settings);
 
-        // One file for each target framework (design.md §7.4); without the option the call is unchanged
-        string framework = settings.TargetFrameworkPart(call).Length == 0
-            ? ""
-            : $" {{ TargetFramework = {Literal(settings.TargetFramework)} }}";
+        string initializer = Initializer(call, settings);
 
         if (call.ParameterNames.Length == 0)
         {
             string rootArgument = root is null ? "" : ", Root: " + root;
-            return $"new global::SnapIt.Internal.SnapshotTarget({directory}, {baseName}{rootArgument}){framework}";
+            return $"new global::SnapIt.Internal.SnapshotTarget({directory}, {baseName}{rootArgument}){initializer}";
         }
 
         string names = string.Join(", ", call.ParameterNames.Split(',').Select(n => n.Length == 0 ? "null" : Literal(n)));
         string rootParameter = root is null ? "" : ", " + root;
         return $"global::SnapIt.Internal.SnapshotTarget.ForTest({directory}, {baseName}, " +
                $"new string?[] {{ {names} }}, {call.ArgumentsExpression}{rootParameter})" +
-               (framework.Length == 0 ? "" : " with" + framework);
+               (initializer.Length == 0 ? "" : " with" + initializer);
     }
 
     /// <summary>
@@ -139,6 +136,46 @@ internal static class InterceptorEmitter
         string global = hasGlobal ? Literal(settings.GlobalDirectory!) : "null";
         string locals = string.Concat(call.LocalDirectories.Select(d => ", " + Literal(d)));
         return ($"global::SnapIt.Internal.SnapshotDirectory.Resolve({source}, {project}, {global}{locals})", hasGlobal ? project : source);
+    }
+
+    /// <summary>
+    /// The target framework and the <c>Per...</c> options of the attributes (design.md §7.4). Every call
+    /// gets the target framework, because <c>PerTargetFramework()</c> on the builder needs it at run time.
+    /// </summary>
+    private static string Initializer(SnapCall call, ProjectSettings settings)
+    {
+        const string Variants = "global::SnapIt.Internal.SnapshotVariants.";
+        bool hasFramework = settings.TargetFramework.Length > 0;
+        VariantOptions options = settings.AttributeVariants(call);
+
+        List<string> variants = [];
+        if (options.TargetFramework == true && hasFramework)
+        {
+            variants.Add(Variants + "TargetFramework");
+        }
+
+        if (options.OperatingSystem == true)
+        {
+            variants.Add(Variants + "OperatingSystem");
+        }
+
+        if (options.Architecture == true)
+        {
+            variants.Add(Variants + "Architecture");
+        }
+
+        List<string> members = [];
+        if (hasFramework)
+        {
+            members.Add("TargetFramework = " + Literal(settings.TargetFramework));
+        }
+
+        if (variants.Count > 0)
+        {
+            members.Add("Variants = " + string.Join(" | ", variants));
+        }
+
+        return members.Count == 0 ? "" : " { " + string.Join(", ", members) + " }";
     }
 
     private static string Literal(string value) => SymbolDisplay.FormatLiteral(value, quote: true);

@@ -185,6 +185,30 @@ public readonly ref struct WholeSnap
     /// </summary>
     public WholeSnap WithExtension(string extension) => new(_content, _target.WithExtension(extension), _filterError);
 
+    /// <summary>
+    /// Gives each target framework of the test project its own snapshot files: the target framework
+    /// is added to the file name, as in <c>MyTests.Summary.net10.0.expected.txt</c> (design.md §7.4).
+    /// This call replaces the <c>PerTargetFramework</c> value of the options attributes.
+    /// </summary>
+    /// <param name="enabled">False uses one file for all target frameworks.</param>
+    public WholeSnap PerTargetFramework(bool enabled = true) => new(_content, _target.WithVariant(SnapshotVariants.TargetFramework, enabled), _filterError);
+
+    /// <summary>
+    /// Gives each operating system that runs the test its own snapshot files: <c>windows</c>,
+    /// <c>linux</c> or <c>macos</c> is added to the file name (design.md §7.4). This call replaces
+    /// the <c>PerOperatingSystem</c> value of the options attributes.
+    /// </summary>
+    /// <param name="enabled">False uses one file for all operating systems.</param>
+    public WholeSnap PerOperatingSystem(bool enabled = true) => new(_content, _target.WithVariant(SnapshotVariants.OperatingSystem, enabled), _filterError);
+
+    /// <summary>
+    /// Gives each CPU architecture that runs the test its own snapshot files: the architecture of the
+    /// test process, such as <c>x64</c> or <c>arm64</c>, is added to the file name (design.md §7.4).
+    /// This call replaces the <c>PerArchitecture</c> value of the options attributes.
+    /// </summary>
+    /// <param name="enabled">False uses one file for all architectures.</param>
+    public WholeSnap PerArchitecture(bool enabled = true) => new(_content, _target.WithVariant(SnapshotVariants.Architecture, enabled), _filterError);
+
     /// <summary>Switches to line mode, splitting on <c>\r\n</c>, <c>\n</c> and <c>\r</c> (design.md §6.2).</summary>
     public LineSnap Split() => ToLines(LineSplitter.DefaultSeparators, []);
 

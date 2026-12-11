@@ -27,6 +27,15 @@ public readonly ref struct BinarySnap
     /// <inheritdoc cref="WholeSnap.WithExtension"/>
     public BinarySnap WithExtension(string extension) => new(_content, _target.WithExtension(extension));
 
+    /// <inheritdoc cref="WholeSnap.PerTargetFramework"/>
+    public BinarySnap PerTargetFramework(bool enabled = true) => new(_content, _target.WithVariant(SnapshotVariants.TargetFramework, enabled));
+
+    /// <inheritdoc cref="WholeSnap.PerOperatingSystem"/>
+    public BinarySnap PerOperatingSystem(bool enabled = true) => new(_content, _target.WithVariant(SnapshotVariants.OperatingSystem, enabled));
+
+    /// <inheritdoc cref="WholeSnap.PerArchitecture"/>
+    public BinarySnap PerArchitecture(bool enabled = true) => new(_content, _target.WithVariant(SnapshotVariants.Architecture, enabled));
+
     /// <summary>Allows <c>await SnapBinary(...)</c> in async test methods.</summary>
     public TaskAwaiter GetAwaiter() => ((Task)this).GetAwaiter();
 

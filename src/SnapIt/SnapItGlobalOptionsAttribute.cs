@@ -18,4 +18,18 @@ public sealed class SnapItGlobalOptionsAttribute : Attribute
     /// on a class or method replaces this value.
     /// </summary>
     public bool PerTargetFramework { get; set; }
+
+    /// <summary>
+    /// True gives each operating system that runs the tests its own snapshot files: its name
+    /// is added to the file name (<c>MyTests.Summary.windows.expected.txt</c>).
+    /// A class or method can replace this value with <see cref="SnapItOptionsAttribute"/>.
+    /// </summary>
+    public bool PerOperatingSystem { get; set; }
+
+    /// <summary>
+    /// True gives each CPU architecture that runs the tests its own snapshot files: its name
+    /// is added to the file name (<c>MyTests.Summary.x64.expected.txt</c>).
+    /// A class or method can replace this value with <see cref="SnapItOptionsAttribute"/>.
+    /// </summary>
+    public bool PerArchitecture { get; set; }
 }

@@ -1,0 +1,1 @@
+runs on Windows and .NET 10
