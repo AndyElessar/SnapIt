@@ -94,23 +94,8 @@ public readonly record struct SnapshotTarget(string Directory, string BaseName, 
                 return "";
             }
 
-            string part = "";
-            if (Variants.HasFlag(SnapshotVariants.TargetFramework))
-            {
-                part += "." + TargetFramework;
-            }
-
-            if (Variants.HasFlag(SnapshotVariants.OperatingSystem))
-            {
-                part += "." + SnapshotVariantNames.OperatingSystem;
-            }
-
-            if (Variants.HasFlag(SnapshotVariants.Architecture))
-            {
-                part += "." + SnapshotVariantNames.Architecture;
-            }
-
-            return part;
+            string environment = SnapshotVariantNames.EnvironmentPart(Variants);
+            return Variants.HasFlag(SnapshotVariants.TargetFramework) ? "." + TargetFramework + environment : environment;
         }
     }
 
