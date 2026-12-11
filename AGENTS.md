@@ -13,4 +13,8 @@ SnapIt is a snapshot testing library for .NET that is built on a source generato
 ## Commits
 
 - Write commit messages that follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
-- Do a code review before each commit.
+- Start a subagent to do a code review before each commit.
+
+## Docs
+
+- Use the `ste80-humanizer` skill to write and check `README.md` and `src/docs/design.md`.
