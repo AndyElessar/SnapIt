@@ -74,6 +74,15 @@ public readonly struct AsyncLineSnap
     /// <inheritdoc cref="WholeSnap.WithExtension"/>
     public AsyncLineSnap WithExtension(string extension) => new(State with { Target = State.Target.WithExtension(extension) });
 
+    /// <inheritdoc cref="WholeSnap.PerTargetFramework"/>
+    public AsyncLineSnap PerTargetFramework(bool enabled = true) => new(State with { Target = State.Target.WithVariant(SnapshotVariants.TargetFramework, enabled) });
+
+    /// <inheritdoc cref="WholeSnap.PerOperatingSystem"/>
+    public AsyncLineSnap PerOperatingSystem(bool enabled = true) => new(State with { Target = State.Target.WithVariant(SnapshotVariants.OperatingSystem, enabled) });
+
+    /// <inheritdoc cref="WholeSnap.PerArchitecture"/>
+    public AsyncLineSnap PerArchitecture(bool enabled = true) => new(State with { Target = State.Target.WithVariant(SnapshotVariants.Architecture, enabled) });
+
     /// <inheritdoc cref="AsyncWholeSnap.WithCancellation"/>
     public AsyncLineSnap WithCancellation(CancellationToken cancellationToken) =>
         new(State with { CancellationToken = cancellationToken });

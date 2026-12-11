@@ -27,6 +27,15 @@ public readonly struct AsyncBinarySnap
     /// <inheritdoc cref="WholeSnap.WithExtension"/>
     public AsyncBinarySnap WithExtension(string extension) => new(State with { Target = State.Target.WithExtension(extension) });
 
+    /// <inheritdoc cref="WholeSnap.PerTargetFramework"/>
+    public AsyncBinarySnap PerTargetFramework(bool enabled = true) => new(State with { Target = State.Target.WithVariant(SnapshotVariants.TargetFramework, enabled) });
+
+    /// <inheritdoc cref="WholeSnap.PerOperatingSystem"/>
+    public AsyncBinarySnap PerOperatingSystem(bool enabled = true) => new(State with { Target = State.Target.WithVariant(SnapshotVariants.OperatingSystem, enabled) });
+
+    /// <inheritdoc cref="WholeSnap.PerArchitecture"/>
+    public AsyncBinarySnap PerArchitecture(bool enabled = true) => new(State with { Target = State.Target.WithVariant(SnapshotVariants.Architecture, enabled) });
+
     /// <summary>Cancels reading the stream.</summary>
     public AsyncBinarySnap WithCancellation(CancellationToken cancellationToken) =>
         new(State with { CancellationToken = cancellationToken });

@@ -38,23 +38,23 @@ public sealed class SnapGenerator : IIncrementalGenerator
                 options.GlobalOptions.TryGetValue("build_property.TargetFramework", out string? value) ? value : "");
 
         // Assembly attributes target the compilation unit; this avoids reading them on every edit
-        IncrementalValueProvider<(string? Directory, bool PerTargetFramework)> globalOptions = context.SyntaxProvider
+        IncrementalValueProvider<(string? Directory, VariantOptions Variants)> globalOptions = context.SyntaxProvider
             .ForAttributeWithMetadataName(
                 ProjectSettings.GlobalOptionsAttribute,
                 static (node, _) => node is CompilationUnitSyntax,
                 static (ctx, _) => (
                     Directory: ProjectSettings.ReadDirectory(ctx.Attributes, ProjectSettings.GlobalOptionsAttribute),
-                    PerTargetFramework: ProjectSettings.ReadPerTargetFramework(ctx.Attributes, ProjectSettings.GlobalOptionsAttribute)))
+                    Variants: VariantOptions.Read(ctx.Attributes, ProjectSettings.GlobalOptionsAttribute)))
             .Collect()
             .Select(static (options, _) => (
                 options.Select(static o => o.Directory).FirstOrDefault(static d => d is not null),
-                options.Any(static o => o.PerTargetFramework == true)));
+                options.Aggregate(default(VariantOptions), static (variants, o) => variants.Or(o.Variants))));
 
         IncrementalValueProvider<ProjectSettings> settings = projectDirectory
             .Combine(targetFramework)
             .Combine(globalOptions)
             .Select(static (pair, _) => new ProjectSettings(
-                pair.Left.Left, pair.Right.Directory, pair.Left.Right, pair.Right.PerTargetFramework));
+                pair.Left.Left, pair.Right.Directory, pair.Left.Right, pair.Right.Variants));
 
         // Per-call diagnostics
         Report(context, calls.SelectMany(static (call, _) => Diagnostics.ForCall(call)));
@@ -82,7 +82,7 @@ public sealed class SnapGenerator : IIncrementalGenerator
 
         // SNAP013: the file name of these calls needs the target framework
         Report(context, generated.SelectMany(static (input, _) => input.Left
-            .Where(c => input.Right.IsPerTargetFramework(c) && input.Right.TargetFramework.Length == 0)
+            .Where(c => input.Right.AttributeVariants(c).TargetFramework == true && input.Right.TargetFramework.Length == 0)
             .Select(static c => new DiagnosticInfo(Diagnostics.MissingTargetFramework, c.Source, c.EntryName))));
 
         // One generated file per source file: an edit changes the interceptable locations of every

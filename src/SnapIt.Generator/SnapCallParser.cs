@@ -142,7 +142,8 @@ internal static class SnapCallParser
             BuildStaticName(chain, className + "." + member.Name, needsArguments ? names : []),
             parametersWithoutToString,
             [.. ProjectSettings.ReadLocalDirectories(member)],
-            ProjectSettings.ReadLocalPerTargetFramework(member),
+            ProjectSettings.ReadLocalVariants(member),
+            chain.Variants,
             needsArguments ? string.Join(",", names) : "",
             argumentsExpression ?? "",
             string.Join(",", experimentalIds),
@@ -387,6 +388,12 @@ internal static class SnapCallParser
         /// <summary>Argument of the last <c>WithCaseName</c>; null when it is not a constant.</summary>
         public string? CaseName { get; set; }
 
+        /// <summary>The <c>Per...</c> calls of the chain (design.md §7.4); the last call of each kind decides.</summary>
+        public VariantOptions Variants { get; set; }
+
+        /// <summary>A <c>Per...</c> call gets a value that is not a constant, so the file name is only known at run time.</summary>
+        public bool HasUnknownVariant { get; set; }
+
         /// <summary>The last call of the chain, whose result is what the test uses.</summary>
         public ExpressionSyntax Outermost { get; set; } = null!;
     }
@@ -415,6 +422,21 @@ internal static class SnapCallParser
                 chain.CaseName = constant;
             }
 
+            if (name is "PerTargetFramework" or "PerOperatingSystem" or "PerArchitecture")
+            {
+                // No argument means true
+                bool? enabled = next.ArgumentList.Arguments.Count == 0
+                    ? true
+                    : model.GetConstantValue(next.ArgumentList.Arguments[0].Expression, ct) is { HasValue: true, Value: bool value } ? value : null;
+                chain.HasUnknownVariant |= enabled is null;
+                chain.Variants = name switch
+                {
+                    "PerTargetFramework" => chain.Variants with { TargetFramework = enabled },
+                    "PerOperatingSystem" => chain.Variants with { OperatingSystem = enabled },
+                    _ => chain.Variants with { Architecture = enabled },
+                };
+            }
+
             current = next;
         }
 
@@ -440,8 +462,8 @@ internal static class SnapCallParser
 
     /// <summary>
     /// The snapshot file name as far as it is known at compile time, for SNAP007. Argument values are
-    /// written as <c>…</c>. Null when <c>WithName</c>/<c>WithCaseName</c> get a non-constant
-    /// value, so the name is only known at run time.
+    /// written as <c>…</c>. Null when <c>WithName</c>/<c>WithCaseName</c> or a <c>Per...</c> call
+    /// get a non-constant value, so the name is only known at run time.
     /// </summary>
     private static string? BuildStaticName(Chain chain, string defaultBaseName, string[] parameterNames)
     {
@@ -453,7 +475,7 @@ internal static class SnapCallParser
             ? chain.CaseName is null ? null : chain.CaseName.Length == 0 ? "" : "@" + Sanitize(chain.CaseName)
             : string.Concat(parameterNames.Where(n => n.Length > 0).Select(n => "@" + n + "=…"));
 
-        return baseName is null || suffix is null ? null : baseName + suffix;
+        return baseName is null || suffix is null || chain.HasUnknownVariant ? null : baseName + suffix;
     }
 
     /// <summary>Same as the runtime <c>SnapshotNaming.SanitizeName</c>.</summary>

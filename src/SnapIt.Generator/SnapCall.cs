@@ -22,7 +22,8 @@ namespace SnapIt.Generator;
 /// </param>
 /// <param name="ParametersWithoutToString">SNAP008: test parameters whose type does not override ToString; empty when none.</param>
 /// <param name="LocalDirectories">Each <c>[SnapItOptions(Directory = ...)]</c> that applies, from the outermost class to the method; empty when none.</param>
-/// <param name="PerTargetFramework">The innermost <c>[SnapItOptions(PerTargetFramework = ...)]</c> that applies; null when no class or method sets it.</param>
+/// <param name="LocalVariants">The <c>Per...</c> options of each <c>[SnapItOptions]</c> that applies; the innermost level that sets an option decides.</param>
+/// <param name="FluentVariants">The <c>PerTargetFramework</c>, <c>PerOperatingSystem</c> and <c>PerArchitecture</c> calls of the chain, for SNAP007.</param>
 /// <param name="ParameterNames">
 /// Comma-separated test method parameter names. An empty entry marks an excluded parameter
 /// (for example a CancellationToken). Empty when no argument values are needed.
@@ -57,7 +58,8 @@ internal sealed record SnapCall(
     string? StaticName,
     ImmutableEquatableArray<ParameterWithoutToString> ParametersWithoutToString,
     ImmutableEquatableArray<string> LocalDirectories,
-    bool? PerTargetFramework,
+    VariantOptions LocalVariants,
+    VariantOptions FluentVariants,
     string ParameterNames,
     string ArgumentsExpression,
     string SuppressedIds,

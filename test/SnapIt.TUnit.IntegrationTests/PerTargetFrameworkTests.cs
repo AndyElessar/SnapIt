@@ -17,4 +17,7 @@ public class PerTargetFrameworkTests
     [Test]
     [SnapItOptions(PerTargetFramework = false)]
     public Task MethodTurnsTheOptionOff() => Snap("the same on every runtime");
+
+    [Test]
+    public Task CallTurnsTheOptionOff() => Snap("the same on every runtime").PerTargetFramework(false);
 }

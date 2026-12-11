@@ -120,6 +120,18 @@ public readonly ref struct LineSnap
     public LineSnap WithExtension(string extension) =>
         new(_content, _target.WithExtension(extension), _separators, _filters, _filterError, _lines);
 
+    /// <inheritdoc cref="WholeSnap.PerTargetFramework"/>
+    public LineSnap PerTargetFramework(bool enabled = true) =>
+        new(_content, _target.WithVariant(SnapshotVariants.TargetFramework, enabled), _separators, _filters, _filterError, _lines);
+
+    /// <inheritdoc cref="WholeSnap.PerOperatingSystem"/>
+    public LineSnap PerOperatingSystem(bool enabled = true) =>
+        new(_content, _target.WithVariant(SnapshotVariants.OperatingSystem, enabled), _separators, _filters, _filterError, _lines);
+
+    /// <inheritdoc cref="WholeSnap.PerArchitecture"/>
+    public LineSnap PerArchitecture(bool enabled = true) =>
+        new(_content, _target.WithVariant(SnapshotVariants.Architecture, enabled), _separators, _filters, _filterError, _lines);
+
     /// <summary>Allows <c>await Snap(...)</c> in async test methods.</summary>
     public TaskAwaiter GetAwaiter() => ((Task)this).GetAwaiter();
 

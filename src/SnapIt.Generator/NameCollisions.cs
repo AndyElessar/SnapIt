@@ -14,8 +14,8 @@ internal static class NameCollisions
         // File names are compared ignoring case: Windows and macOS file systems ignore it
         IEnumerable<IGrouping<string, SnapCall>> groups = calls
             .Where(c => c.StaticName is not null)
-            // The target framework is part of the file name when the call has one file for each
-            .GroupBy(c => DirectoryKey(c, settings) + "|" + c.StaticName + settings.TargetFrameworkPart(c), StringComparer.OrdinalIgnoreCase);
+            // Calls with different Per... options use different files (design.md §7.4)
+            .GroupBy(c => DirectoryKey(c, settings) + "|" + c.StaticName + settings.VariantKey(c), StringComparer.OrdinalIgnoreCase);
 
         foreach (IGrouping<string, SnapCall> group in groups)
         {

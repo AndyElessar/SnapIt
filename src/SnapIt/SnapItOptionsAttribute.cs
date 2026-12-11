@@ -22,4 +22,18 @@ public sealed class SnapItOptionsAttribute : Attribute
     /// replaces the value of the levels outside it: the innermost level that sets it decides.
     /// </summary>
     public bool PerTargetFramework { get; set; }
+
+    /// <summary>
+    /// True gives each operating system that runs the tests its own snapshot files: its name
+    /// is added to the file name (<c>MyTests.Summary.windows.expected.txt</c>).
+    /// When set, it replaces the value of the levels outside it.
+    /// </summary>
+    public bool PerOperatingSystem { get; set; }
+
+    /// <summary>
+    /// True gives each CPU architecture that runs the tests its own snapshot files: its name
+    /// is added to the file name (<c>MyTests.Summary.x64.expected.txt</c>).
+    /// When set, it replaces the value of the levels outside it.
+    /// </summary>
+    public bool PerArchitecture { get; set; }
 }

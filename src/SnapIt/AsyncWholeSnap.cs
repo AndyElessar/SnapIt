@@ -116,6 +116,15 @@ public readonly struct AsyncWholeSnap
     /// <inheritdoc cref="WholeSnap.WithExtension"/>
     public AsyncWholeSnap WithExtension(string extension) => new(State with { Target = State.Target.WithExtension(extension) });
 
+    /// <inheritdoc cref="WholeSnap.PerTargetFramework"/>
+    public AsyncWholeSnap PerTargetFramework(bool enabled = true) => new(State with { Target = State.Target.WithVariant(SnapshotVariants.TargetFramework, enabled) });
+
+    /// <inheritdoc cref="WholeSnap.PerOperatingSystem"/>
+    public AsyncWholeSnap PerOperatingSystem(bool enabled = true) => new(State with { Target = State.Target.WithVariant(SnapshotVariants.OperatingSystem, enabled) });
+
+    /// <inheritdoc cref="WholeSnap.PerArchitecture"/>
+    public AsyncWholeSnap PerArchitecture(bool enabled = true) => new(State with { Target = State.Target.WithVariant(SnapshotVariants.Architecture, enabled) });
+
     /// <summary>Cancels reading the source.</summary>
     public AsyncWholeSnap WithCancellation(CancellationToken cancellationToken) =>
         new(State with { CancellationToken = cancellationToken });
