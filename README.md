@@ -115,9 +115,9 @@ If a tool formats the JSON files of your repository (Prettier, for example), tel
 ## The `snapit` tool
 
 ```shell
-snapit diff [--filter <pattern>] [path...]      # show how received snapshots differ from expected ones
-snapit accept [--filter <pattern>] [path...]    # rename received snapshots to expected, replacing the expected files
-snapit orphans [--delete] [path...]             # list expected files that no test uses, or delete them
+snapit diff [--filter <pattern>] [path...]        # show how received snapshots differ from expected ones
+snapit accept [--filter <pattern>] [path...]      # rename received snapshots to expected, replacing the expected files
+snapit orphans [--delete] [--strict] [path...]    # list expected files that no test uses, or delete them
 ```
 
 Each `path` is a directory or one received or expected file. The tool searches a directory recursively, except for `bin/` and `obj/`. The default is the current directory.
@@ -178,10 +178,11 @@ Not checked, for another environment: 3
 - The record must come from a complete run in which every test passes. When a parameterized test runs, the tool lists the files of its cases that did not reach `Snap` as orphaned. This happens with a filter that runs only some cases, with a case that fails or is skipped before the call, with a run that stops early, and with a retry that runs only the failed tests.
 - The tool cannot protect the files of a call with a `WithName` that is not a constant. When such a call does not run, the tool lists its files as orphaned.
 - Every file in the project directory with a name like `*.expected.txt` counts as an expected file, also a file from another tool. `--delete` deletes such a file when it is in a directory that a `Snap` call uses.
-- The tool needs a record of every target framework of a test project, because a test can exist in one target framework only. When a record is missing, the tool prints a warning, and `--delete` stops and deletes nothing. If the tests of a project do not run on every value of `TargetFrameworks`, set `<SnapItProjectTargetFrameworks>` in the project file to the ones that run, separated by semicolons like `TargetFrameworks`.
+- The tool needs a record of every target framework of a test project, because a test can exist in one target framework only. When a record is missing, the tool prints a warning, and `--delete` stops and deletes nothing. `--strict` stops too. If the tests of a project do not run on every value of `TargetFrameworks`, set `<SnapItProjectTargetFrameworks>` in the project file to the ones that run, separated by semicolons like `TargetFrameworks`.
 - If two test projects put snapshots in one directory inside a project directory, track both.
-- A record must not be older than the test assembly next to it. A test that you add after the record is not in it, so its expected file looks orphaned. For an older record the tool prints a warning, and `--delete` stops and deletes nothing. Run all tests with `--snapit-track` again then.
-- Exit codes: `0` no orphaned files, or `--delete` deleted all of them. `1` orphaned files are left. `2` usage or IO error, no record that the tool can use, or `--delete` with a record that is too old or missing. So a CI server can fail a build that has orphaned files.
+- A record must not be older than the test assembly next to it. A test that you add after the record is not in it, so its expected file looks orphaned. For an older record the tool prints a warning, and `--delete` stops and deletes nothing. `--strict` stops too. Run all tests with `--snapit-track` again then.
+- Use `snapit orphans --strict` on a CI server. A warning does not change the exit code, so the build passes with a record that is missing or too old. With `--strict`, the tool stops with exit code `2` and lists nothing. `--strict` alone deletes nothing, and the three counted kinds of files do not stop it.
+- Exit codes: `0` no orphaned files, or `--delete` deleted all of them. `1` orphaned files are left. `2` usage or IO error, no record that the tool can use, or `--delete` or `--strict` with a record that is too old or missing. So a CI server can fail a build that has orphaned files.
 
 ## File names and location
 

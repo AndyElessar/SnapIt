@@ -26,9 +26,11 @@ internal static class Orphans
     }
 
     /// <param name="delete">Deletes the orphaned files that the tool can delete, instead of listing them.</param>
+    /// <param name="strict">Stops for a record that is too old or missing, as <paramref name="delete"/> does.</param>
     /// <returns>True when an orphaned file is left on disk.</returns>
-    public static bool Run(List<string> paths, bool delete, TextWriter output, TextWriter error)
+    public static bool Run(List<string> paths, bool delete, bool strict, TextWriter output, TextWriter error)
     {
+        string deletesNothing = delete ? ", so --delete deletes nothing" : "";
         List<string> manifestPaths = FindManifests(paths);
         if (manifestPaths.Count == 0)
         {
@@ -56,10 +58,10 @@ internal static class Orphans
 
             // A test that was added after the tracked run is not in the record, so its expected file
             // looks orphaned. That is a wrong line in a list, but a lost file with --delete.
-            if (delete)
+            if (delete || strict)
             {
                 throw new TrackingDataException(
-                    $"'{path}' is older than the test assembly next to it, so --delete deletes nothing. Run all tests with --snapit-track again.");
+                    $"'{path}' is older than the test assembly next to it{deletesNothing}. Run all tests with --snapit-track again.");
             }
 
             error.WriteLine($"snapit: warning: '{path}' is older than the test assembly next to it. Run the tests with --snapit-track again.");
@@ -69,10 +71,10 @@ internal static class Orphans
         // framework, its expected file looks orphaned.
         foreach ((string project, string missing) in tracked.MissingTargetFrameworks())
         {
-            if (delete)
+            if (delete || strict)
             {
                 throw new TrackingDataException(
-                    $"'{project}' has no tracking file for {missing}, so --delete deletes nothing. Run the tests of every target framework with --snapit-track.");
+                    $"'{project}' has no tracking file for {missing}{deletesNothing}. Run the tests of every target framework with --snapit-track.");
             }
 
             error.WriteLine($"snapit: warning: '{project}' has no tracking file for {missing}. Run the tests of every target framework with --snapit-track.");
