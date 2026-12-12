@@ -58,7 +58,7 @@ internal static class GeneratorHarness
     /// <param name="projectDirectory">Value of <c>build_property.ProjectDir</c>; null leaves it unset.</param>
     /// <param name="testingPlatform">False compiles without a reference to Microsoft.Testing.Platform.</param>
     /// <param name="targetFramework">Value of <c>build_property.TargetFramework</c>; null leaves it unset.</param>
-    /// <param name="targetFrameworks">Value of <c>build_property.SnapItProjectTargetFrameworks</c>; null leaves it unset.</param>
+    /// <param name="targetFrameworks">Value of <c>build_property._SnapItTargetFrameworkList</c>; null leaves it unset.</param>
     public static Result Run(
         string source, string? projectDirectory = ProjectDirectory, bool testingPlatform = true, string? targetFramework = null, string? targetFrameworks = null) =>
         Run([(@"C:\repo\tests\MyTests.cs", source)], projectDirectory, testingPlatform, targetFramework, targetFrameworks);
@@ -95,7 +95,7 @@ internal static class GeneratorHarness
 
         if (targetFrameworks is not null)
         {
-            globalOptions["build_property.SnapItProjectTargetFrameworks"] = targetFrameworks;
+            globalOptions["build_property._SnapItTargetFrameworkList"] = targetFrameworks;
         }
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create(

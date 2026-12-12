@@ -5,17 +5,23 @@
     <InterceptorsNamespaces>$(InterceptorsNamespaces);SnapIt.Generated</InterceptorsNamespaces>
   </PropertyGroup>
 
-  <!-- Every target framework of the project, for snapit-track (design.md §8). The compiler reads
-       these properties from a file in which a semicolon starts a comment, so the list gets commas.
-       A project can set the property itself, when its tests do not run on every target framework. -->
-  <PropertyGroup Condition="'$(SnapItProjectTargetFrameworks)' == ''">
-    <SnapItProjectTargetFrameworks>$([System.Text.RegularExpressions.Regex]::Replace('$(TargetFrameworks)', '[;\s]+', ','))</SnapItProjectTargetFrameworks>
+  <!--
+    Every target framework of the project, for snapit-track (design.md §8). A project sets
+    SnapItProjectTargetFrameworks itself, separated by semicolons like TargetFrameworks, when its
+    tests do not run on every target framework.
+    The compiler reads these properties from a file in which a semicolon starts a comment, so the
+    generator gets a copy of the list with commas.
+  -->
+  <PropertyGroup>
+    <_SnapItTargetFrameworkList>$(SnapItProjectTargetFrameworks.Trim())</_SnapItTargetFrameworkList>
+    <_SnapItTargetFrameworkList Condition="'$(_SnapItTargetFrameworkList)' == ''">$(TargetFrameworks)</_SnapItTargetFrameworkList>
+    <_SnapItTargetFrameworkList>$([System.Text.RegularExpressions.Regex]::Replace('$(_SnapItTargetFrameworkList)', '[;,\s]+', ','))</_SnapItTargetFrameworkList>
   </PropertyGroup>
 
   <!-- The generator reads the target framework for PerTargetFramework (design.md §7.4) -->
   <ItemGroup>
     <CompilerVisibleProperty Include="TargetFramework" />
-    <CompilerVisibleProperty Include="SnapItProjectTargetFrameworks" />
+    <CompilerVisibleProperty Include="_SnapItTargetFrameworkList" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(SnapItImplicitUsings)' != 'false'">

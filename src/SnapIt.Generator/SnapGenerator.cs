@@ -39,7 +39,7 @@ public sealed class SnapGenerator : IIncrementalGenerator
 
         IncrementalValueProvider<string> targetFrameworks = context.AnalyzerConfigOptionsProvider
             .Select(static (options, _) =>
-                options.GlobalOptions.TryGetValue("build_property.SnapItProjectTargetFrameworks", out string? value) ? value : "");
+                options.GlobalOptions.TryGetValue("build_property._SnapItTargetFrameworkList", out string? value) ? value : "");
 
         // Assembly attributes target the compilation unit; this avoids reading them on every edit
         IncrementalValueProvider<(string? Directory, VariantOptions Variants)> globalOptions = context.SyntaxProvider
