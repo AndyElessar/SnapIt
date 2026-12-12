@@ -812,7 +812,7 @@ The tool reads received and expected files: `.txt`, the `.json` files of `SnapJs
 | --- | --- |
 | `snapit diff [--filter <pattern>] [path...]` | Shows the differences |
 | `snapit accept [--filter <pattern>] [path...]` | Renames received files to expected, overwriting the existing expected files |
-| `snapit orphans [path...]` | Lists the expected files that no test uses (§11.6) |
+| `snapit orphans [--delete] [path...]` | Lists the expected files that no test uses, or deletes them (§11.6) |
 
 The rest of this section is about `diff` and `accept`.
 
@@ -874,9 +874,9 @@ The rest of this section is about `diff` and `accept`.
 
 | Code | Meaning |
 | --- | --- |
-| `0` | `diff`: no differences, or no received files found. `accept`: done, also when there was nothing to accept. `orphans`: no orphaned files |
-| `1` | `diff`: differences found (including new snapshots). `orphans`: orphaned files found |
-| `2` | Usage error or IO error. `orphans`: also when there is no record that the tool can use. The message goes to standard error |
+| `0` | `diff`: no differences, or no received files found. `accept`: done, also when there was nothing to accept. `orphans`: no orphaned files, or `--delete` deleted them |
+| `1` | `diff`: differences found (including new snapshots). `orphans`: orphaned files found, without `--delete` |
+| `2` | Usage error or IO error. `orphans`: also when there is no record that the tool can use, and for `--delete` with a record that is too old. The message goes to standard error |
 
 ### 11.4 Diff algorithm
 
@@ -900,12 +900,16 @@ The rest of this section is about `diff` and `accept`.
 
 ### 11.6 Orphaned expected files
 
-`snapit orphans [path...]` lists the expected files that no snapshot of a tracked test run used (§8).
+`snapit orphans [--delete] [path...]` lists the expected files that no snapshot of a tracked test run used (§8). With `--delete` it deletes them.
 
 - Each `path` is a directory. The default is the current directory. The command has no `--filter`.
 - The tool reads every `snapit/tracked.json` under the paths, also in `bin/` and `obj/`. It uses all of them together.
 - Without a record, the tool stops with exit code 2 and judges nothing. It does the same for a record with a `version` that it does not know. The tool and the library are installed separately, and a wrong guess would list files that are in use.
-- The tool warns when a record is older than a `.dll` or `.exe` file in the same output directory, because a build after the tracked run can add or remove tests. It still uses the record. An old record makes the result more careful: a test that was deleted is still in the call sites of the record, so its files are not checked.
+- A record is too old when a `.dll` or `.exe` file in the same output directory is newer, because a build after the tracked run can add or remove tests.
+  - A test that was deleted is still in the call sites of the record, so its files are not checked.
+  - A test that was added is not in the record. Its expected file is orphaned, which is wrong.
+  - Without `--delete`, the tool prints a warning and still uses the record. A wrong line in a list does no harm.
+  - With `--delete`, the tool stops with exit code 2 before it deletes a file. One record that is too old is enough.
 - Where the tool looks for expected files:
   - In each project directory of a record, recursively, except in `bin/` and `obj/`. So it also finds files in a directory that no snapshot uses any more.
   - In each snapshot directory of a record, without its subdirectories. This adds the directories outside the project directories.
@@ -918,6 +922,7 @@ The rest of this section is about `diff` and `accept`.
   | Used | A recorded snapshot has the directory, the name and the extension of the file | None |
   | Another environment | A recorded snapshot in the directory has the extension and a `Per...` option. The file name is the name of that snapshot with other values for the `Per...` parts | Counted |
   | The test did not run | The file name starts with a call site of the directory, and no recorded snapshot belongs to that call site | Counted |
+  | Changed after the tracked run | None of the kinds above fits, and the file is newer than every record that knows its directory | Counted |
   | Orphaned | Every other file | `orphaned: <path>` |
 
   - All comparisons ignore case, as the run-time registry does (§8).
@@ -926,10 +931,18 @@ The rest of this section is about `diff` and `accept`.
   - The tool reads the `Per...` parts from the end of the name (§7.4). The architecture is letters and digits. The operating system is `windows`, `linux` or `macos`. The target framework starts with `net`.
   - When a snapshot loses a `Per...` option, its old files are orphaned, because the recorded snapshot no longer has the option. When a snapshot gets one, the file without the part is orphaned.
   - A file with the name of a recorded snapshot and another extension is orphaned. A name belongs to one snapshot (§4).
+  - A record knows a directory when the directory is in one of its project directories, or when one of its snapshots or call sites names it.
+  - A file that is newer than every such record can belong to a test that was added after the last tracked run. The check for a record that is too old does not find this case when the only record is in the output directory of another build configuration, where the assembly was not built again.
+  - The newest record is the limit, not the oldest. A record that is not too old has every test of its build. So an old record of another configuration does not hide the orphaned files that a new record shows.
 - Known limits:
+  - Records that do not cover every user of a directory. A test that only exists in one target framework (`#if`) is not in the record of another one. A second test project that puts its snapshots in the same directory and has no record is not known at all. The files of both are orphaned.
   - A run that is not complete. When a parameterized test ran, the files of its cases that did not reach `Snap` are orphaned. The causes are a filter that runs only some cases, a case that fails or is skipped before the call, a run that stops early, and a retry that runs only the failed tests and replaces the record. The extension cannot see the filter of every test framework. So the rule is to use the record of a complete run in which every test passes.
   - A call with a `WithName` that is not a constant has no call site (§8). When it does not run, its files are orphaned.
   - A call site `A.B` that did not run also covers a file `A.B.C` of a test that is gone. That file is not checked until the test of `A.B` runs.
-- The output ends with `No orphaned expected files.` or the number of orphaned files. Then one line follows for each counted kind that is not zero.
+- The output ends with `No orphaned expected files.` or the number of orphaned files. Then one line follows for each of the three counted kinds that is not zero.
 - A file that is not checked does not change the exit code (§11.3).
-- The tool does not delete files. A `--delete` option is planned as the second step. The first step only reads, so the results can be checked on real projects before anything deletes a file.
+- `--delete` deletes each orphaned file and prints `deleted: <path>`. The last line is then the number of deleted files. It never deletes a file of the three counted kinds.
+  - The tool does not ask before it deletes. The option is the confirmation, and git has the files that are committed.
+  - It reads every record before it deletes the first file. So a record that it cannot use, or one that is too old, stops the command while all files are still there.
+  - It leaves a directory that is empty afterwards.
+  - Exit code 0 when it deleted the files. An IO error stops the command with exit code 2. The files that it deleted before the error stay deleted.

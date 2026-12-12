@@ -117,7 +117,7 @@ If a tool formats the JSON files of your repository (Prettier, for example), tel
 ```shell
 snapit diff [--filter <pattern>] [path...]      # show how received snapshots differ from expected ones
 snapit accept [--filter <pattern>] [path...]    # rename received snapshots to expected, replacing the expected files
-snapit orphans [path...]                        # list expected files that no test uses
+snapit orphans [--delete] [path...]             # list expected files that no test uses, or delete them
 ```
 
 Each `path` is a directory or one received or expected file. The tool searches a directory recursively, except for `bin/` and `obj/`. The default is the current directory.
@@ -165,15 +165,17 @@ Not checked, for another environment: 3
 
 - With `--snapit-track`, each test process records the snapshots that it compares. It writes the record to its output directory when it ends. The environment variable `SNAPIT_TRACK=1` does the same. Use the variable with VSTest, and when you run an xUnit v3 test executable directly.
 - `snapit orphans [path...]` reads the records under each path, also in `bin/`. The default is the current directory. It then lists the expected files of those test projects that no snapshot used. It does not check a test project that has no record.
-- The tool only lists the files. Delete them yourself.
-- The tool counts two kinds of files and does not list them:
+- Without `--delete`, the tool only lists the files. `snapit orphans --delete` deletes them and prints `deleted:` for each one. Read the list first, and review the change with `git status` before you commit it.
+- The tool counts three kinds of files and does not list or delete them:
   - A file for another environment. The snapshot has `PerTargetFramework`, `PerOperatingSystem` or `PerArchitecture`, and the file has another value for that part of its name.
   - A file of a test that did not run, for example a test that was skipped.
+  - A file that is newer than every record of its test project. It can be the expected file of a test that you added after the last tracked run.
 - The record must come from a complete run in which every test passes. When a parameterized test runs, the tool lists the files of its cases that did not reach `Snap` as orphaned. This happens with a filter that runs only some cases, with a case that fails or is skipped before the call, with a run that stops early, and with a retry that runs only the failed tests.
 - The tool cannot protect the files of a call with a `WithName` that is not a constant. When such a call does not run, the tool lists its files as orphaned.
-- Every file in the project directory with a name like `*.expected.txt` counts as an expected file, also a file from another tool.
-- The tool warns when a record is older than the test assembly next to it. Run the tests with `--snapit-track` again then.
-- Exit codes: `0` no orphaned files, `1` orphaned files found, `2` usage or IO error, or no record that the tool can use. So a CI server can fail a build that has orphaned files.
+- Every file in the project directory with a name like `*.expected.txt` counts as an expected file, also a file from another tool. `--delete` deletes such a file too.
+- The records must cover every test that uses the directories. Run every target framework of a test project. If two test projects put snapshots in one directory, track both.
+- A record must not be older than the test assembly next to it. A test that you add after the record is not in it, so its expected file looks orphaned. For an older record the tool prints a warning, and `--delete` stops and deletes nothing. Run all tests with `--snapit-track` again then.
+- Exit codes: `0` no orphaned files, or `--delete` deleted them. `1` orphaned files found. `2` usage or IO error, no record that the tool can use, or `--delete` with a record that is too old. So a CI server can fail a build that has orphaned files.
 
 ## File names and location
 
