@@ -25,8 +25,9 @@ internal static class Orphans
         Orphaned,
     }
 
-    /// <returns>True when there is an orphaned file.</returns>
-    public static bool Run(List<string> paths, TextWriter output, TextWriter error)
+    /// <param name="delete">Deletes the orphaned files instead of listing them.</param>
+    /// <returns>True when an orphaned file is left: without <paramref name="delete"/>, when there is one.</returns>
+    public static bool Run(List<string> paths, bool delete, TextWriter output, TextWriter error)
     {
         List<string> manifestPaths = FindManifests(paths);
         if (manifestPaths.Count == 0)
@@ -41,26 +42,46 @@ internal static class Orphans
         {
             try
             {
-                tracked.Add(TrackingManifest.Read(File.ReadAllBytes(path)));
+                tracked.Add(TrackingManifest.Read(File.ReadAllBytes(path)), File.GetLastWriteTimeUtc(path));
             }
             catch (InvalidDataException exception)
             {
                 throw new TrackingDataException($"Cannot use '{path}': {exception.Message}");
             }
 
-            if (IsOlderThanTheTests(path))
+            if (!IsOlderThanTheTests(path))
             {
-                error.WriteLine($"snapit: warning: '{path}' is older than the test assembly next to it. Run the tests with --snapit-track again.");
+                continue;
             }
+
+            // A test that was added after the tracked run is not in the record, so its expected file
+            // looks orphaned. That is a wrong line in a list, but a lost file with --delete.
+            if (delete)
+            {
+                throw new TrackingDataException(
+                    $"'{path}' is older than the test assembly next to it, so --delete deletes nothing. Run all tests with --snapit-track again.");
+            }
+
+            error.WriteLine($"snapit: warning: '{path}' is older than the test assembly next to it. Run the tests with --snapit-track again.");
         }
 
-        int orphaned = 0, otherEnvironment = 0, testDidNotRun = 0;
+        int orphaned = 0, otherEnvironment = 0, testDidNotRun = 0, changed = 0;
         foreach (string file in tracked.ExpectedFiles())
         {
             switch (tracked.Classify(file))
             {
+                // No record can know a file that is newer than every record of its directory: it can
+                // be the expected file of a test that was added after the last tracked run
+                case Kind.Orphaned when File.GetLastWriteTimeUtc(file) > tracked.NewestRecordFor(file):
+                    changed++;
+                    break;
                 case Kind.Orphaned:
-                    output.WriteLine("orphaned: " + file);
+                    if (delete)
+                    {
+                        File.Delete(file);
+                    }
+
+                    output.WriteLine((delete ? "deleted: " : "orphaned: ") + file);
                     orphaned++;
                     break;
                 case Kind.OtherEnvironment:
@@ -72,7 +93,10 @@ internal static class Orphans
             }
         }
 
-        output.WriteLine(orphaned == 0 ? "No orphaned expected files." : $"Orphaned expected files: {orphaned}");
+        output.WriteLine(
+            orphaned == 0 ? "No orphaned expected files."
+            : delete ? $"Deleted expected files: {orphaned}"
+            : $"Orphaned expected files: {orphaned}");
         if (otherEnvironment > 0)
         {
             output.WriteLine($"Not checked, for another environment: {otherEnvironment}");
@@ -83,7 +107,12 @@ internal static class Orphans
             output.WriteLine($"Not checked, the test did not run: {testDidNotRun}");
         }
 
-        return orphaned > 0;
+        if (changed > 0)
+        {
+            output.WriteLine($"Not checked, changed after the tracked run: {changed}");
+        }
+
+        return orphaned > 0 && !delete;
     }
 
     /// <summary>Every <c>snapit/tracked.json</c> under the paths, also in <c>bin/</c>, each one once.</summary>
@@ -131,9 +160,18 @@ internal static class Orphans
         private readonly HashSet<string> _projects = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, List<TrackedSnapshot>> _snapshots = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, HashSet<string>> _callSites = new(StringComparer.OrdinalIgnoreCase);
+        private readonly List<(DateTime Written, List<string> Projects, HashSet<string> Directories)> _records = [];
 
-        public void Add(TrackingManifest manifest)
+        /// <param name="written">When the test process wrote the record.</param>
+        public void Add(TrackingManifest manifest, DateTime written)
         {
+            _records.Add((
+                written,
+                [.. manifest.ProjectDirectories.Select(Normalize)],
+                new HashSet<string>(
+                    manifest.Snapshots.Select(static s => Normalize(s.Directory)).Concat(manifest.CallSites.Select(static c => Normalize(c.Directory))),
+                    StringComparer.OrdinalIgnoreCase)));
+
             foreach (string project in manifest.ProjectDirectories)
             {
                 _projects.Add(Normalize(project));
@@ -175,6 +213,20 @@ internal static class Orphans
             }
 
             return files;
+        }
+
+        /// <summary>
+        /// When the last test process that knows the directory of the file wrote its record: one whose
+        /// project directory holds the file, or one that names the directory.
+        /// </summary>
+        public DateTime NewestRecordFor(string file)
+        {
+            string directory = Normalize(Path.GetDirectoryName(file)!);
+            return _records
+                .Where(record => record.Directories.Contains(directory) || record.Projects.Any(project => IsInside(directory, project)))
+                .Select(static record => record.Written)
+                .DefaultIfEmpty(DateTime.MinValue)
+                .Max();
         }
 
         public Kind Classify(string file)
@@ -315,6 +367,9 @@ internal static class Orphans
             && stem.Length > ".expected".Length
             && stem.EndsWith(".expected", StringComparison.OrdinalIgnoreCase);
     }
+
+    private static bool IsInside(string directory, string project) =>
+        Same(directory, project) || directory.StartsWith(project + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
     private static bool Same(string x, string y) => x.Equals(y, StringComparison.OrdinalIgnoreCase);
 

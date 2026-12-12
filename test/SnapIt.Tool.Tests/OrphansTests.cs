@@ -35,8 +35,13 @@ public class OrphansTests
     {
         string path = Path.Combine(outputDirectory ?? OutputDirectory, "snapit", "tracked.json");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        using FileStream stream = File.Create(path);
-        new TrackingManifest([Project + Path.DirectorySeparatorChar], callSites, snapshots).Write(stream);
+        using (FileStream stream = File.Create(path))
+        {
+            new TrackingManifest([Project + Path.DirectorySeparatorChar], callSites, snapshots).Write(stream);
+        }
+
+        // A test run writes its record after the expected files exist; the tests here write it first
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(1));
         return path;
     }
 
@@ -420,5 +425,152 @@ public class OrphansTests
 
         await Assert.That(exitCode).IsEqualTo(0);
         await Assert.That(output).IsEqualTo("No orphaned expected files.\n");
+    }
+
+    // ----- --delete -----
+
+    [Test]
+    public async Task Delete_DeletesOnlyTheOrphanedFiles()
+    {
+        Track(
+            [CallSite("A.Test"), CallSite("A.Skipped"), CallSite("A.Os")],
+            [Used("A.Test"), Used("A.Os.windows", "A.Os", os: true)]);
+        string used = Expected("A.Test.expected.txt");
+        string skipped = Expected("A.Skipped.expected.txt");
+        string current = Expected("A.Os.windows.expected.txt");
+        string otherEnvironment = Expected("A.Os.linux.expected.txt");
+        string received = Expected("A.Old.received.txt");
+        string old = Expected("A.Old.expected.txt");
+        string moved = Expected("Old", "B.Test.expected.json");
+
+        (int exitCode, string output, string error) = Run("--delete");
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(error).IsEmpty();
+        await Assert.That(output).IsEqualTo(
+            $"deleted: {old}\ndeleted: {moved}\nDeleted expected files: 2\n" +
+            "Not checked, for another environment: 1\nNot checked, the test did not run: 1\n");
+        await Assert.That(File.Exists(old)).IsFalse();
+        await Assert.That(File.Exists(moved)).IsFalse();
+        await Assert.That(Directory.Exists(At("Old"))).IsTrue();
+        foreach (string kept in (string[])[used, skipped, current, otherEnvironment, received])
+        {
+            await Assert.That(File.Exists(kept)).IsTrue();
+        }
+    }
+
+    [Test]
+    public async Task Delete_WithoutOrphanedFiles_DeletesNothing()
+    {
+        Track([CallSite("A.Test")], [Used("A.Test")]);
+        string used = Expected("A.Test.expected.txt");
+
+        (int exitCode, string output, _) = Run("--delete", Project);
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(output).IsEqualTo("No orphaned expected files.\n");
+        await Assert.That(File.Exists(used)).IsTrue();
+    }
+
+    [Test]
+    public async Task Delete_WithARecordOlderThanTheTestAssembly_IsAnError_AndDeletesNothing()
+    {
+        // The second record is fine, but one old record is enough: a test added after it looks orphaned
+        string path = Track([CallSite("A.Test")], [Used("A.Test")]);
+        Track([CallSite("A.Test")], [Used("A.Test")], Path.Combine(Project, "bin", "Debug", "net11.0"));
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-5));
+        File.WriteAllText(Path.Combine(OutputDirectory, "Tests.dll"), "");
+        string added = Expected("A.AddedAfterTheRun.expected.txt");
+
+        (int exitCode, string output, string error) = Run("--delete");
+
+        await Assert.That(exitCode).IsEqualTo(2);
+        await Assert.That(output).IsEmpty();
+        await Assert.That(error).IsEqualTo(
+            $"snapit: '{path}' is older than the test assembly next to it, so --delete deletes nothing. Run all tests with --snapit-track again.\n");
+        await Assert.That(File.Exists(added)).IsTrue();
+    }
+
+    [Test]
+    public async Task Delete_WithARecordOfAnotherVersion_IsAnError_AndDeletesNothing()
+    {
+        Track([CallSite("A.Test")], [Used("A.Test")]);
+        string other = Path.Combine(Project, "bin", "Release", "net10.0", "snapit", "tracked.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(other)!);
+        File.WriteAllText(other, """{ "version": 99 }""");
+        string old = Expected("A.Old.expected.txt");
+
+        (int exitCode, string output, string error) = Run("--delete");
+
+        await Assert.That(exitCode).IsEqualTo(2);
+        await Assert.That(output).IsEmpty();
+        await Assert.That(error).StartsWith($"snapit: Cannot use '{other}': it has version 99");
+        await Assert.That(File.Exists(old)).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AFileNewerThanEveryRecordOfItsProject_IsNotChecked_AndNeverDeleted(bool delete)
+    {
+        // A record of an old Release run, next to an assembly that was not built again: not too old.
+        // The test A.New was added later and only ran in Debug, without tracking
+        string record = Track([CallSite("A.Test")], [Used("A.Test")]);
+        File.SetLastWriteTimeUtc(record, DateTime.UtcNow.AddDays(-30));
+        Expected("A.Test.expected.txt");
+        string added = Expected("A.New.expected.txt");
+        string old = Expected("A.Old.expected.txt");
+        File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-60));
+
+        (int exitCode, string output, _) = delete ? Run("--delete") : Run();
+
+        await Assert.That(exitCode).IsEqualTo(delete ? 0 : 1);
+        await Assert.That(output).IsEqualTo(
+            $"{(delete ? "deleted" : "orphaned")}: {old}\n{(delete ? "Deleted" : "Orphaned")} expected files: 1\n" +
+            "Not checked, changed after the tracked run: 1\n");
+        await Assert.That(File.Exists(added)).IsTrue();
+        await Assert.That(File.Exists(old)).IsEqualTo(!delete);
+    }
+
+    [Test]
+    public async Task AnOldRecordOfAnotherConfiguration_DoesNotHideOrphanedFiles()
+    {
+        // The Debug run of today knows every test, so the old Release record changes nothing
+        string old = Track([CallSite("A.Test")], [Used("A.Test")], Path.Combine(Project, "bin", "Release", "net10.0"));
+        File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-30));
+        Track([CallSite("A.Test")], [Used("A.Test")]);
+        Expected("A.Test.expected.txt");
+        string gone = Expected("A.Gone.expected.txt");
+
+        (int exitCode, string output, _) = Run();
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(output).IsEqualTo($"orphaned: {gone}\nOrphaned expected files: 1\n");
+    }
+
+    [Test]
+    public async Task Delete_WithoutATrackingFile_IsAnError_AndDeletesNothing()
+    {
+        string file = Expected("A.Old.expected.txt");
+
+        (int exitCode, _, string error) = Run("--delete");
+
+        await Assert.That(exitCode).IsEqualTo(2);
+        await Assert.That(error).StartsWith("snapit: No tracking files found.");
+        await Assert.That(File.Exists(file)).IsTrue();
+    }
+
+    [Test]
+    [Arguments("diff")]
+    [Arguments("accept")]
+    public async Task Delete_IsOnlyAnOptionOfOrphans(string command)
+    {
+        StringWriter output = new();
+        StringWriter error = new() { NewLine = "\n" };
+
+        int exitCode = App.Run([command, "--delete"], output, error, color: false, _directory);
+
+        await Assert.That(exitCode).IsEqualTo(2);
+        await Assert.That(error.ToString()).StartsWith("snapit: Unknown option '--delete'.\n");
     }
 }
