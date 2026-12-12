@@ -58,7 +58,7 @@ public class AppTests
         await Assert.That(exitCode).IsEqualTo(0);
         await Assert.That(output).Contains("snapit diff [--filter <pattern>] [path...]");
         await Assert.That(output).Contains("snapit accept [--filter <pattern>] [path...]");
-        await Assert.That(output).Contains("snapit orphans [--delete] [path...]");
+        await Assert.That(output).Contains("snapit orphans [--delete] [--strict] [path...]");
         await Assert.That(error).IsEmpty();
     }
 

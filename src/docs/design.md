@@ -674,7 +674,7 @@ A test run can accept every snapshot that differs or has no expected file, in on
   - The tool uses the list for the files of a test that did not run (§11.6).
 - The record is JSON with a `version` number. The format is not a stable interface and can change in any version. The core and the tool share one source file for it, `TrackingManifest.cs`, which the tool compiles into itself (§11.4).
 - Checked by hand on 2026-12-12: the four test frameworks on Microsoft.Testing.Platform with the variable, TUnit and xUnit v3 with the option, NUnit on VSTest with the variable, and the NativeAOT smoke test with the option.
-- CI runs the tests with `SNAPIT_TRACK=1` and then runs `snapit orphans`. So an orphaned file in this repository fails the build.
+- CI runs the tests with `SNAPIT_TRACK=1` and then runs `snapit orphans --strict`. So an orphaned file in this repository fails the build. A record that is too old or missing fails it too (§11.6).
 
 ### Measurements
 
@@ -813,7 +813,7 @@ The tool reads received and expected files: `.txt`, the `.json` files of `SnapJs
 | --- | --- |
 | `snapit diff [--filter <pattern>] [path...]` | Shows the differences |
 | `snapit accept [--filter <pattern>] [path...]` | Renames received files to expected, overwriting the existing expected files |
-| `snapit orphans [--delete] [path...]` | Lists the expected files that no test uses, or deletes them (§11.6) |
+| `snapit orphans [--delete] [--strict] [path...]` | Lists the expected files that no test uses, or deletes them (§11.6) |
 
 The rest of this section is about `diff` and `accept`.
 
@@ -877,7 +877,7 @@ The rest of this section is about `diff` and `accept`.
 | --- | --- |
 | `0` | `diff`: no differences, or no received files found. `accept`: done, also when there was nothing to accept. `orphans`: no orphaned files, or `--delete` deleted all of them |
 | `1` | `diff`: differences found (including new snapshots). `orphans`: orphaned files are left on disk |
-| `2` | Usage error or IO error. `orphans`: also when there is no record that the tool can use, and for `--delete` with a record that is too old or missing. The message goes to standard error |
+| `2` | Usage error or IO error. `orphans`: also when there is no record that the tool can use, and for `--delete` or `--strict` with a record that is too old or missing. The message goes to standard error |
 
 ### 11.4 Diff algorithm
 
@@ -901,7 +901,7 @@ The rest of this section is about `diff` and `accept`.
 
 ### 11.6 Orphaned expected files
 
-`snapit orphans [--delete] [path...]` lists the expected files that no snapshot of a tracked test run used (§8). With `--delete` it deletes them.
+`snapit orphans [--delete] [--strict] [path...]` lists the expected files that no snapshot of a tracked test run used (§8). With `--delete` it deletes them.
 
 - Each `path` is a directory. The default is the current directory. The command has no `--filter`.
 - The tool reads every `snapit/tracked.json` under the paths, also in `bin/` and `obj/`. It uses all of them together.
@@ -909,8 +909,9 @@ The rest of this section is about `diff` and `accept`.
 - A record is too old when a `.dll` or `.exe` file in the same output directory is newer, because a build after the tracked run can add or remove tests.
   - A test that was deleted is still in the call sites of the record, so its files are not checked.
   - A test that was added is not in the record. Its expected file is orphaned, which is wrong.
-  - Without `--delete`, the tool prints a warning and still uses the record. A wrong line in a list does no harm.
+  - Without `--delete` and `--strict`, the tool prints a warning and still uses the record. A wrong line in a list does no harm.
   - With `--delete`, the tool stops with exit code 2 before it deletes a file. One record that is too old is enough.
+  - With `--strict`, the tool stops with exit code 2 too.
 - Where the tool looks for expected files:
   - In each project directory of a record, recursively, except in `bin/` and `obj/`. So it also finds files in a directory that no snapshot uses any more.
   - In each snapshot directory of a record, without its subdirectories. This adds the directories outside the project directories.
@@ -937,7 +938,7 @@ The rest of this section is about `diff` and `accept`.
   - The newest record is the limit, not the oldest. A record that is not too old has every test of its build. So an old record of another configuration does not hide the orphaned files that a new record shows.
 - A project needs the record of each of its target frameworks. A test can exist in one target framework only (`#if`), and it is then in the record of that one only.
   - Each record names the target framework of its build and all target frameworks of the project (§8). The tool compares them for each project directory, ignoring case.
-  - When one is missing, the tool prints a warning with the project and the target frameworks. `--delete` stops with exit code 2 before it deletes a file, as for a record that is too old.
+  - When one is missing, the tool prints a warning with the project and the target frameworks. `--delete` stops with exit code 2 before it deletes a file, as for a record that is too old. `--strict` stops too.
   - The newest record of a project says which target frameworks the project has. An old record in another output directory can name one that the project no longer has.
   - A record of a build without MSBuild has no target frameworks and asks for none.
   - A project sets the MSBuild property `SnapItProjectTargetFrameworks` when its tests do not run on every value of `TargetFrameworks`. The value has semicolons, like `TargetFrameworks`, and it replaces that list. Two examples: a `Directory.Build.props` file sets `TargetFrameworks` and the project sets one `TargetFramework`, or a shared project with `Snap` calls has more target frameworks than the test projects that use it.
@@ -946,6 +947,7 @@ The rest of this section is about `diff` and `accept`.
   - The file is in a project directory of a record. A snapshot directory outside the projects can also hold the snapshots of a test project that has no record, and the tool does not know that project.
   - A snapshot or a call site of a record names the directory of the file. A directory that no snapshot uses can hold files from another tool, for example a fixture `order.expected.json` that a test reads. It can also hold the files of a test class that was moved, and the tool cannot tell the two apart.
 - Known limits:
+  - The check for a record that is too old only reads `.dll` and `.exe` files. A NativeAOT executable on Linux and macOS has no extension, so the check does not see it.
   - A test that only exists in one build configuration (`#if DEBUG`) is not in the record of another one. The tool cannot list the configurations of a project.
   - A second test project without a record that puts its snapshots in a directory inside a tracked project directory.
   - A file from another tool in a directory that a snapshot uses.
@@ -954,6 +956,10 @@ The rest of this section is about `diff` and `accept`.
   - A call site `A.B` that did not run also covers a file `A.B.C` of a test that is gone. That file is not checked until the test of `A.B` runs.
 - The output ends with `No orphaned expected files.` or the number of orphaned files. Then one line follows for the files to delete manually and for each of the three counted kinds, when the number is not zero.
 - A file that is not checked does not change the exit code (§11.3).
+- `--strict` makes an error of the two warnings: a record that is too old, and a missing record of a target framework. The tool stops with exit code 2 at the first one and lists no file. `--strict` alone deletes nothing.
+  - It is for a CI server, which only reads the exit code. Without the option, a build passes with a record that is not complete.
+  - The three counted kinds do not stop it. A project with `PerOperatingSystem` has files for another environment on every machine, and a skipped test has a file of a test that did not run.
+  - `--delete` already stops for both warnings, so `--strict` changes nothing with it.
 - `--delete` deletes each orphaned file that the tool can delete and prints `deleted: <path>`. The summary line is then the number of deleted files. It never deletes a file of the three counted kinds.
   - The tool does not ask before it deletes. The option is the confirmation, and git has the files that are committed.
   - It reads every record before it deletes the first file. So a record that it cannot use, or one that is too old, stops the command while all files are still there.

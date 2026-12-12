@@ -678,17 +678,119 @@ public class OrphansTests
         await Assert.That(File.Exists(file)).IsTrue();
     }
 
+    // ----- --strict -----
+
     [Test]
-    [Arguments("diff")]
-    [Arguments("accept")]
-    public async Task Delete_IsOnlyAnOptionOfOrphans(string command)
+    public async Task Strict_WithARecordOlderThanTheTestAssembly_IsAnError_AndListsNothing()
+    {
+        string path = Track([CallSite("A.Test")], [Used("A.Test")]);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-5));
+        File.WriteAllText(Path.Combine(OutputDirectory, "Tests.dll"), "");
+        Expected("A.Old.expected.txt");
+
+        (int exitCode, string output, string error) = Run("--strict");
+
+        await Assert.That(exitCode).IsEqualTo(2);
+        await Assert.That(output).IsEmpty();
+        await Assert.That(error).IsEqualTo(
+            $"snapit: '{path}' is older than the test assembly next to it. Run all tests with --snapit-track again.\n");
+    }
+
+    [Test]
+    public async Task Strict_WithoutTheRecordOfATargetFramework_IsAnError_AndListsNothing()
+    {
+        Track([CallSite("A.Test")], [Used("A.Test")], targetFrameworks: ["net10.0", "net11.0"]);
+        Expected("A.Old.expected.txt");
+
+        (int exitCode, string output, string error) = Run("--strict");
+
+        await Assert.That(exitCode).IsEqualTo(2);
+        await Assert.That(output).IsEmpty();
+        await Assert.That(error).IsEqualTo(
+            $"snapit: '{Project}' has no tracking file for net11.0. Run the tests of every target framework with --snapit-track.\n");
+    }
+
+    [Test]
+    public async Task Strict_WithCompleteRecords_ListsTheOrphanedFiles()
+    {
+        Track([CallSite("A.Test")], [Used("A.Test")]);
+        string old = Expected("A.Old.expected.txt");
+
+        (int exitCode, string output, string error) = Run("--strict");
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(error).IsEmpty();
+        await Assert.That(output).IsEqualTo($"orphaned: {old}\nOrphaned expected files: 1\n");
+    }
+
+    [Test]
+    public async Task Strict_DoesNotFailForAFileThatIsNotChecked()
+    {
+        string record = Track([CallSite("A.Test"), CallSite("A.Skipped"), CallSite("A.PerOs")], [Used("A.Test"), Used("A.PerOs.linux", "A.PerOs", os: true)]);
+        File.SetLastWriteTimeUtc(record, DateTime.UtcNow.AddDays(-30));
+        foreach (string name in (string[])["A.Skipped", "A.PerOs.linux", "A.PerOs.windows"])
+        {
+            File.SetLastWriteTimeUtc(Expected(name + ".expected.txt"), DateTime.UtcNow.AddDays(-60));
+        }
+
+        Expected("A.New.expected.txt");
+
+        (int exitCode, string output, string error) = Run("--strict");
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(error).IsEmpty();
+        await Assert.That(output).IsEqualTo(
+            "No orphaned expected files.\nNot checked, for another environment: 1\n" +
+            "Not checked, the test did not run: 1\nNot checked, changed after the tracked run: 1\n");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Strict_WithDelete_StopsAsDeleteDoes(bool tooOld)
+    {
+        string path = Track([CallSite("A.Test")], [Used("A.Test")], targetFrameworks: tooOld ? null : ["net10.0", "net11.0"]);
+        if (tooOld)
+        {
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-5));
+            File.WriteAllText(Path.Combine(OutputDirectory, "Tests.dll"), "");
+        }
+
+        string old = Expected("A.Old.expected.txt");
+
+        (int exitCode, _, string error) = Run("--strict", "--delete");
+
+        await Assert.That(exitCode).IsEqualTo(2);
+        await Assert.That(error).Contains(", so --delete deletes nothing.");
+        await Assert.That(File.Exists(old)).IsTrue();
+    }
+
+    [Test]
+    public async Task Strict_WithDelete_AndCompleteRecords_Deletes()
+    {
+        Track([CallSite("A.Test")], [Used("A.Test")]);
+        Expected("A.Test.expected.txt");
+        string old = Expected("A.Old.expected.txt");
+
+        (int exitCode, string output, _) = Run("--strict", "--delete");
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(output).IsEqualTo($"deleted: {old}\nDeleted expected files: 1\n");
+    }
+
+    [Test]
+    [Arguments("diff", "--delete")]
+    [Arguments("accept", "--delete")]
+    [Arguments("diff", "--strict")]
+    [Arguments("accept", "--strict")]
+    public async Task DeleteAndStrict_AreOnlyOptionsOfOrphans(string command, string option)
     {
         StringWriter output = new();
         StringWriter error = new() { NewLine = "\n" };
 
-        int exitCode = App.Run([command, "--delete"], output, error, color: false, _directory);
+        int exitCode = App.Run([command, option], output, error, color: false, _directory);
 
         await Assert.That(exitCode).IsEqualTo(2);
-        await Assert.That(error.ToString()).StartsWith("snapit: Unknown option '--delete'.\n");
+        await Assert.That(error.ToString()).StartsWith($"snapit: Unknown option '{option}'.\n");
     }
 }

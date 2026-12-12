@@ -15,9 +15,9 @@ internal static class App
     private const string Usage =
         """
         Usage:
-          snapit diff [--filter <pattern>] [path...]     Show how received snapshots differ from expected ones
-          snapit accept [--filter <pattern>] [path...]   Rename received snapshots to expected, replacing the expected files
-          snapit orphans [--delete] [path...]            List expected files that no test uses, or delete them
+          snapit diff [--filter <pattern>] [path...]       Show how received snapshots differ from expected ones
+          snapit accept [--filter <pattern>] [path...]     Rename received snapshots to expected, replacing the expected files
+          snapit orphans [--delete] [--strict] [path...]   List expected files that no test uses, or delete them
 
         path is a directory, searched recursively except for bin/ and obj/, or one received or
         expected file. The default is the current directory.
@@ -33,10 +33,13 @@ internal static class App
         that is not older than the test assembly: run all tests with --snapit-track after the
         last build. It only deletes in a directory of a tracked test project that a Snap call uses.
         It lists the other files with "delete manually".
+        With --strict it needs the same records, and stops with exit code 2 without them. Without
+        the option it only prints a warning then. --strict alone deletes nothing. Use it on a CI
+        server.
 
         Exit codes: 0 no differences, no orphaned files, or all orphaned files deleted,
         1 differences found or orphaned files left, 2 usage or IO error, no usable tracking
-        files, or --delete with tracking files that are too old or not complete
+        files, or --delete or --strict with tracking files that are too old or not complete
 
         """;
 
@@ -56,10 +59,10 @@ internal static class App
                 return Success;
             }
 
-            (string command, List<string> paths, string? filter, bool delete) = Parse(args, currentDirectory);
+            (string command, List<string> paths, string? filter, bool delete, bool strict) = Parse(args, currentDirectory);
             if (command == "orphans")
             {
-                return Orphans.Run(paths, delete, output, error) ? Differences : Success;
+                return Orphans.Run(paths, delete, strict, output, error) ? Differences : Success;
             }
 
             List<SnapshotPair> pairs = SnapshotPair.Find(paths, filter);
@@ -85,8 +88,8 @@ internal static class App
         }
     }
 
-    /// <summary>The command, the full paths (the current directory when none is given), the <c>--filter</c> pattern and <c>--delete</c>.</summary>
-    private static (string Command, List<string> Paths, string? Filter, bool Delete) Parse(
+    /// <summary>The command, the full paths (the current directory when none is given), the <c>--filter</c> pattern, <c>--delete</c> and <c>--strict</c>.</summary>
+    private static (string Command, List<string> Paths, string? Filter, bool Delete, bool Strict) Parse(
         ReadOnlySpan<string> args, string currentDirectory)
     {
         if (args.IsEmpty)
@@ -103,6 +106,7 @@ internal static class App
         List<string> paths = [];
         string? filter = null;
         bool delete = false;
+        bool strict = false;
         for (int i = 1; i < args.Length; i++)
         {
             string arg = args[i];
@@ -129,6 +133,10 @@ internal static class App
             {
                 delete = true;
             }
+            else if (arg == "--strict" && command == "orphans")
+            {
+                strict = true;
+            }
             else if (arg.StartsWith('-'))
             {
                 throw new UsageException($"Unknown option '{arg}'.");
@@ -148,7 +156,7 @@ internal static class App
             paths.Add(currentDirectory);
         }
 
-        return (command, paths, filter, delete);
+        return (command, paths, filter, delete, strict);
     }
 
     private static int Diff(List<SnapshotPair> pairs, StyledWriter writer)
