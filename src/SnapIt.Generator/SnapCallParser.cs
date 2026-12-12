@@ -140,6 +140,7 @@ internal static class SnapCallParser
             hasCaseName,
             hasConstantCaseName,
             BuildStaticName(chain, className + "." + member.Name, needsArguments ? names : []),
+            BuildNameStart(chain, className + "." + member.Name),
             parametersWithoutToString,
             [.. ProjectSettings.ReadLocalDirectories(member)],
             ProjectSettings.ReadLocalVariants(member),
@@ -476,6 +477,22 @@ internal static class SnapCallParser
             : string.Concat(parameterNames.Where(n => n.Length > 0).Select(n => "@" + n + "=…"));
 
         return baseName is null || suffix is null || chain.HasUnknownVariant ? null : baseName + suffix;
+    }
+
+    /// <summary>
+    /// The start of the snapshot file name that is known at compile time, for the call sites of
+    /// <c>--snapit-track</c> (design.md §8). Argument values, a case name that is not a constant and
+    /// the <c>Per...</c> parts come after it. Null when <c>WithName</c> gets a non-constant value.
+    /// </summary>
+    private static string? BuildNameStart(Chain chain, string defaultBaseName)
+    {
+        string? baseName = chain.Names.Contains("WithName")
+            ? chain.Name is null ? null : Sanitize(chain.Name)
+            : defaultBaseName;
+
+        return baseName is not null && chain.Names.Contains("WithCaseName") && chain.CaseName is { Length: > 0 } caseName
+            ? baseName + "@" + Sanitize(caseName)
+            : baseName;
     }
 
     /// <summary>Same as the runtime <c>SnapshotNaming.SanitizeName</c>.</summary>

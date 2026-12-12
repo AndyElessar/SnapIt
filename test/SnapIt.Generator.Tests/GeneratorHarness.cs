@@ -21,15 +21,18 @@ internal static class GeneratorHarness
         new(new Regex(@"InterceptsLocation\(1, ""[^""]+""\)"), @"InterceptsLocation(1, ""<data>"")");
 
     private const string HookHintName = "SnapIt.TestingPlatformBuilderHook.g.cs";
+    private const string CallSitesHintName = "SnapIt.CallSites.g.cs";
 
     /// <param name="GeneratedSource">The interceptors; null when there are none. For several source files: their interceptor files, joined in path order.</param>
     /// <param name="GeneratedFiles">The file names of the interceptor files, one for each source file that has calls.</param>
     /// <param name="HookSource">The testing platform hook for <c>--snapit-accept</c>; null when it is not emitted.</param>
+    /// <param name="CallSitesSource">The call sites for <c>--snapit-track</c>; null when the project has no calls.</param>
     /// <param name="Output">The compilation including generated code.</param>
     public sealed record Result(
         string? GeneratedSource,
         ImmutableArray<string> GeneratedFiles,
         string? HookSource,
+        string? CallSitesSource,
         ImmutableArray<Diagnostic> GeneratorDiagnostics,
         ImmutableArray<Diagnostic> CompilationErrors,
         Compilation Output)
@@ -97,15 +100,18 @@ internal static class GeneratorHarness
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out ImmutableArray<Diagnostic> generatorDiagnostics);
 
         ImmutableArray<SyntaxTree> trees = driver.GetRunResult().GeneratedTrees;
-        SyntaxTree[] interceptors = [.. trees.Where(tree => !IsHook(tree)).OrderBy(tree => tree.FilePath, StringComparer.Ordinal)];
+        SyntaxTree[] interceptors = [.. trees.Where(tree => !IsHook(tree) && !IsCallSites(tree)).OrderBy(tree => tree.FilePath, StringComparer.Ordinal)];
         string? generated = interceptors.Length == 0 ? null : string.Join("\n", interceptors.Select(tree => tree.ToString()));
         string? hook = trees.SingleOrDefault(IsHook)?.ToString();
+        string? callSites = trees.SingleOrDefault(IsCallSites)?.ToString();
         ImmutableArray<Diagnostic> errors = [.. output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)];
 
-        return new Result(generated, [.. interceptors.Select(tree => Path.GetFileName(tree.FilePath))], hook, generatorDiagnostics, errors, output);
+        return new Result(generated, [.. interceptors.Select(tree => Path.GetFileName(tree.FilePath))], hook, callSites, generatorDiagnostics, errors, output);
     }
 
     private static bool IsHook(SyntaxTree tree) => tree.FilePath.EndsWith(HookHintName, StringComparison.Ordinal);
+
+    private static bool IsCallSites(SyntaxTree tree) => tree.FilePath.EndsWith(CallSitesHintName, StringComparison.Ordinal);
 
     private static IEnumerable<MetadataReference> References(bool testingPlatform)
     {

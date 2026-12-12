@@ -22,7 +22,7 @@ public class OrderTests
 | Target framework of the test project | `net10.0` or `net11.0` |
 | .NET SDK | 10.0.100 or later |
 | Test framework | TUnit, MSTest 4.2 or later, NUnit, or xUnit v3 |
-| Test platform | Microsoft.Testing.Platform or VSTest. The option `--snapit-accept` needs Microsoft.Testing.Platform. With VSTest, use `SNAPIT_ACCEPT=1` |
+| Test platform | Microsoft.Testing.Platform or VSTest. The options `--snapit-accept` and `--snapit-track` need Microsoft.Testing.Platform. With VSTest, use `SNAPIT_ACCEPT=1` and `SNAPIT_TRACK=1` |
 
 ## Install
 
@@ -117,6 +117,7 @@ If a tool formats the JSON files of your repository (Prettier, for example), tel
 ```shell
 snapit diff [--filter <pattern>] [path...]      # show how received snapshots differ from expected ones
 snapit accept [--filter <pattern>] [path...]    # rename received snapshots to expected, replacing the expected files
+snapit orphans [path...]                        # list expected files that no test uses
 ```
 
 Each `path` is a directory or one received or expected file. The tool searches a directory recursively, except for `bin/` and `obj/`. The default is the current directory.
@@ -145,6 +146,34 @@ snapit diff --filter "*@level=gold" test   # one case of a parameterized test, u
 - Exit codes: `0` no differences, `1` differences found, `2` usage or IO error.
 
 Without installing it, the tool runs with `dnx SnapIt.Tool diff`.
+
+### Expected files that no test uses
+
+When you rename or delete a test, or change the arguments of a parameterized test, the old expected file stays in the repository. To find these files, run all tests with `--snapit-track`, and then run `snapit orphans`:
+
+```shell
+dotnet test --snapit-track
+snapit orphans
+```
+
+```text
+orphaned: C:\src\Shop.Tests\OrderTests.Discount@level=bronze.expected.txt
+orphaned: C:\src\Shop.Tests\OrderTests.OldName.expected.txt
+Orphaned expected files: 2
+Not checked, for another environment: 3
+```
+
+- With `--snapit-track`, each test process records the snapshots that it compares. It writes the record to its output directory when it ends. The environment variable `SNAPIT_TRACK=1` does the same. Use the variable with VSTest, and when you run an xUnit v3 test executable directly.
+- `snapit orphans [path...]` reads the records under each path, also in `bin/`. The default is the current directory. It then lists the expected files of those test projects that no snapshot used. It does not check a test project that has no record.
+- The tool only lists the files. Delete them yourself.
+- The tool counts two kinds of files and does not list them:
+  - A file for another environment. The snapshot has `PerTargetFramework`, `PerOperatingSystem` or `PerArchitecture`, and the file has another value for that part of its name.
+  - A file of a test that did not run, for example a test that was skipped.
+- The record must come from a complete run in which every test passes. When a parameterized test runs, the tool lists the files of its cases that did not reach `Snap` as orphaned. This happens with a filter that runs only some cases, with a case that fails or is skipped before the call, with a run that stops early, and with a retry that runs only the failed tests.
+- The tool cannot protect the files of a call with a `WithName` that is not a constant. When such a call does not run, the tool lists its files as orphaned.
+- Every file in the project directory with a name like `*.expected.txt` counts as an expected file, also a file from another tool.
+- The tool warns when a record is older than the test assembly next to it. Run the tests with `--snapit-track` again then.
+- Exit codes: `0` no orphaned files, `1` orphaned files found, `2` usage or IO error, or no record that the tool can use. So a CI server can fail a build that has orphaned files.
 
 ## File names and location
 
@@ -218,7 +247,7 @@ public Task Layout() => Snap(...).PerArchitecture();         // one call
 - For each option, the innermost level that sets it decides: the project, then the class, then the method, then the call. `[SnapItOptions(PerTargetFramework = false)]` or `.PerTargetFramework(false)` replaces `true` on a level outside it.
 - The parts are always in the order of the table.
 - Each environment needs its own expected file. When that file does not exist, SnapIt does not use a file with fewer parts in its place.
-- When you set an option for a snapshot that already has an expected file, accept the new files and delete the old one.
+- When you set an option for a snapshot that already has an expected file, accept the new files and delete the old one. `snapit orphans` finds the old file.
 - `PerTargetFramework` uses the `TargetFramework` of the test project, not the version of the runtime that runs the test.
 - On an operating system other than Windows, Linux and macOS, `PerOperatingSystem` throws `SnapshotConfigurationException`.
 

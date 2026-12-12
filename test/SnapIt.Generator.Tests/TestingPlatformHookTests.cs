@@ -1,6 +1,6 @@
 namespace SnapIt.Generator.Tests;
 
-/// <summary>The hook that registers <c>--snapit-accept</c> with Microsoft.Testing.Platform (design.md §8).</summary>
+/// <summary>The hook that registers <c>--snapit-accept</c> and <c>--snapit-track</c> with Microsoft.Testing.Platform (design.md §8).</summary>
 public class TestingPlatformHookTests
 {
     private const string Source = "public class MyTest { [TUnit.Core.Test] public Task Method() => Snap(\"x\"); }";
@@ -17,16 +17,19 @@ public class TestingPlatformHookTests
     }
 
     [Test]
-    public async Task TheHook_RegistersTheOption_AndTurnsAcceptanceOn()
+    public async Task TheHook_RegistersTheOptions_AndTurnsThemOn()
     {
         string hook = GeneratorHarness.Run(Source).HookSource!;
 
-        await Assert.That(hook).Contains("private const string OptionName = \"snapit-accept\";");
+        await Assert.That(hook).Contains("private const string AcceptOptionName = \"snapit-accept\";");
+        await Assert.That(hook).Contains("private const string TrackOptionName = \"snapit-track\";");
         await Assert.That(hook).Contains("builder.CommandLine.AddProvider(");
         await Assert.That(hook).Contains("global::SnapIt.Internal.SnapshotAcceptance.Enable();");
+        await Assert.That(hook).Contains("global::SnapIt.Internal.SnapshotTracking.Enable();");
 
         // From the parsed options, so a response file (@file) works; not from the raw arguments
-        await Assert.That(hook).Contains("if (commandLineOptions.IsOptionSet(OptionName))");
+        await Assert.That(hook).Contains("if (commandLineOptions.IsOptionSet(AcceptOptionName))");
+        await Assert.That(hook).Contains("if (commandLineOptions.IsOptionSet(TrackOptionName))");
         await Assert.That(hook).DoesNotContain("Array.IndexOf(args");
     }
 

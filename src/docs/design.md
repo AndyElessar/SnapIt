@@ -11,7 +11,7 @@ SnapIt is a C# snapshot testing library. It supports MSTest, TUnit, NUnit and xU
 | .NET SDK | 11.0.100 (pinned in `global.json`) |
 | Test frameworks | MSTest ≥ 4.2, TUnit (stable), NUnit and xUnit v3 |
 | Test platform | The tests of this repository run on MTP: NUnit with NUnit3TestAdapter's MTP runner (`EnableNUnitRunner=true`), xUnit v3 as `xunit.v3.mtp-v2`. VSTest works too (below). TUnit only runs on MTP |
-| MTP extension | One command-line option, `--snapit-accept` (§8). The generator emits it into the test assembly, so the core does not reference the platform |
+| MTP extension | Two command-line options, `--snapit-accept` and `--snapit-track` (§8). The generator emits them into the test assembly, so the core does not reference the platform |
 | NativeAOT | The core uses no reflection and sets `IsAotCompatible=true` |
 
 - VSTest works because the core and the generated code do not use the test platform: argument values come from the test framework (§4). The automated tests do not cover VSTest. It was checked by hand with MSTest, NUnit and xUnit v3 (`xunit.v3.mtp-off`).
@@ -67,6 +67,8 @@ The generator uses C# interceptors to intercept every `Snap(...)`, `SnapLines(..
 - The target framework, read from `build_property.TargetFramework`, and the `Per...` options of the attributes (§7.4)
 
 The interceptors are in the `SnapIt.Generated` namespace. `build/SnapIt.targets` appends it to `InterceptorsNamespaces`.
+
+The generator also writes one file with the call sites of the project, for `--snapit-track` (§8).
 
 Argument values are only known at run time. Generated code reads them from the test framework and pairs them with the parameter names by index.
 
@@ -554,7 +556,7 @@ By default, a snapshot has one expected file for every environment that runs the
   - The tool reads the parts as a part of the name (§11.1). So `--filter "*.net10.0"` selects one target framework.
   - The files of one snapshot are next to each other in the directory.
 - When the expected file of an environment does not exist, SnapIt does not use a file with fewer parts in its place. Each environment needs its own expected file, also when the content is the same. A fallback would need a second file open, and it would not be clear which file an accepted snapshot replaces.
-- SnapIt does not move or delete the old expected file when a snapshot gets an option. Accept the new files and delete the old one.
+- SnapIt does not move or delete the old expected file when a snapshot gets an option. Accept the new files and delete the old one. `snapit orphans` (§11.6) lists the old file.
 - The build configuration (Debug or Release) has no option. When the content depends on it, put it in the name with `WithCaseName`.
 
 | Options | Expected file |
@@ -641,6 +643,37 @@ A test run can accept every snapshot that differs or has no expected file, in on
   - The generator only emits the extension when the compilation references Microsoft.Testing.Platform. Set `SnapItTestingPlatformExtension=false` to disable its registration, for a project with its own entry point that does not call `SelfRegisteredExtensions`.
   - xUnit v3: `dotnet test --snapit-accept` works, because it starts the test application on the platform. Running the test executable directly starts xUnit's own console runner unless the project sets `UseMicrosoftTestingPlatformRunner`. That runner knows no platform options and rejects `--snapit-accept`. `SNAPIT_ACCEPT` works in both cases.
 - The four integration test projects and the NativeAOT smoke test verified the option, given directly and in a response file.
+
+### Tracking the snapshots that a run uses
+
+`snapit orphans` (§11.6) finds expected files that no test uses. For that it must know which snapshots a test run used. A test run records them when a switch is on:
+
+| Switch | How |
+| --- | --- |
+| `--snapit-track` | An option of the test application, with the same rules as `--snapit-accept` |
+| `SNAPIT_TRACK` | An environment variable with the value `1` or `true` (ignoring case) |
+
+- The run decides which files are in use, not the compiler. Only the run knows the argument values of a parameterized test, and a name from `WithCaseName` or `WithName` that is not a constant. So only the run can find the file of a case that no longer exists.
+- With the switch on, SnapIt records each snapshot that runs: its directory, its name, its name without the `Per...` parts (§7.4), which `Per...` options it has, and its extension. It records a snapshot that fails too.
+- Without the switch, a snapshot pays for one read of a field.
+- The test run only records. It does not report, delete or fail. A wrong result would delete an expected file that a test still uses, so the tool reports and a person decides.
+- The process writes the record when it ends (`AppDomain.ProcessExit`), to `{AppContext.BaseDirectory}/snapit/tracked.json`. It writes a temp file first and then moves it.
+  - This is one path for every test platform. It needs no hook of Microsoft.Testing.Platform, so VSTest and NativeAOT work the same way.
+  - Each target framework and each build configuration has its own output directory. So the test processes of one `dotnet test` run do not share a file. A new run that compares at least one snapshot replaces the file, and `dotnet clean` removes it.
+  - A process that ran no snapshot writes nothing, and an earlier record stays. A test host controller of the platform loads the test assembly too, for example with `--coverage`, and it ends after the process that ran the tests. Without this rule, its empty record would replace the real one.
+  - A process that is killed writes no record. The record of an earlier run stays.
+  - If the write fails, the process writes a message to standard error. It catches every exception there, because an exception at the end of the process would change its exit code. The test results do not change.
+- One process cannot judge alone. A `net11.0` process does not use the `*.net10.0.expected.txt` files, and it does not know the other test projects. So the tool reads the records of all processes together.
+- The call sites: the generator emits `SnapIt.CallSites.g.cs` with a module initializer. The initializer gives the core the project directory and a delegate. The delegate returns the snapshot directory and the start of the file name of each intercepted call.
+  - The core cannot find generated types by reflection under NativeAOT, so generated code registers itself.
+  - The core only calls the delegate when it writes the record. A run without the switch pays for one delegate.
+  - The start of the name is the part that is known at compile time: `{ClassName}.{MethodName}`, with the case name when `WithCaseName` gets a constant, or the constant of `WithName`. Argument values are not part of it.
+  - A call with a `WithName` that is not a constant has no entry.
+  - The list has no source positions. An edit that only moves a call does not emit the file again.
+  - The tool uses the list for the files of a test that did not run (§11.6).
+- The record is JSON with a `version` number. The format is not a stable interface and can change in any version. The core and the tool share one source file for it, `TrackingManifest.cs`, which the tool compiles into itself (§11.4).
+- Checked by hand on 2026-12-12: the four test frameworks on Microsoft.Testing.Platform with the variable, TUnit and xUnit v3 with the option, NUnit on VSTest with the variable, and the NativeAOT smoke test with the option.
+- CI runs the tests with `SNAPIT_TRACK=1` and then runs `snapit orphans`. So an orphaned file in this repository fails the build.
 
 ### Measurements
 
@@ -779,6 +812,9 @@ The tool reads received and expected files: `.txt`, the `.json` files of `SnapJs
 | --- | --- |
 | `snapit diff [--filter <pattern>] [path...]` | Shows the differences |
 | `snapit accept [--filter <pattern>] [path...]` | Renames received files to expected, overwriting the existing expected files |
+| `snapit orphans [path...]` | Lists the expected files that no test uses (§11.6) |
+
+The rest of this section is about `diff` and `accept`.
 
 - Each `path` can be a directory or a single file (received or expected). Without a path, the tool uses the current directory.
 - Several paths give the snapshots of all of them. The tool handles a snapshot that two paths both reach once (it compares paths ignoring case, as the run-time registry does, §8). This is also how a glob works in bash: the shell turns `*.received.txt` into several paths.
@@ -838,9 +874,9 @@ The tool reads received and expected files: `.txt`, the `.json` files of `SnapJs
 
 | Code | Meaning |
 | --- | --- |
-| `0` | `diff`: no differences, or no received files found. `accept`: done, also when there was nothing to accept |
-| `1` | `diff`: differences found (including new snapshots) |
-| `2` | Usage error or IO error. The message goes to standard error |
+| `0` | `diff`: no differences, or no received files found. `accept`: done, also when there was nothing to accept. `orphans`: no orphaned files |
+| `1` | `diff`: differences found (including new snapshots). `orphans`: orphaned files found |
+| `2` | Usage error or IO error. `orphans`: also when there is no record that the tool can use. The message goes to standard error |
 
 ### 11.4 Diff algorithm
 
@@ -861,3 +897,39 @@ The tool reads received and expected files: `.txt`, the `.json` files of `SnapJs
 - A NativeAOT package must be packed on the OS of its RID. So `publish.yml` packs the three packages in a matrix of Linux, Windows and macOS jobs. The Linux job also packs the library, the top-level tool package and the `any` fallback.
 - The top-level package holds no program, only the list of the four RID packages. So the publish order is: push every RID-specific package first, and the top-level package last.
 - The tool and the SnapIt library have the same version. Nerdbank.GitVersioning reads it from `version.json` for both projects.
+
+### 11.6 Orphaned expected files
+
+`snapit orphans [path...]` lists the expected files that no snapshot of a tracked test run used (§8).
+
+- Each `path` is a directory. The default is the current directory. The command has no `--filter`.
+- The tool reads every `snapit/tracked.json` under the paths, also in `bin/` and `obj/`. It uses all of them together.
+- Without a record, the tool stops with exit code 2 and judges nothing. It does the same for a record with a `version` that it does not know. The tool and the library are installed separately, and a wrong guess would list files that are in use.
+- The tool warns when a record is older than a `.dll` or `.exe` file in the same output directory, because a build after the tracked run can add or remove tests. It still uses the record. An old record makes the result more careful: a test that was deleted is still in the call sites of the record, so its files are not checked.
+- Where the tool looks for expected files:
+  - In each project directory of a record, recursively, except in `bin/` and `obj/`. So it also finds files in a directory that no snapshot uses any more.
+  - In each snapshot directory of a record, without its subdirectories. This adds the directories outside the project directories.
+  - It does not search a test project that has no record. This includes a subdirectory of a project directory that has a project file (`*.*proj`) and no record.
+  - An expected file is a file whose name ends in `.expected.<extension>`, where the extension is letters and digits. A file from another tool with such a name counts too.
+- Each expected file gets the first kind that fits:
+
+  | Kind | Condition | Output |
+  | --- | --- | --- |
+  | Used | A recorded snapshot has the directory, the name and the extension of the file | None |
+  | Another environment | A recorded snapshot in the directory has the extension and a `Per...` option. The file name is the name of that snapshot with other values for the `Per...` parts | Counted |
+  | The test did not run | The file name starts with a call site of the directory, and no recorded snapshot belongs to that call site | Counted |
+  | Orphaned | Every other file | `orphaned: <path>` |
+
+  - All comparisons ignore case, as the run-time registry does (§8).
+  - A name starts with a call site when it is the call site, or the call site followed by `@` or `.`.
+  - A recorded snapshot belongs to the longest call site that its name starts with. So a snapshot `A.B@first` does not show that the call `A.B` ran.
+  - The tool reads the `Per...` parts from the end of the name (§7.4). The architecture is letters and digits. The operating system is `windows`, `linux` or `macos`. The target framework starts with `net`.
+  - When a snapshot loses a `Per...` option, its old files are orphaned, because the recorded snapshot no longer has the option. When a snapshot gets one, the file without the part is orphaned.
+  - A file with the name of a recorded snapshot and another extension is orphaned. A name belongs to one snapshot (§4).
+- Known limits:
+  - A run that is not complete. When a parameterized test ran, the files of its cases that did not reach `Snap` are orphaned. The causes are a filter that runs only some cases, a case that fails or is skipped before the call, a run that stops early, and a retry that runs only the failed tests and replaces the record. The extension cannot see the filter of every test framework. So the rule is to use the record of a complete run in which every test passes.
+  - A call with a `WithName` that is not a constant has no call site (§8). When it does not run, its files are orphaned.
+  - A call site `A.B` that did not run also covers a file `A.B.C` of a test that is gone. That file is not checked until the test of `A.B` runs.
+- The output ends with `No orphaned expected files.` or the number of orphaned files. Then one line follows for each counted kind that is not zero.
+- A file that is not checked does not change the exit code (§11.3).
+- The tool does not delete files. A `--delete` option is planned as the second step. The first step only reads, so the results can be checked on real projects before anything deletes a file.

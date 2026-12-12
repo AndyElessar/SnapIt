@@ -100,6 +100,10 @@ public class CacheabilityTests
 
         Console.WriteLine("InterceptorFiles: " + string.Join(", ", fileReasons));
 
+        // The call sites have no source positions, so their file is not emitted again
+        IEnumerable<IncrementalStepRunReason> callSiteReasons = result.TrackedSteps["CallSites"].SelectMany(s => s.Outputs).Select(o => o.Reason);
+        await Assert.That(callSiteReasons).All().Satisfy(r => r.IsIn(IncrementalStepRunReason.Cached, IncrementalStepRunReason.Unchanged));
+
         await Assert.That(result.GeneratedSources.Count(s => s.HintName.StartsWith("SnapIt.Interceptors."))).IsEqualTo(2);
         await Assert.That(fileReasons.Count(r => r == IncrementalStepRunReason.Modified)).IsEqualTo(1);
         await Assert.That(fileReasons.Count(r => r is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged)).IsEqualTo(1);

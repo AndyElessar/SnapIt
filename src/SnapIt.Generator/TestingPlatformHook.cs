@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis;
 namespace SnapIt.Generator;
 
 /// <summary>
-/// The Microsoft.Testing.Platform extension for <c>--snapit-accept</c> (design.md §8). It is emitted
+/// The Microsoft.Testing.Platform extension for <c>--snapit-accept</c> and <c>--snapit-track</c> (design.md §8). It is emitted
 /// into the test assembly, which references the platform, so the core library does not have to.
 /// <c>build/SnapIt.targets</c> names <see cref="TypeName"/> in a <c>TestingPlatformBuilderHook</c> item,
 /// and the platform's generated <c>SelfRegisteredExtensions</c> class calls it.
@@ -29,26 +29,27 @@ internal static class TestingPlatformHook
 
         namespace SnapIt.Generated
         {
-            /// <summary>Registers the --snapit-accept option of SnapIt with Microsoft.Testing.Platform.</summary>
+            /// <summary>Registers the --snapit-accept and --snapit-track options of SnapIt with Microsoft.Testing.Platform.</summary>
             [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
             internal static class SnapItTestingPlatformBuilderHook
             {
-                private const string OptionName = "snapit-accept";
+                private const string AcceptOptionName = "snapit-accept";
+                private const string TrackOptionName = "snapit-track";
 
                 public static void AddExtensions(global::Microsoft.Testing.Platform.Builder.ITestApplicationBuilder builder, string[] args)
                 {
-                    builder.CommandLine.AddProvider(static () => new AcceptOption());
+                    builder.CommandLine.AddProvider(static () => new Options());
                 }
 
-                private sealed class AcceptOption : global::Microsoft.Testing.Platform.Extensions.CommandLine.ICommandLineOptionsProvider
+                private sealed class Options : global::Microsoft.Testing.Platform.Extensions.CommandLine.ICommandLineOptionsProvider
                 {
-                    public string Uid => "SnapIt.AcceptOption";
+                    public string Uid => "SnapIt.Options";
 
                     public string Version => "1.0.0";
 
                     public string DisplayName => "SnapIt";
 
-                    public string Description => "Accepts snapshots during the test run.";
+                    public string Description => "Accepts snapshots during the test run, and records the snapshots that the test run uses.";
 
                     public global::System.Threading.Tasks.Task<bool> IsEnabledAsync() => global::System.Threading.Tasks.Task.FromResult(true);
 
@@ -56,8 +57,13 @@ internal static class TestingPlatformHook
                         new[]
                         {
                             new global::Microsoft.Testing.Platform.Extensions.CommandLine.CommandLineOption(
-                                OptionName,
+                                AcceptOptionName,
                                 "SnapIt: write the expected file of every snapshot that differs or has none, and let the test pass. Ignored on a CI server.",
+                                global::Microsoft.Testing.Platform.Extensions.CommandLine.ArgumentArity.Zero,
+                                false),
+                            new global::Microsoft.Testing.Platform.Extensions.CommandLine.CommandLineOption(
+                                TrackOptionName,
+                                "SnapIt: record the snapshots that this test run uses, so 'snapit orphans' can find expected files that no test uses.",
                                 global::Microsoft.Testing.Platform.Extensions.CommandLine.ArgumentArity.Zero,
                                 false),
                         };
@@ -71,9 +77,14 @@ internal static class TestingPlatformHook
                     public global::System.Threading.Tasks.Task<global::Microsoft.Testing.Platform.Extensions.ValidationResult> ValidateCommandLineOptionsAsync(
                         global::Microsoft.Testing.Platform.CommandLine.ICommandLineOptions commandLineOptions)
                     {
-                        if (commandLineOptions.IsOptionSet(OptionName))
+                        if (commandLineOptions.IsOptionSet(AcceptOptionName))
                         {
                             global::SnapIt.Internal.SnapshotAcceptance.Enable();
+                        }
+
+                        if (commandLineOptions.IsOptionSet(TrackOptionName))
+                        {
+                            global::SnapIt.Internal.SnapshotTracking.Enable();
                         }
 
                         return global::Microsoft.Testing.Platform.Extensions.ValidationResult.ValidTask;

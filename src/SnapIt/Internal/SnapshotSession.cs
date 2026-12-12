@@ -74,6 +74,7 @@ internal sealed class SnapshotSession : IDisposable
         }
 
         SnapshotNameRegistry.Register(target);
+        SnapshotTracking.Record(target);
     }
 
     /// <summary>For a default-initialized builder, which has no snapshot location and no recorded settings.</summary>
