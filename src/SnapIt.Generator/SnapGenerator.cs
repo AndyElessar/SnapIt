@@ -37,6 +37,10 @@ public sealed class SnapGenerator : IIncrementalGenerator
             .Select(static (options, _) =>
                 options.GlobalOptions.TryGetValue("build_property.TargetFramework", out string? value) ? value : "");
 
+        IncrementalValueProvider<string> targetFrameworks = context.AnalyzerConfigOptionsProvider
+            .Select(static (options, _) =>
+                options.GlobalOptions.TryGetValue("build_property.SnapItProjectTargetFrameworks", out string? value) ? value : "");
+
         // Assembly attributes target the compilation unit; this avoids reading them on every edit
         IncrementalValueProvider<(string? Directory, VariantOptions Variants)> globalOptions = context.SyntaxProvider
             .ForAttributeWithMetadataName(
@@ -52,9 +56,10 @@ public sealed class SnapGenerator : IIncrementalGenerator
 
         IncrementalValueProvider<ProjectSettings> settings = projectDirectory
             .Combine(targetFramework)
+            .Combine(targetFrameworks)
             .Combine(globalOptions)
             .Select(static (pair, _) => new ProjectSettings(
-                pair.Left.Left, pair.Right.Directory, pair.Left.Right, pair.Right.Variants));
+                pair.Left.Left.Left, pair.Right.Directory, pair.Left.Left.Right, pair.Right.Variants, pair.Left.Right));
 
         // Per-call diagnostics
         Report(context, calls.SelectMany(static (call, _) => Diagnostics.ForCall(call)));

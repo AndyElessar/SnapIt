@@ -53,7 +53,7 @@ internal static class CallSites
                 {
                     [global::System.Runtime.CompilerServices.ModuleInitializer]
                     internal static void Register() =>
-                        global::SnapIt.Internal.SnapshotTracking.RegisterCallSites({{InterceptorEmitter.Literal(list.Settings.ProjectDirectory)}}, static () => new (string, string)[]
+                        global::SnapIt.Internal.SnapshotTracking.RegisterCallSites({{InterceptorEmitter.Literal(list.Settings.ProjectDirectory)}}, {{InterceptorEmitter.Literal(list.Settings.TargetFramework)}}, {{InterceptorEmitter.Literal(list.Settings.TargetFrameworks)}}, static () => new (string, string)[]
                         {
 
             """);

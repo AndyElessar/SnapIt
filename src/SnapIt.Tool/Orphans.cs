@@ -25,8 +25,8 @@ internal static class Orphans
         Orphaned,
     }
 
-    /// <param name="delete">Deletes the orphaned files instead of listing them.</param>
-    /// <returns>True when an orphaned file is left: without <paramref name="delete"/>, when there is one.</returns>
+    /// <param name="delete">Deletes the orphaned files that the tool can delete, instead of listing them.</param>
+    /// <returns>True when an orphaned file is left on disk.</returns>
     public static bool Run(List<string> paths, bool delete, TextWriter output, TextWriter error)
     {
         List<string> manifestPaths = FindManifests(paths);
@@ -65,7 +65,20 @@ internal static class Orphans
             error.WriteLine($"snapit: warning: '{path}' is older than the test assembly next to it. Run the tests with --snapit-track again.");
         }
 
-        int orphaned = 0, otherEnvironment = 0, testDidNotRun = 0, changed = 0;
+        // A test can exist in one target framework only (#if). Without the record of that target
+        // framework, its expected file looks orphaned.
+        foreach ((string project, string missing) in tracked.MissingTargetFrameworks())
+        {
+            if (delete)
+            {
+                throw new TrackingDataException(
+                    $"'{project}' has no tracking file for {missing}, so --delete deletes nothing. Run the tests of every target framework with --snapit-track.");
+            }
+
+            error.WriteLine($"snapit: warning: '{project}' has no tracking file for {missing}. Run the tests of every target framework with --snapit-track.");
+        }
+
+        int orphaned = 0, manual = 0, otherEnvironment = 0, testDidNotRun = 0, changed = 0;
         foreach (string file in tracked.ExpectedFiles())
         {
             switch (tracked.Classify(file))
@@ -74,6 +87,13 @@ internal static class Orphans
                 // be the expected file of a test that was added after the last tracked run
                 case Kind.Orphaned when File.GetLastWriteTimeUtc(file) > tracked.NewestRecordFor(file):
                     changed++;
+                    break;
+                // The tool cannot know that such a file is a snapshot of these tests: a second test
+                // project can share a directory outside the projects, and a directory that no
+                // snapshot uses can hold the files of another tool
+                case Kind.Orphaned when !tracked.CanDelete(file):
+                    output.WriteLine("orphaned, delete manually: " + file);
+                    manual++;
                     break;
                 case Kind.Orphaned:
                     if (delete)
@@ -94,9 +114,14 @@ internal static class Orphans
         }
 
         output.WriteLine(
-            orphaned == 0 ? "No orphaned expected files."
+            orphaned + manual == 0 ? "No orphaned expected files."
             : delete ? $"Deleted expected files: {orphaned}"
-            : $"Orphaned expected files: {orphaned}");
+            : $"Orphaned expected files: {orphaned + manual}");
+        if (manual > 0)
+        {
+            output.WriteLine($"Orphaned expected files to delete manually: {manual}");
+        }
+
         if (otherEnvironment > 0)
         {
             output.WriteLine($"Not checked, for another environment: {otherEnvironment}");
@@ -112,7 +137,7 @@ internal static class Orphans
             output.WriteLine($"Not checked, changed after the tracked run: {changed}");
         }
 
-        return orphaned > 0 && !delete;
+        return manual > 0 || (orphaned > 0 && !delete);
     }
 
     /// <summary>Every <c>snapit/tracked.json</c> under the paths, also in <c>bin/</c>, each one once.</summary>
@@ -161,20 +186,22 @@ internal static class Orphans
         private readonly Dictionary<string, List<TrackedSnapshot>> _snapshots = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, HashSet<string>> _callSites = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<(DateTime Written, List<string> Projects, HashSet<string> Directories)> _records = [];
+        private readonly List<(DateTime Written, TrackedProject Project)> _builds = [];
 
         /// <param name="written">When the test process wrote the record.</param>
         public void Add(TrackingManifest manifest, DateTime written)
         {
             _records.Add((
                 written,
-                [.. manifest.ProjectDirectories.Select(Normalize)],
+                [.. manifest.Projects.Select(static project => Normalize(project.Directory))],
                 new HashSet<string>(
                     manifest.Snapshots.Select(static s => Normalize(s.Directory)).Concat(manifest.CallSites.Select(static c => Normalize(c.Directory))),
                     StringComparer.OrdinalIgnoreCase)));
 
-            foreach (string project in manifest.ProjectDirectories)
+            foreach (TrackedProject project in manifest.Projects)
             {
-                _projects.Add(Normalize(project));
+                _projects.Add(Normalize(project.Directory));
+                _builds.Add((written, project with { Directory = Normalize(project.Directory) }));
             }
 
             foreach (TrackedSnapshot snapshot in manifest.Snapshots)
@@ -192,6 +219,39 @@ internal static class Orphans
 
                 names.Add(callSite.Name);
             }
+        }
+
+        /// <summary>
+        /// Each project that has a record of some of its target frameworks only, with the ones that
+        /// are missing. The newest record of a project says which ones it has now: an old record can
+        /// name a target framework that the project no longer has. A record without target
+        /// frameworks (not an MSBuild build) asks for none.
+        /// </summary>
+        public IEnumerable<(string Project, string Missing)> MissingTargetFrameworks()
+        {
+            foreach (IGrouping<string, (DateTime Written, TrackedProject Project)> builds in
+                _builds.GroupBy(static build => build.Project.Directory, StringComparer.OrdinalIgnoreCase))
+            {
+                IEnumerable<string> missing = builds
+                    .MaxBy(static build => build.Written).Project.TargetFrameworks
+                    .Except(builds.Select(static build => build.Project.TargetFramework), StringComparer.OrdinalIgnoreCase)
+                    .Order(StringComparer.OrdinalIgnoreCase);
+                if (missing.Any())
+                {
+                    yield return (builds.Key, string.Join(", ", missing));
+                }
+            }
+        }
+
+        /// <summary>
+        /// The file is in a project directory with a record, and a call or a snapshot of a record uses
+        /// its directory.
+        /// </summary>
+        public bool CanDelete(string file)
+        {
+            string directory = Normalize(Path.GetDirectoryName(file)!);
+            return (_snapshots.ContainsKey(directory) || _callSites.ContainsKey(directory))
+                && _projects.Any(project => IsInside(directory, project));
         }
 
         /// <summary>

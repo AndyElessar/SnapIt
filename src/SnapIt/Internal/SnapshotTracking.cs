@@ -14,7 +14,7 @@ public static class SnapshotTracking
 {
     // Ignoring case on every OS, as the name registry does
     private static readonly ConcurrentDictionary<string, TrackedSnapshot> Used = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly ConcurrentQueue<(string ProjectDirectory, Func<(string Directory, string Name)[]> CallSites)> Projects = new();
+    private static readonly ConcurrentQueue<(TrackedProject Project, Func<(string Directory, string Name)[]> CallSites)> Projects = new();
     private static int _state;   // 0 off, 1 on
 
     static SnapshotTracking()
@@ -33,9 +33,20 @@ public static class SnapshotTracking
     /// process writes the record, so a run without the switch pays for one delegate.
     /// </summary>
     /// <param name="projectDirectory">The MSBuild <c>ProjectDir</c>; empty when unknown.</param>
+    /// <param name="targetFramework">The MSBuild <c>TargetFramework</c> of this build; empty when unknown.</param>
+    /// <param name="targetFrameworks">The MSBuild <c>TargetFrameworks</c>, separated by commas; empty for one target framework.</param>
     /// <param name="callSites">The snapshot directory and the start of the file name of each <c>Snap</c> call.</param>
-    public static void RegisterCallSites(string projectDirectory, Func<(string Directory, string Name)[]> callSites) =>
-        Projects.Enqueue((projectDirectory, callSites));
+    public static void RegisterCallSites(
+        string projectDirectory, string targetFramework, string targetFrameworks, Func<(string Directory, string Name)[]> callSites)
+    {
+        string[] all = targetFrameworks.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (all.Length == 0 && targetFramework.Length > 0)
+        {
+            all = [targetFramework];
+        }
+
+        Projects.Enqueue((new TrackedProject(projectDirectory, targetFramework, all), callSites));
+    }
 
     /// <param name="writeAtExit">False in tests of SnapIt itself, which read <see cref="Manifest"/>.</param>
     internal static void Start(bool writeAtExit)
@@ -71,13 +82,13 @@ public static class SnapshotTracking
     /// <summary>What this process used so far, in a stable order.</summary>
     internal static TrackingManifest Manifest()
     {
-        List<string> projects = [];
+        List<TrackedProject> projects = [];
         List<TrackedCallSite> callSites = [];
-        foreach ((string projectDirectory, Func<(string Directory, string Name)[]> build) in Projects)
+        foreach ((TrackedProject project, Func<(string Directory, string Name)[]> build) in Projects)
         {
-            if (projectDirectory.Length > 0)
+            if (project.Directory.Length > 0)
             {
-                projects.Add(Path.GetFullPath(projectDirectory));
+                projects.Add(project with { Directory = Path.GetFullPath(project.Directory) });
             }
 
             foreach ((string directory, string name) in build())

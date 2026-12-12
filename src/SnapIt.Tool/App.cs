@@ -29,12 +29,14 @@ internal static class App
         orphans needs a test run with --snapit-track (or SNAPIT_TRACK=1) before it. It reads the
         tracking files in the output directories under each path, and lists the expected files of
         those test projects that no snapshot of the run used. It has no --filter.
-        With --delete it deletes those files. It then needs records that are not older than the
-        test assemblies: run all tests with --snapit-track after the last build.
+        With --delete it deletes those files. It then needs a record of every target framework
+        that is not older than the test assembly: run all tests with --snapit-track after the
+        last build. It only deletes in a directory of a tracked test project that a Snap call uses.
+        It lists the other files with "delete manually".
 
-        Exit codes: 0 no differences, no orphaned files, or orphaned files deleted,
-        1 differences or orphaned files found, 2 usage or IO error, no usable tracking files,
-        or --delete with a tracking file that is older than the test assembly
+        Exit codes: 0 no differences, no orphaned files, or all orphaned files deleted,
+        1 differences found or orphaned files left, 2 usage or IO error, no usable tracking
+        files, or --delete with tracking files that are too old or not complete
 
         """;
 

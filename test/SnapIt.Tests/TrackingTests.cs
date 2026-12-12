@@ -1,4 +1,5 @@
 using SnapIt.Internal;
+using TUnit.Assertions.Enums;
 
 namespace SnapIt.Tests;
 
@@ -47,19 +48,39 @@ public class TrackingTests
     public async Task RegisteredCallSites_AreInTheManifest_WithFullPaths()
     {
         string project = Path.Combine(_dir, "project") + Path.DirectorySeparatorChar;
-        SnapshotTracking.RegisterCallSites(project, () => [(Path.Combine(_dir, "project", "a", ".."), "MyTest.Method")]);
+        SnapshotTracking.RegisterCallSites(project, "net10.0", ",net10.0, net11.0 ,", () => [(Path.Combine(_dir, "project", "a", ".."), "MyTest.Method")]);
+
+        // This process also writes a real record with SNAPIT_TRACK. With the second build, the project
+        // of this test has a record of each target framework there, and snapit orphans gives no warning.
+        SnapshotTracking.RegisterCallSites(project, "net11.0", "net10.0,net11.0", () => []);
 
         TrackingManifest manifest = SnapshotTracking.Manifest();
 
-        await Assert.That(manifest.ProjectDirectories).Contains(project);
+        TrackedProject registered = manifest.Projects.Single(p => p.Directory == project && p.TargetFramework == "net10.0");
+        await Assert.That(registered.TargetFramework).IsEqualTo("net10.0");
+        await Assert.That(registered.TargetFrameworks).IsEquivalentTo(["net10.0", "net11.0"], CollectionOrdering.Matching);
         await Assert.That(manifest.CallSites).Contains(new TrackedCallSite(Path.Combine(_dir, "project"), "MyTest.Method"));
+    }
+
+    [Test]
+    public async Task AProjectWithOneTargetFramework_AsksForThatOne()
+    {
+        string project = Path.Combine(_dir, "single") + Path.DirectorySeparatorChar;
+        SnapshotTracking.RegisterCallSites(project, "net10.0", "", () => []);
+        string unknown = Path.Combine(_dir, "unknown") + Path.DirectorySeparatorChar;
+        SnapshotTracking.RegisterCallSites(unknown, "", "", () => []);
+
+        TrackingManifest manifest = SnapshotTracking.Manifest();
+
+        await Assert.That(manifest.Projects.Single(p => p.Directory == project).TargetFrameworks).IsEquivalentTo(["net10.0"]);
+        await Assert.That(manifest.Projects.Single(p => p.Directory == unknown).TargetFrameworks).IsEmpty();
     }
 
     [Test]
     public async Task Write_ThenRead_GivesTheSameManifest()
     {
         TrackingManifest manifest = new(
-            [@"C:\src\Tests\"],
+            [new TrackedProject(@"C:\src\Tests\", "net10.0", ["net10.0", "net11.0"])],
             [new TrackedCallSite(@"C:\src\Tests", "OrderTests.Summary")],
             [new TrackedSnapshot(@"C:\src\Tests", "OrderTests.Summary.linux", "OrderTests.Summary", ".txt", PerOperatingSystem: true)]);
         using MemoryStream stream = new();
@@ -67,7 +88,10 @@ public class TrackingTests
         manifest.Write(stream);
         TrackingManifest read = TrackingManifest.Read(stream.ToArray());
 
-        await Assert.That(read.ProjectDirectories).IsEquivalentTo(manifest.ProjectDirectories);
+        TrackedProject project = read.Projects.Single();
+        await Assert.That(project.Directory).IsEqualTo(@"C:\src\Tests\");
+        await Assert.That(project.TargetFramework).IsEqualTo("net10.0");
+        await Assert.That(project.TargetFrameworks).IsEquivalentTo(["net10.0", "net11.0"], CollectionOrdering.Matching);
         await Assert.That(read.CallSites).IsEquivalentTo(manifest.CallSites);
         await Assert.That(read.Snapshots).IsEquivalentTo(manifest.Snapshots);
     }
@@ -86,6 +110,7 @@ public class TrackingTests
     [Test]
     [Arguments("""{ "version": 2 }""", "it has version 2")]
     [Arguments("""{ "version": 1 }""", "it is not a tracking file of SnapIt.")]
+    [Arguments("""{ "version": 1, "projects": [{ "directory": "C:/x" }], "callSites": [], "snapshots": [] }""", "it is not a tracking file of SnapIt.")]
     [Arguments("not json", "it is not a tracking file of SnapIt.")]
     public async Task Read_AnotherVersionOrOtherContent_Throws(string json, string message)
     {
