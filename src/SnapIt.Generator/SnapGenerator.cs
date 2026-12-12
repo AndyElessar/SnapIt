@@ -99,7 +99,20 @@ public sealed class SnapGenerator : IIncrementalGenerator
             spc.AddSource(InterceptorEmitter.HintName(file.FilePath), InterceptorEmitter.Emit(file.Calls, file.Settings));
         });
 
-        // --snapit-accept: only a project that references the testing platform can compile the hook
+        // --snapit-track: the call sites have no source positions, so most edits leave this file as it is
+        IncrementalValueProvider<CallSiteList> callSites = generated
+            .Select(static (input, _) => CallSites.Collect(input.Left, input.Right))
+            .WithTrackingName("CallSites");
+
+        context.RegisterSourceOutput(callSites, static (spc, list) =>
+        {
+            if (list.CallSites.Length > 0)
+            {
+                spc.AddSource(CallSites.HintName, CallSites.Emit(list));
+            }
+        });
+
+        // --snapit-accept and --snapit-track: only a project that references the testing platform can compile the hook
         IncrementalValueProvider<bool> hasTestingPlatform = context.CompilationProvider
             .Select(static (compilation, _) => TestingPlatformHook.IsAvailable(compilation));
 

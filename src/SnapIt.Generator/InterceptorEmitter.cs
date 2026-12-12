@@ -99,7 +99,7 @@ internal static class InterceptorEmitter
     private static string Target(SnapCall call, ProjectSettings settings)
     {
         string baseName = Literal(call.ClassName + "." + call.MethodName);
-        (string directory, string? root) = DirectoryExpression(call, settings);
+        (string directory, string? root) = DirectoryExpression(call.Directory, call.LocalDirectories, settings);
 
         string initializer = Initializer(call, settings);
 
@@ -120,21 +120,22 @@ internal static class InterceptorEmitter
     /// Returns the directory expression and, when a directory option applies, the root that must exist
     /// (design.md §7.2). Without options the snapshot directory is the source directory itself.
     /// </summary>
-    private static (string Directory, string? Root) DirectoryExpression(SnapCall call, ProjectSettings settings)
+    public static (string Directory, string? Root) DirectoryExpression(
+        string sourceDirectory, ImmutableEquatableArray<string> localDirectories, ProjectSettings settings)
     {
-        string source = Literal(call.Directory);
+        string source = Literal(sourceDirectory);
         string project = Literal(settings.ProjectDirectory);
 
         // The global option needs the project directory; without it the option cannot be applied
         bool hasGlobal = settings.GlobalDirectory is not null && settings.ProjectDirectory.Length > 0;
-        if (!hasGlobal && call.LocalDirectories.Length == 0)
+        if (!hasGlobal && localDirectories.Length == 0)
         {
             return (source, null);
         }
 
         // The options stack: global, then each class from the outside in, then the method
         string global = hasGlobal ? Literal(settings.GlobalDirectory!) : "null";
-        string locals = string.Concat(call.LocalDirectories.Select(d => ", " + Literal(d)));
+        string locals = string.Concat(localDirectories.Select(d => ", " + Literal(d)));
         return ($"global::SnapIt.Internal.SnapshotDirectory.Resolve({source}, {project}, {global}{locals})", hasGlobal ? project : source);
     }
 
@@ -178,5 +179,5 @@ internal static class InterceptorEmitter
         return members.Count == 0 ? "" : " { " + string.Join(", ", members) + " }";
     }
 
-    private static string Literal(string value) => SymbolDisplay.FormatLiteral(value, quote: true);
+    public static string Literal(string value) => SymbolDisplay.FormatLiteral(value, quote: true);
 }

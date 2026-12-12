@@ -20,6 +20,10 @@ namespace SnapIt.Generator;
 /// The file name as far as it is known at compile time (argument values written as <c>…</c>), for
 /// SNAP007; null when a non-constant <c>WithName</c>/<c>WithCaseName</c> decides it.
 /// </param>
+/// <param name="NameStart">
+/// The start of the file name that is known at compile time, for <c>--snapit-track</c>: the base name,
+/// with the case name when it is a constant. Null when a non-constant <c>WithName</c> decides it.
+/// </param>
 /// <param name="ParametersWithoutToString">SNAP008: test parameters whose type does not override ToString; empty when none.</param>
 /// <param name="LocalDirectories">Each <c>[SnapItOptions(Directory = ...)]</c> that applies, from the outermost class to the method; empty when none.</param>
 /// <param name="LocalVariants">The <c>Per...</c> options of each <c>[SnapItOptions]</c> that applies; the innermost level that sets an option decides.</param>
@@ -56,6 +60,7 @@ internal sealed record SnapCall(
     bool HasCaseName,
     bool HasConstantCaseName,
     string? StaticName,
+    string? NameStart,
     ImmutableEquatableArray<ParameterWithoutToString> ParametersWithoutToString,
     ImmutableEquatableArray<string> LocalDirectories,
     VariantOptions LocalVariants,

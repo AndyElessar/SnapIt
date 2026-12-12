@@ -17,6 +17,7 @@ internal static class App
         Usage:
           snapit diff [--filter <pattern>] [path...]     Show how received snapshots differ from expected ones
           snapit accept [--filter <pattern>] [path...]   Rename received snapshots to expected, replacing the expected files
+          snapit orphans [path...]                       List expected files that no test uses
 
         path is a directory, searched recursively except for bin/ and obj/, or one received or
         expected file. The default is the current directory.
@@ -25,7 +26,12 @@ internal static class App
         The name is the file name without .received and the extension.
         * matches any number of characters and ? matches one. Case is ignored.
 
-        Exit codes: 0 no differences, 1 differences found, 2 usage or IO error
+        orphans needs a test run with --snapit-track (or SNAPIT_TRACK=1) before it. It reads the
+        tracking files in the output directories under each path, and lists the expected files of
+        those test projects that no snapshot of the run used. It has no --filter.
+
+        Exit codes: 0 no differences or no orphaned files, 1 differences or orphaned files found,
+        2 usage or IO error, or no usable tracking files
 
         """;
 
@@ -46,6 +52,11 @@ internal static class App
             }
 
             (string command, List<string> paths, string? filter) = Parse(args, currentDirectory);
+            if (command == "orphans")
+            {
+                return Orphans.Run(paths, output, error) ? Differences : Success;
+            }
+
             List<SnapshotPair> pairs = SnapshotPair.Find(paths, filter);
             if (pairs.Count == 0)
             {
@@ -62,7 +73,7 @@ internal static class App
             error.Write(Usage);
             return Error;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or TrackingDataException)
         {
             error.WriteLine("snapit: " + exception.Message);
             return Error;
@@ -79,7 +90,7 @@ internal static class App
         }
 
         string command = args[0];
-        if (command is not ("diff" or "accept"))
+        if (command is not ("diff" or "accept" or "orphans"))
         {
             throw new UsageException($"Unknown command '{command}'.");
         }
@@ -91,6 +102,11 @@ internal static class App
             string arg = args[i];
             if (arg == "--filter")
             {
+                if (command == "orphans")
+                {
+                    throw new UsageException("orphans has no --filter.");
+                }
+
                 if (filter is not null)
                 {
                     throw new UsageException("--filter can only be given once.");
