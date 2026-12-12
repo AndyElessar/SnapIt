@@ -2,6 +2,12 @@ using System.Text.Json;
 
 namespace SnapIt.Internal;
 
+/// <summary>A test project that the process ran, as one of its target frameworks.</summary>
+/// <param name="Directory">The project directory.</param>
+/// <param name="TargetFramework">The target framework of this build; empty when the build did not give it.</param>
+/// <param name="TargetFrameworks">Every target framework of the project. The tool needs a record of each one.</param>
+internal readonly record struct TrackedProject(string Directory, string TargetFramework, IReadOnlyList<string> TargetFrameworks);
+
 /// <summary>A <c>Snap</c> call of a test project, as far as its file name is known at compile time.</summary>
 /// <param name="Directory">The snapshot directory of the call.</param>
 /// <param name="Name">The start of the file name: <c>{ClassName}.{MethodName}</c> or the constant of <c>WithName</c>, with a constant case name when the call has one.</param>
@@ -26,7 +32,7 @@ internal readonly record struct TrackedSnapshot(
 /// itself, so both sides have one format.
 /// </summary>
 internal sealed record TrackingManifest(
-    IReadOnlyList<string> ProjectDirectories,
+    IReadOnlyList<TrackedProject> Projects,
     IReadOnlyList<TrackedCallSite> CallSites,
     IReadOnlyList<TrackedSnapshot> Snapshots)
 {
@@ -44,10 +50,20 @@ internal sealed record TrackingManifest(
         writer.WriteStartObject();
         writer.WriteNumber("version", Version);
 
-        writer.WriteStartArray("projectDirectories");
-        foreach (string directory in ProjectDirectories)
+        writer.WriteStartArray("projects");
+        foreach (TrackedProject project in Projects)
         {
-            writer.WriteStringValue(directory);
+            writer.WriteStartObject();
+            writer.WriteString("directory", project.Directory);
+            writer.WriteString("targetFramework", project.TargetFramework);
+            writer.WriteStartArray("targetFrameworks");
+            foreach (string targetFramework in project.TargetFrameworks)
+            {
+                writer.WriteStringValue(targetFramework);
+            }
+
+            writer.WriteEndArray();
+            writer.WriteEndObject();
         }
 
         writer.WriteEndArray();
@@ -95,7 +111,10 @@ internal sealed record TrackingManifest(
             }
 
             return new TrackingManifest(
-                [.. root.GetProperty("projectDirectories").EnumerateArray().Select(static e => Text(e))],
+                [.. root.GetProperty("projects").EnumerateArray().Select(static e => new TrackedProject(
+                    Text(e, "directory"),
+                    Text(e, "targetFramework"),
+                    [.. e.GetProperty("targetFrameworks").EnumerateArray().Select(static t => Text(t))]))],
                 [.. root.GetProperty("callSites").EnumerateArray().Select(static e => new TrackedCallSite(Text(e, "directory"), Text(e, "name")))],
                 [.. root.GetProperty("snapshots").EnumerateArray().Select(static e => new TrackedSnapshot(
                     Text(e, "directory"),

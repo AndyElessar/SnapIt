@@ -13,8 +13,20 @@ public class CallSitesTests
         await Assert.That(result.GeneratedCodeWarnings).IsEmpty();
         await Assert.That(result.CallSitesSource).IsNotNull();
         await Assert.That(result.CallSitesSource!).Contains("[global::System.Runtime.CompilerServices.ModuleInitializer]");
-        await Assert.That(result.CallSitesSource!).Contains("""SnapshotTracking.RegisterCallSites("C:\\repo\\", static () => new (string, string)[]""");
+        await Assert.That(result.CallSitesSource!).Contains("""SnapshotTracking.RegisterCallSites("C:\\repo\\", "", "", static () => new (string, string)[]""");
         await Assert.That(result.CallSitesSource!).Contains("""("C:\\repo\\tests", "MyTest.Method"),""");
+    }
+
+    [Test]
+    public async Task TheTargetFrameworksOfTheProject_AreRegistered()
+    {
+        GeneratorHarness.Result result = GeneratorHarness.Run(
+            "public class MyTest { [TUnit.Core.Test] public Task Method() => Snap(\"x\"); }",
+            targetFramework: "net10.0",
+            targetFrameworks: "net10.0,net11.0");
+
+        await Assert.That(result.CompilationErrors).IsEmpty();
+        await Assert.That(result.CallSitesSource!).Contains("""RegisterCallSites("C:\\repo\\", "net10.0", "net10.0,net11.0", static () =>""");
     }
 
     [Test]

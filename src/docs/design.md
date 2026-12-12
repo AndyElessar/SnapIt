@@ -654,6 +654,7 @@ A test run can accept every snapshot that differs or has no expected file, in on
 | `SNAPIT_TRACK` | An environment variable with the value `1` or `true` (ignoring case) |
 
 - The run decides which files are in use, not the compiler. Only the run knows the argument values of a parameterized test, and a name from `WithCaseName` or `WithName` that is not a constant. So only the run can find the file of a case that no longer exists.
+- The record has each test project of the process: its directory, the target framework of the build, and every target framework of the project. `build/SnapIt.targets` copies the MSBuild property `TargetFrameworks` to a property with commas and makes that one visible to the generator. The compiler reads such properties from a file in which a semicolon starts a comment, so the list would stop after its first entry. The tool needs it to see that the record of a target framework is missing (§11.6).
 - With the switch on, SnapIt records each snapshot that runs: its directory, its name, its name without the `Per...` parts (§7.4), which `Per...` options it has, and its extension. It records a snapshot that fails too.
 - Without the switch, a snapshot pays for one read of a field.
 - The test run only records. It does not report, delete or fail. A wrong result would delete an expected file that a test still uses, so the tool reports and a person decides.
@@ -664,7 +665,7 @@ A test run can accept every snapshot that differs or has no expected file, in on
   - A process that is killed writes no record. The record of an earlier run stays.
   - If the write fails, the process writes a message to standard error. It catches every exception there, because an exception at the end of the process would change its exit code. The test results do not change.
 - One process cannot judge alone. A `net11.0` process does not use the `*.net10.0.expected.txt` files, and it does not know the other test projects. So the tool reads the records of all processes together.
-- The call sites: the generator emits `SnapIt.CallSites.g.cs` with a module initializer. The initializer gives the core the project directory and a delegate. The delegate returns the snapshot directory and the start of the file name of each intercepted call.
+- The call sites: the generator emits `SnapIt.CallSites.g.cs` with a module initializer. The initializer gives the core the project directory, the target frameworks and a delegate. The delegate returns the snapshot directory and the start of the file name of each intercepted call.
   - The core cannot find generated types by reflection under NativeAOT, so generated code registers itself.
   - The core only calls the delegate when it writes the record. A run without the switch pays for one delegate.
   - The start of the name is the part that is known at compile time: `{ClassName}.{MethodName}`, with the case name when `WithCaseName` gets a constant, or the constant of `WithName`. Argument values are not part of it.
@@ -874,9 +875,9 @@ The rest of this section is about `diff` and `accept`.
 
 | Code | Meaning |
 | --- | --- |
-| `0` | `diff`: no differences, or no received files found. `accept`: done, also when there was nothing to accept. `orphans`: no orphaned files, or `--delete` deleted them |
-| `1` | `diff`: differences found (including new snapshots). `orphans`: orphaned files found, without `--delete` |
-| `2` | Usage error or IO error. `orphans`: also when there is no record that the tool can use, and for `--delete` with a record that is too old. The message goes to standard error |
+| `0` | `diff`: no differences, or no received files found. `accept`: done, also when there was nothing to accept. `orphans`: no orphaned files, or `--delete` deleted all of them |
+| `1` | `diff`: differences found (including new snapshots). `orphans`: orphaned files are left on disk |
+| `2` | Usage error or IO error. `orphans`: also when there is no record that the tool can use, and for `--delete` with a record that is too old or missing. The message goes to standard error |
 
 ### 11.4 Diff algorithm
 
@@ -923,7 +924,7 @@ The rest of this section is about `diff` and `accept`.
   | Another environment | A recorded snapshot in the directory has the extension and a `Per...` option. The file name is the name of that snapshot with other values for the `Per...` parts | Counted |
   | The test did not run | The file name starts with a call site of the directory, and no recorded snapshot belongs to that call site | Counted |
   | Changed after the tracked run | None of the kinds above fits, and the file is newer than every record that knows its directory | Counted |
-  | Orphaned | Every other file | `orphaned: <path>` |
+  | Orphaned | Every other file | `orphaned: <path>`, or `orphaned, delete manually: <path>` |
 
   - All comparisons ignore case, as the run-time registry does (§8).
   - A name starts with a call site when it is the call site, or the call site followed by `@` or `.`.
@@ -934,15 +935,27 @@ The rest of this section is about `diff` and `accept`.
   - A record knows a directory when the directory is in one of its project directories, or when one of its snapshots or call sites names it.
   - A file that is newer than every such record can belong to a test that was added after the last tracked run. The check for a record that is too old does not find this case when the only record is in the output directory of another build configuration, where the assembly was not built again.
   - The newest record is the limit, not the oldest. A record that is not too old has every test of its build. So an old record of another configuration does not hide the orphaned files that a new record shows.
+- A project needs the record of each of its target frameworks. A test can exist in one target framework only (`#if`), and it is then in the record of that one only.
+  - Each record names the target framework of its build and all target frameworks of the project (§8). The tool compares them for each project directory, ignoring case.
+  - When one is missing, the tool prints a warning with the project and the target frameworks. `--delete` stops with exit code 2 before it deletes a file, as for a record that is too old.
+  - The newest record of a project says which target frameworks the project has. An old record in another output directory can name one that the project no longer has.
+  - A record of a build without MSBuild has no target frameworks and asks for none.
+  - `build/SnapIt.targets` only sets `SnapItProjectTargetFrameworks` when it is empty. A project sets it itself when its tests do not run on every value of `TargetFrameworks`. Two examples: a `Directory.Build.props` file sets `TargetFrameworks` and the project sets one `TargetFramework`, or a shared project with `Snap` calls has more target frameworks than the test projects that use it.
+  - The check does not look at the build configuration. An old record of the missing target framework in another configuration satisfies it.
+- The tool can delete an orphaned file when both of these are true. It lists every other orphaned file with `orphaned, delete manually:`, also with `--delete`.
+  - The file is in a project directory of a record. A snapshot directory outside the projects can also hold the snapshots of a test project that has no record, and the tool does not know that project.
+  - A snapshot or a call site of a record names the directory of the file. A directory that no snapshot uses can hold files from another tool, for example a fixture `order.expected.json` that a test reads. It can also hold the files of a test class that was moved, and the tool cannot tell the two apart.
 - Known limits:
-  - Records that do not cover every user of a directory. A test that only exists in one target framework (`#if`) is not in the record of another one. A second test project that puts its snapshots in the same directory and has no record is not known at all. The files of both are orphaned.
+  - A test that only exists in one build configuration (`#if DEBUG`) is not in the record of another one. The tool cannot list the configurations of a project.
+  - A second test project without a record that puts its snapshots in a directory inside a tracked project directory.
+  - A file from another tool in a directory that a snapshot uses.
   - A run that is not complete. When a parameterized test ran, the files of its cases that did not reach `Snap` are orphaned. The causes are a filter that runs only some cases, a case that fails or is skipped before the call, a run that stops early, and a retry that runs only the failed tests and replaces the record. The extension cannot see the filter of every test framework. So the rule is to use the record of a complete run in which every test passes.
   - A call with a `WithName` that is not a constant has no call site (§8). When it does not run, its files are orphaned.
   - A call site `A.B` that did not run also covers a file `A.B.C` of a test that is gone. That file is not checked until the test of `A.B` runs.
-- The output ends with `No orphaned expected files.` or the number of orphaned files. Then one line follows for each of the three counted kinds that is not zero.
+- The output ends with `No orphaned expected files.` or the number of orphaned files. Then one line follows for the files to delete manually and for each of the three counted kinds, when the number is not zero.
 - A file that is not checked does not change the exit code (§11.3).
-- `--delete` deletes each orphaned file and prints `deleted: <path>`. The last line is then the number of deleted files. It never deletes a file of the three counted kinds.
+- `--delete` deletes each orphaned file that the tool can delete and prints `deleted: <path>`. The summary line is then the number of deleted files. It never deletes a file of the three counted kinds.
   - The tool does not ask before it deletes. The option is the confirmation, and git has the files that are committed.
   - It reads every record before it deletes the first file. So a record that it cannot use, or one that is too old, stops the command while all files are still there.
   - It leaves a directory that is empty afterwards.
-  - Exit code 0 when it deleted the files. An IO error stops the command with exit code 2. The files that it deleted before the error stay deleted.
+  - Exit code 0 when no orphaned file is left. Exit code 1 when a file to delete manually is left. An IO error stops the command with exit code 2. The files that it deleted before the error stay deleted.

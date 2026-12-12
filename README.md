@@ -159,23 +159,29 @@ snapit orphans
 ```text
 orphaned: C:\src\Shop.Tests\OrderTests.Discount@level=bronze.expected.txt
 orphaned: C:\src\Shop.Tests\OrderTests.OldName.expected.txt
-Orphaned expected files: 2
+orphaned, delete manually: C:\src\Shop.Tests\Moved\CustomerTests.Summary.expected.txt
+Orphaned expected files: 3
+Orphaned expected files to delete manually: 1
 Not checked, for another environment: 3
 ```
 
 - With `--snapit-track`, each test process records the snapshots that it compares. It writes the record to its output directory when it ends. The environment variable `SNAPIT_TRACK=1` does the same. Use the variable with VSTest, and when you run an xUnit v3 test executable directly.
 - `snapit orphans [path...]` reads the records under each path, also in `bin/`. The default is the current directory. It then lists the expected files of those test projects that no snapshot used. It does not check a test project that has no record.
 - Without `--delete`, the tool only lists the files. `snapit orphans --delete` deletes them and prints `deleted:` for each one. Read the list first, and review the change with `git status` before you commit it.
+- `--delete` only deletes a file in a directory that a `Snap` call of the test project uses. The tool lists every other orphaned file with `orphaned, delete manually:`, also with `--delete`:
+  - A file in a directory of the project that no `Snap` call uses. It can be a file from another tool, for example a fixture that a test reads.
+  - A file in a snapshot directory outside the project directory. Another test project can use the same directory.
 - The tool counts three kinds of files and does not list or delete them:
   - A file for another environment. The snapshot has `PerTargetFramework`, `PerOperatingSystem` or `PerArchitecture`, and the file has another value for that part of its name.
   - A file of a test that did not run, for example a test that was skipped.
   - A file that is newer than every record of its test project. It can be the expected file of a test that you added after the last tracked run.
 - The record must come from a complete run in which every test passes. When a parameterized test runs, the tool lists the files of its cases that did not reach `Snap` as orphaned. This happens with a filter that runs only some cases, with a case that fails or is skipped before the call, with a run that stops early, and with a retry that runs only the failed tests.
 - The tool cannot protect the files of a call with a `WithName` that is not a constant. When such a call does not run, the tool lists its files as orphaned.
-- Every file in the project directory with a name like `*.expected.txt` counts as an expected file, also a file from another tool. `--delete` deletes such a file too.
-- The records must cover every test that uses the directories. Run every target framework of a test project. If two test projects put snapshots in one directory, track both.
+- Every file in the project directory with a name like `*.expected.txt` counts as an expected file, also a file from another tool. `--delete` deletes such a file when it is in a directory that a `Snap` call uses.
+- The tool needs a record of every target framework of a test project, because a test can exist in one target framework only. When a record is missing, the tool prints a warning, and `--delete` stops and deletes nothing. If the tests of a project do not run on every value of `TargetFrameworks`, set `<SnapItProjectTargetFrameworks>` in the project file to the ones that run, separated by commas.
+- If two test projects put snapshots in one directory inside a project directory, track both.
 - A record must not be older than the test assembly next to it. A test that you add after the record is not in it, so its expected file looks orphaned. For an older record the tool prints a warning, and `--delete` stops and deletes nothing. Run all tests with `--snapit-track` again then.
-- Exit codes: `0` no orphaned files, or `--delete` deleted them. `1` orphaned files found. `2` usage or IO error, no record that the tool can use, or `--delete` with a record that is too old. So a CI server can fail a build that has orphaned files.
+- Exit codes: `0` no orphaned files, or `--delete` deleted all of them. `1` orphaned files are left. `2` usage or IO error, no record that the tool can use, or `--delete` with a record that is too old or missing. So a CI server can fail a build that has orphaned files.
 
 ## File names and location
 

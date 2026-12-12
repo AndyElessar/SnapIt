@@ -31,13 +31,20 @@ public class OrphansTests
 
     private TrackedCallSite CallSite(string name) => new(Project, name);
 
-    private string Track(TrackedCallSite[] callSites, TrackedSnapshot[] snapshots, string? outputDirectory = null)
+    /// <param name="targetFrameworks">Every target framework of the project; null for the one of this record.</param>
+    private string Track(
+        TrackedCallSite[] callSites,
+        TrackedSnapshot[] snapshots,
+        string? outputDirectory = null,
+        string targetFramework = "net10.0",
+        string[]? targetFrameworks = null)
     {
         string path = Path.Combine(outputDirectory ?? OutputDirectory, "snapit", "tracked.json");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         using (FileStream stream = File.Create(path))
         {
-            new TrackingManifest([Project + Path.DirectorySeparatorChar], callSites, snapshots).Write(stream);
+            TrackedProject project = new(Project + Path.DirectorySeparatorChar, targetFramework, targetFrameworks ?? [targetFramework]);
+            new TrackingManifest([project], callSites, snapshots).Write(stream);
         }
 
         // A test run writes its record after the expected files exist; the tests here write it first
@@ -155,7 +162,8 @@ public class OrphansTests
         (int exitCode, string output, _) = Run();
 
         await Assert.That(exitCode).IsEqualTo(1);
-        await Assert.That(output).IsEqualTo($"orphaned: {renamed}\norphaned: {moved}\nOrphaned expected files: 2\n");
+        await Assert.That(output).IsEqualTo(
+            $"orphaned: {renamed}\norphaned, delete manually: {moved}\nOrphaned expected files: 2\nOrphaned expected files to delete manually: 1\n");
     }
 
     [Test]
@@ -365,7 +373,8 @@ public class OrphansTests
         (int exitCode, string output, _) = Run();
 
         await Assert.That(exitCode).IsEqualTo(1);
-        await Assert.That(output).IsEqualTo($"orphaned: {Path.Combine(shared, "A.Old.expected.txt")}\nOrphaned expected files: 1\n");
+        await Assert.That(output).IsEqualTo(
+            $"orphaned, delete manually: {Path.Combine(shared, "A.Old.expected.txt")}\nOrphaned expected files: 1\nOrphaned expected files to delete manually: 1\n");
     }
 
     [Test]
@@ -381,7 +390,8 @@ public class OrphansTests
 
         await Assert.That(exitCode).IsEqualTo(1);
         await Assert.That(output).IsEqualTo(
-            $"orphaned: {Path.Combine(shared, "A.Old.expected.txt")}\nOrphaned expected files: 1\nNot checked, the test did not run: 1\n");
+            $"orphaned, delete manually: {Path.Combine(shared, "A.Old.expected.txt")}\nOrphaned expected files: 1\n" +
+            "Orphaned expected files to delete manually: 1\nNot checked, the test did not run: 1\n");
     }
 
     [Test]
@@ -430,7 +440,7 @@ public class OrphansTests
     // ----- --delete -----
 
     [Test]
-    public async Task Delete_DeletesOnlyTheOrphanedFiles()
+    public async Task Delete_DeletesOnlyTheOrphanedFiles_InADirectoryThatASnapshotUses()
     {
         Track(
             [CallSite("A.Test"), CallSite("A.Skipped"), CallSite("A.Os")],
@@ -445,18 +455,126 @@ public class OrphansTests
 
         (int exitCode, string output, string error) = Run("--delete");
 
-        await Assert.That(exitCode).IsEqualTo(0);
+        // A file is left, so the exit code is 1
+        await Assert.That(exitCode).IsEqualTo(1);
         await Assert.That(error).IsEmpty();
         await Assert.That(output).IsEqualTo(
-            $"deleted: {old}\ndeleted: {moved}\nDeleted expected files: 2\n" +
+            $"deleted: {old}\norphaned, delete manually: {moved}\nDeleted expected files: 1\n" +
+            "Orphaned expected files to delete manually: 1\n" +
             "Not checked, for another environment: 1\nNot checked, the test did not run: 1\n");
         await Assert.That(File.Exists(old)).IsFalse();
-        await Assert.That(File.Exists(moved)).IsFalse();
-        await Assert.That(Directory.Exists(At("Old"))).IsTrue();
-        foreach (string kept in (string[])[used, skipped, current, otherEnvironment, received])
+        foreach (string kept in (string[])[used, skipped, current, otherEnvironment, received, moved])
         {
             await Assert.That(File.Exists(kept)).IsTrue();
         }
+    }
+
+    [Test]
+    public async Task Delete_NeverDeletesOutsideTheProjectDirectories()
+    {
+        // Another test project without a record can put its snapshots in the same directory
+        string shared = Path.Combine(_directory, "Shared");
+        Track([], [Used("A.Test") with { Directory = shared }]);
+        Directory.CreateDirectory(shared);
+        File.WriteAllText(Path.Combine(shared, "A.Test.expected.txt"), "");
+        string other = Path.Combine(shared, "B.Test.expected.txt");
+        File.WriteAllText(other, "");
+        File.SetLastWriteTimeUtc(other, DateTime.UtcNow.AddDays(-1));
+
+        (int exitCode, string output, _) = Run("--delete");
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(output).IsEqualTo(
+            $"orphaned, delete manually: {other}\nDeleted expected files: 0\nOrphaned expected files to delete manually: 1\n");
+        await Assert.That(File.Exists(other)).IsTrue();
+    }
+
+    [Test]
+    public async Task Delete_ThatDeletesEveryOrphanedFile_GivesExitCode0()
+    {
+        Track([CallSite("A.Test")], [Used("A.Test")]);
+        Expected("A.Test.expected.txt");
+        string old = Expected("A.Old.expected.txt");
+        Directory.CreateDirectory(At("Empty"));
+
+        (int exitCode, string output, _) = Run("--delete");
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(output).IsEqualTo($"deleted: {old}\nDeleted expected files: 1\n");
+        await Assert.That(Directory.Exists(At("Empty"))).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AProjectWithoutTheRecordOfATargetFramework_GivesAWarning_AndStopsDelete(bool delete)
+    {
+        // A test in #if NET11_0_OR_GREATER is only in the record of net11.0
+        Track([CallSite("A.Test")], [Used("A.Test")], targetFrameworks: ["net10.0", "net11.0", "net12.0"]);
+        Expected("A.Test.expected.txt");
+        string onlyInNet11 = Expected("A.OnlyInNet11.expected.txt");
+
+        (int exitCode, string output, string error) = delete ? Run("--delete") : Run();
+
+        string missing = $"'{Project}' has no tracking file for net11.0, net12.0";
+        await Assert.That(exitCode).IsEqualTo(delete ? 2 : 1);
+        await Assert.That(error).IsEqualTo(delete
+            ? $"snapit: {missing}, so --delete deletes nothing. Run the tests of every target framework with --snapit-track.\n"
+            : $"snapit: warning: {missing}. Run the tests of every target framework with --snapit-track.\n");
+        await Assert.That(output).IsEqualTo(delete ? "" : $"orphaned: {onlyInNet11}\nOrphaned expected files: 1\n");
+        await Assert.That(File.Exists(onlyInNet11)).IsTrue();
+    }
+
+    [Test]
+    public async Task TheNewestRecordOfAProject_SaysWhichTargetFrameworksItHas()
+    {
+        // The project lost net11.0. The old Release record still names it, next to an assembly that was not built again
+        string old = Track(
+            [CallSite("A.Test")], [Used("A.Test")], Path.Combine(Project, "bin", "Release", "net10.0"), targetFrameworks: ["net10.0", "net11.0"]);
+        File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-30));
+        Track([CallSite("A.Test")], [Used("A.Test")]);
+        Expected("A.Test.expected.txt");
+
+        (int exitCode, string output, string error) = Run("--delete");
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(error).IsEmpty();
+        await Assert.That(output).IsEqualTo("No orphaned expected files.\n");
+    }
+
+    [Test]
+    public async Task Delete_AlsoDeletesInADirectoryThatOnlyACallSiteNames()
+    {
+        Track([CallSite("A.Test"), new TrackedCallSite(At("Sub"), "B.Skipped")], [Used("A.Test")]);
+        Expected("A.Test.expected.txt");
+        string skipped = Expected("Sub", "B.Skipped.expected.txt");
+        string old = Expected("Sub", "B.Old.expected.txt");
+
+        (int exitCode, string output, _) = Run("--delete");
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(output).IsEqualTo($"deleted: {old}\nDeleted expected files: 1\nNot checked, the test did not run: 1\n");
+        await Assert.That(File.Exists(skipped)).IsTrue();
+    }
+
+    [Test]
+    public async Task AProjectWithTheRecordsOfAllItsTargetFrameworks_GivesNoWarning()
+    {
+        Track([CallSite("A.Test")], [Used("A.Test")], targetFrameworks: ["net10.0", "NET11.0"]);
+        Track(
+            [CallSite("A.Test"), CallSite("A.OnlyInNet11")],
+            [Used("A.Test"), Used("A.OnlyInNet11")],
+            Path.Combine(Project, "bin", "Debug", "net11.0"),
+            targetFramework: "net11.0",
+            targetFrameworks: ["net10.0", "net11.0"]);
+        Expected("A.Test.expected.txt");
+        Expected("A.OnlyInNet11.expected.txt");
+
+        (int exitCode, string output, string error) = Run("--delete");
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(error).IsEmpty();
+        await Assert.That(output).IsEqualTo("No orphaned expected files.\n");
     }
 
     [Test]
