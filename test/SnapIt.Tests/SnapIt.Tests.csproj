@@ -12,4 +12,9 @@
     <Using Include="TUnit.Assertions.Enums" />    <!-- CollectionOrdering.Matching: IsEquivalentTo ignores the order without it -->
   </ItemGroup>
 
+  <!-- TargetsTests evaluates this file. The source path is not usable: a CI build maps it to /_/ -->
+  <ItemGroup>
+    <None Include="..\..\src\SnapIt\build\SnapIt.targets" Link="SnapIt.targets" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
