@@ -858,7 +858,6 @@ The tool reads received and expected files: `.txt`, the `.json` files of `SnapJs
 - The tool targets `net11.0` only, and so does `SnapIt.Tool.Tests`, which references it.
 - The tool is a NativeAOT dotnet tool with one package for each RID (`win-x64`, `linux-x64`, `osx-arm64`) and `any` as the CoreCLR fallback. A machine without the .NET 11 runtime can still run the NativeAOT packages. Only the `any` fallback needs the runtime.
 - `InvariantGlobalization=true`: the tool only uses ordinal string operations.
-- AOT packages must be packed on the matching OS, so CI needs a matrix.
+- A NativeAOT package must be packed on the OS of its RID. So `publish.yml` packs the three packages in a matrix of Linux, Windows and macOS jobs. The Linux job also packs the library, the top-level tool package and the `any` fallback.
 - The top-level package holds no program, only the list of the four RID packages. So the publish order is: push every RID-specific package first, and the top-level package last.
-- The tool version should match the SnapIt library version. Nothing enforces this yet: neither project sets `Version`, so both are 1.0.0.
-- Only `win-x64` and `any` are packed so far, on one machine. The `linux-x64` and `osx-arm64` packages are not built yet.
+- The tool and the SnapIt library have the same version. Nerdbank.GitVersioning reads it from `version.json` for both projects.

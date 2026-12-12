@@ -155,7 +155,6 @@ The default name is `{ClassName}.{MethodName}`, followed by the arguments of a p
 | `OrderTests.Summary()` | `OrderTests.Summary.expected.txt` |
 | `OrderTests.Discount("gold")` with parameter `level` | `OrderTests.Discount@level=gold.expected.txt` |
 | `OrderTests.Mixed(2.5, "a/b")` with parameters `number`, `text` | `OrderTests.Mixed@number=2.5@text=a_b.expected.txt` |
-
 | `Shared()` in `BaseTests`, run by the subclasses `FirstTests` and `SecondTests` | `BaseTests.Shared.expected.txt` for both |
 
 Names only use characters that need no quoting in PowerShell or bash: letters and digits of any language, and `. _ - + = @`. Other characters in a value become `_`, and a value is cut at 50 characters.
