@@ -8,7 +8,7 @@ namespace SnapIt.Generator;
 /// <param name="GlobalDirectory"><c>[assembly: SnapItGlobalOptions(Directory = ...)]</c>; null when not set.</param>
 /// <param name="TargetFramework">The MSBuild <c>TargetFramework</c>; empty when unknown.</param>
 /// <param name="GlobalVariants">The <c>Per...</c> options of <c>[assembly: SnapItGlobalOptions]</c>.</param>
-/// <param name="TargetFrameworks">The MSBuild <c>TargetFrameworks</c>, separated by commas (see <c>build/SnapIt.targets</c>); empty for a project with one target framework.</param>
+/// <param name="TargetFrameworks">The target frameworks of the project, separated by commas (see <c>build/SnapIt.targets</c>); empty for a project with one target framework.</param>
 internal sealed record ProjectSettings(
     string ProjectDirectory, string? GlobalDirectory, string TargetFramework = "", VariantOptions GlobalVariants = default, string TargetFrameworks = "")
 {

@@ -34,7 +34,7 @@ public static class SnapshotTracking
     /// </summary>
     /// <param name="projectDirectory">The MSBuild <c>ProjectDir</c>; empty when unknown.</param>
     /// <param name="targetFramework">The MSBuild <c>TargetFramework</c> of this build; empty when unknown.</param>
-    /// <param name="targetFrameworks">The MSBuild <c>TargetFrameworks</c>, separated by commas; empty for one target framework.</param>
+    /// <param name="targetFrameworks">The target frameworks of the project, separated by commas (see <c>build/SnapIt.targets</c>); empty for one target framework.</param>
     /// <param name="callSites">The snapshot directory and the start of the file name of each <c>Snap</c> call.</param>
     public static void RegisterCallSites(
         string projectDirectory, string targetFramework, string targetFrameworks, Func<(string Directory, string Name)[]> callSites)
