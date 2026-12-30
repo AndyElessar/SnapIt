@@ -8,7 +8,7 @@ SnapIt is a C# snapshot testing library. It supports MSTest, TUnit, NUnit and xU
 | --- | --- |
 | Library target frameworks | `net10.0;net11.0` |
 | Test project target framework | `net10.0`. `SnapIt.TUnit.IntegrationTests` targets `net10.0;net11.0`, so each test run checks that two target frameworks run at the same time, with shared and with separate snapshot files (§7.4). `SnapIt.Tool.Tests` targets `net11.0`, like the tool (§11.5) |
-| .NET SDK | 11.0.100 (pinned in `global.json`) |
+| .NET SDK | 11.0.101 (pinned in `global.json`) |
 | Test frameworks | MSTest ≥ 4.2, TUnit (stable), NUnit and xUnit v3 |
 | Test platform | The tests of this repository run on MTP: NUnit with NUnit3TestAdapter's MTP runner (`EnableNUnitRunner=true`), xUnit v3 as `xunit.v3.mtp-v2`. VSTest works too (below). TUnit only runs on MTP |
 | MTP extension | Two command-line options, `--snapit-accept` and `--snapit-track` (§8). The generator emits them into the test assembly, so the core does not reference the platform |
