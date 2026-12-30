@@ -778,6 +778,7 @@ The diff is for a reader who only has the message. One such reader is someone wh
 - A snapshot without an expected file shows its content as added lines, with the same limit. Empty content shows no diff.
 - There is no diff when a file is larger than 1 MB. SnapIt reads both files again from disk to make the diff, and 60 lines are not worth that for a large file. The line and column are still there.
 - There is no diff when the files cannot be read again, for example because another process holds one. The failure is still a `SnapshotMismatchException`, and the message does not mention the diff.
+- SnapIt makes the diff from its temp file, before it moves that file to the received file (§8). Another process can replace the received file at any moment (§7.4), and a diff from that file could then show the content of the other process.
 - The line with the first difference stays next to the diff. It is the only place with a column, and a diff does not show a difference in white space at the end of a line.
 - There is no setting for the diff. A global setting could make parallel tests affect each other (§6.3), and the limit of 60 lines covers the worst case.
 - The text of a message is not a stable interface and can change in any version. Code must not parse it.

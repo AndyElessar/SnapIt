@@ -90,7 +90,8 @@ internal static class InMemoryComparison
             return;
         }
 
+        SnapshotMismatchException failure = SnapshotSession.Mismatch(target, tempPath, hasExpected, line, column);
         SnapshotSession.MoveToReceived(tempPath, target);
-        throw SnapshotSession.Mismatch(target, hasExpected, line, column);
+        throw failure;
     }
 }

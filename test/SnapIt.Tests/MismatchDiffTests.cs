@@ -147,6 +147,49 @@ public class MismatchDiffTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task TwoRunsOfOneSnapshot_AtTheSameTime_EachShowTheirOwnDiff(bool streamed)
+    {
+        // Two target frameworks without PerTargetFramework replace the same received file (design.md §7.4)
+        File.WriteAllText(Target.ExpectedPath, "base");
+
+        int[] wrong = await Task.WhenAll(
+            Task.Run(() => RunsWithoutTheirOwnDiff("first", streamed)),
+            Task.Run(() => RunsWithoutTheirOwnDiff("second", streamed)));
+
+        await Assert.That(wrong).IsEquivalentTo(new int[] { 0, 0 }, CollectionOrdering.Matching);
+    }
+
+    /// <summary>Fails 200 times on "base" and one more line, and counts the messages without the diff of that line.</summary>
+    private async Task<int> RunsWithoutTheirOwnDiff(string line, bool streamed)
+    {
+        string content = "base\n" + line;
+        int count = 0;
+        for (int run = 0; run < 200; run++)
+        {
+            SnapshotMismatchException? error = await Assert.ThrowsAsync<SnapshotMismatchException>(async () =>
+            {
+                if (streamed)
+                {
+                    await SnapFactory.Create(new StringReader(content), Target);
+                }
+                else
+                {
+                    await SnapFactory.Create(content, Target);
+                }
+            });
+
+            if (!error!.Message.ReplaceLineEndings("\n").Contains($"@@ -1,1 +1,2 @@\n base\n+{line}\nRun `snapit accept"))
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    [Test]
     public async Task TryAppend_FileThatCannotBeRead_AppendsNothing()
     {
         StringBuilder message = new("before");

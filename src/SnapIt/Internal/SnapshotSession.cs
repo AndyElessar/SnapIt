@@ -145,8 +145,9 @@ internal sealed class SnapshotSession : IDisposable
             return;
         }
 
+        SnapshotMismatchException failure = Mismatch(_target, _tempPath!, hasExpected, _line, _column);
         MoveToReceived(_tempPath!, _target);
-        throw Mismatch(_target, hasExpected, _line, _column);
+        throw failure;
     }
 
     /// <summary>Stops without a result: neither the content written so far nor an older received file is kept.</summary>
@@ -310,8 +311,13 @@ internal sealed class SnapshotSession : IDisposable
         }
     }
 
-    /// <summary>The failure for a missing expected file, or a mismatch at the given position.</summary>
-    public static SnapshotMismatchException Mismatch(SnapshotTarget target, bool hasExpected, long line, long column)
+    /// <summary>
+    /// The failure for a missing expected file, or a mismatch at the given position. Call it before
+    /// <see cref="MoveToReceived"/>: the diff comes from the temp file, because another process can
+    /// replace the received file at any moment (design.md §9).
+    /// </summary>
+    public static SnapshotMismatchException Mismatch(
+        SnapshotTarget target, string tempPath, bool hasExpected, long line, long column)
     {
         StringBuilder sb = new();
 
@@ -326,7 +332,7 @@ internal sealed class SnapshotSession : IDisposable
             sb.AppendLine($"  first difference at line {line}, column {column}");
         }
 
-        bool hasFullDiff = MismatchDiff.TryAppend(sb, hasExpected ? target.ExpectedPath : null, target.ReceivedPath);
+        bool hasFullDiff = MismatchDiff.TryAppend(sb, hasExpected ? target.ExpectedPath : null, tempPath);
         sb.Append(WithCiNote(hasFullDiff
             ? $"Run `snapit accept \"{target.ReceivedPath}\"` to accept it."
             : $"Run `snapit diff \"{target.ReceivedPath}\"` to see the full diff, and `snapit accept \"{target.ReceivedPath}\"` to accept it."));
