@@ -113,6 +113,7 @@ internal static class SnapCallParser
 
         ExpressionSyntax nameSyntax = GetNameSyntax(invocation);
         FileLinePositionSpan lineSpan = nameSyntax.GetLocation().GetLineSpan();
+        ITypeSymbol? objectArgument = operation is null ? null : ObjectArgumentType(target, operation);
 
         return new SnapCall(
             location.Version,
@@ -129,7 +130,8 @@ internal static class SnapCallParser
             target.Name,
             parameterList,
             argumentList,
-            operation is null ? null : GetTypeWithoutToString(target, operation),
+            objectArgument is not null && LacksToString(objectArgument) ? objectArgument.ToDisplayString() : null,
+            objectArgument is not null && IsException(objectArgument) ? objectArgument.ToDisplayString() : null,
             operation is null ? null : GetJoinedCollectionType(target, operation),
             GetDirectory(invocation.SyntaxTree.FilePath),
             className,
@@ -258,10 +260,11 @@ internal static class SnapCallParser
         && type.ContainingNamespace?.ToDisplayString() == "System.Threading.Tasks";
 
     /// <summary>
-    /// For <c>Snap(object)</c>: the display name of the argument's type when it does not override
-    /// <c>ToString()</c> (SNAP002); null otherwise, or when the type is not known at compile time.
+    /// For <c>Snap(object)</c>: the static type of the argument, which SNAP002 and SNAP014 check.
+    /// The '?' of a nullable reference type is dropped, so messages name the type itself.
+    /// Null for every other overload.
     /// </summary>
-    private static string? GetTypeWithoutToString(IMethodSymbol target, IInvocationOperation operation)
+    private static ITypeSymbol? ObjectArgumentType(IMethodSymbol target, IInvocationOperation operation)
     {
         if (target.Parameters.Length != 1
             || target.Parameters[0].Type.SpecialType != SpecialType.System_Object
@@ -270,7 +273,35 @@ internal static class SnapCallParser
             return null;
         }
 
-        return StaticArgumentType(operation) is { } type && LacksToString(type) ? type.ToDisplayString() : null;
+        return StaticArgumentType(operation)?.WithNullableAnnotation(NullableAnnotation.None);
+    }
+
+    /// <summary>
+    /// SNAP014: the type is <c>System.Exception</c> or derives from it, so its text has the stack
+    /// trace when the exception was thrown. A type parameter counts when a constraint says so.
+    /// </summary>
+    private static bool IsException(ITypeSymbol type)
+    {
+        if (type is ITypeParameterSymbol parameter)
+        {
+            return parameter.ConstraintTypes.Any(IsException);
+        }
+
+        for (ITypeSymbol? current = type; current is not null; current = current.BaseType)
+        {
+            if (current is INamedTypeSymbol
+                {
+                    Name: "Exception",
+                    Arity: 0,
+                    ContainingType: null,
+                    ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true },
+                })
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
