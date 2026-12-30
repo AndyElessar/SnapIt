@@ -67,6 +67,27 @@ public partial class SmokeTests
     [Test]
     public Task RecordToString() => Snap(Sample);
 
+    // An exception (design.md §5.6): no stack trace, although the exception was thrown
+    [Test]
+    public Task ThrownException()
+    {
+        try
+        {
+            try
+            {
+                throw new FormatException("The id 'x1' is not a number");
+            }
+            catch (FormatException inner)
+            {
+                throw new InvalidOperationException("The order cannot be loaded", inner);
+            }
+        }
+        catch (InvalidOperationException error)
+        {
+            return Snap(error);
+        }
+    }
+
     [Test]
     public Task Json() => SnapJson(Sample, OrderContext.Default.Order);
 

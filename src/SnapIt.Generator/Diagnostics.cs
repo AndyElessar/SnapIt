@@ -177,8 +177,8 @@ internal static class Diagnostics
     /// <summary>{0}: type name.</summary>
     public static readonly DiagnosticDescriptor ExceptionValue = new(
         id: "SNAP014",
-        title: "Snapshot value is an exception",
-        messageFormat: "'{0}' is an exception, and the ToString() of an exception that was thrown contains the stack trace. The stack trace has file paths and line numbers, so the snapshot would be different on each machine. Snapshot the parts that do not change, for example Snap($\"{{e.GetType()}}: {{e.Message}}\"), or pass a writer: Snap(e, (writer, v) => ...). To snapshot the text of ToString() on purpose, cast to object: Snap((object)e).",
+        title: "Interpolated string contains an exception",
+        messageFormat: "The interpolated string contains a value of type '{0}', which is an exception, and the ToString() of an exception that was thrown contains the stack trace. The stack trace has file paths and line numbers, so the snapshot would be different on each machine. Use the message, for example {{e.Message}}, or snapshot the exception by itself: Snap(e). To use the text of ToString() on purpose, write {{e.ToString()}}.",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);

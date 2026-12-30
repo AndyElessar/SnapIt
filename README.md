@@ -273,7 +273,8 @@ The tests need their source directory at run time. If you copy only the build ou
 | --- | --- |
 | `string`, `ReadOnlySpan<char>` | The text |
 | `Snap($"...")` | The text, formatted with the invariant culture |
-| Any object: `Snap(value)` | `value.ToString()`, with the invariant culture. Records work well. SNAP002 warns when the type does not override `ToString()`. SNAP014 warns when the value is an exception |
+| Any object: `Snap(value)` | `value.ToString()`, with the invariant culture. Records work well. SNAP002 warns when the type does not override `ToString()` |
+| An exception: `Snap(exception)` | The type, the message and the inner exceptions, without the stack trace |
 | `SnapJson(...)` | Indented JSON, from a value or from JSON that you already have, see [JSON](#json) |
 | `Snap(value, (writer, v) => ...)` | The text that your code writes to a `TextWriter` |
 | `Snap(value, async (writer, v, cancellationToken) => ...)` | The same with an asynchronous writer. It runs when the snapshot runs, and SnapIt compares the text while your code writes it |
@@ -292,13 +293,18 @@ SnapIt disposes a `Stream`, `TextReader` or `PipeReader` after it reads it, so `
 
 After you write to a `MemoryStream`, set `Position = 0` before you pass it. A stream that is already at its end throws `ArgumentException`, because the snapshot would be empty.
 
-Do not pass an exception to `Snap(value)`. The `ToString()` of an exception that was thrown contains the stack trace. The stack trace has file paths and line numbers, so the snapshot would be different on each machine. Snapshot the parts that do not change:
+`Snap(exception)` writes the type and the message of an exception, and then its inner exceptions:
 
-```csharp
-return Snap($"{e.GetType()}: {e.Message}");
+```text
+System.InvalidOperationException: The order cannot be loaded
+  ---> System.FormatException: The id 'x1' is not a number
 ```
 
-SNAP014 warns about an exception in `Snap(value)`. If you want the text of `ToString()` on purpose, for example for an exception that was not thrown, cast to `object`: `Snap((object)e)`.
+- SnapIt does not write the stack trace. The stack trace has file paths and line numbers, so it is different on each machine.
+- An `AggregateException` has a line for each of its inner exceptions.
+- SnapIt does not scrub a message. If a message has a value that changes, such as a path, use [`Replace`](#scrubbing-values-that-change).
+- The type of the variable decides. `Snap((object)exception)` writes the text of `ToString()`, with the stack trace.
+- In an interpolated string, `{exception}` is also the text of `ToString()`, and SNAP014 warns about it. Use `{exception.Message}` there.
 
 ### Lines
 
@@ -525,7 +531,7 @@ The generator reports mistakes at compile time:
 | SNAP011 | Warning | A parameterized test gives `WithCaseName` a constant |
 | SNAP012 | Error | An `async` lambda, a lambda that returns a task, or an `async void` method is the writer of the synchronous `Snap(value, writer)` or `SnapBinary(value, writer)`. Add a `CancellationToken` parameter and return `Task` to use the asynchronous writer |
 | SNAP013 | Error | An attribute sets `PerTargetFramework = true`, but the build does not give the target framework to the generator. Build the project with MSBuild |
-| SNAP014 | Warning | `Snap(value)` gets an exception. The `ToString()` of an exception that was thrown contains the stack trace, which is different on each machine. Snapshot the type and the message, or pass a writer |
+| SNAP014 | Warning | The interpolated string of `Snap($"...")` contains an exception. Its text there is `ToString()`, which contains the stack trace after the exception is thrown. Use `{e.Message}`, or snapshot the exception by itself with `Snap(e)` |
 
 ## License
 

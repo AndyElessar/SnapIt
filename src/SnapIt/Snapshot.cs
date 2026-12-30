@@ -59,9 +59,16 @@ public static class Snapshot
     /// Creates a snapshot of <see cref="object.ToString"/>, called with the invariant culture;
     /// <c>null</c> becomes the text <c>null</c>.
     /// SNAP002 warns when the type does not override <see cref="object.ToString"/>.
-    /// SNAP014 warns when the value is an exception, because the text of an exception that was thrown contains the stack trace.
     /// </summary>
     public static WholeSnap Snap(object? value) => throw NotIntercepted();
+
+    /// <summary>
+    /// Creates a snapshot of an exception: its type and its message, without the stack trace;
+    /// <c>null</c> becomes the text <c>null</c>. Each inner exception follows on a line that starts
+    /// with <c>---&gt;</c>, and an <see cref="AggregateException"/> has all its inner exceptions.
+    /// To snapshot the text of <see cref="Exception.ToString"/>, cast the exception to <see cref="object"/>.
+    /// </summary>
+    public static WholeSnap Snap(Exception? exception) => throw NotIntercepted();
 
     /// <summary>
     /// Creates a snapshot of the text that <paramref name="writer"/> writes for the value, for example

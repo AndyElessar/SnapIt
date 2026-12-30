@@ -117,10 +117,10 @@ The generator references `Microsoft.CodeAnalysis.CSharp` 5.0, so consumers need 
 | SNAP011 | Warning | A parameterized test (parameters other than `CancellationToken`) gives `WithCaseName` a compile-time constant, so every case gets the same file name. The message suggests building the name from the parameters, for example `WithCaseName($"after_{id}")`. The rule only checks whether the argument is constant, without flow analysis. The run-time registry (§8) also catches non-constant names that turn out equal |
 | SNAP012 | Error | The writer of the synchronous `Snap(value, writer)` or `SnapBinary(value, writer)` is an `async` lambda or an `async void` method. Both run as `async void`. The snapshot then compares what the writer wrote before its first `await` that does not complete at once, and the test can pass on incomplete content. The message suggests the asynchronous writer, which has a `CancellationToken` parameter and returns `Task` (§5.4). A lambda is found by its `async` modifier, also when the call does not bind yet. A lambda without the modifier is also reported when its expression body is a `Task` or a `ValueTask`, as in `(w, v) => WriteAsync(w, v)`: the task is thrown away. A method is only found when it is in the source code of the test project, because a referenced assembly does not say that a method is `async` |
 | SNAP013 | Error | An attribute gives a call `PerTargetFramework = true` (§7.4), but `build_property.TargetFramework` is missing, for example in a build without MSBuild. The file name needs the target framework. Without the error the call would use the shared file, and the result would depend on how the project was built. The rule does not see `PerTargetFramework()` on the builder, which throws at run time |
-| SNAP014 | Warning | The value of `Snap(object?)` is an exception: its static type is `System.Exception`, a type that derives from it, or a type parameter with such a constraint. An exception overrides `ToString()`, so SNAP002 does not report it. After an exception is thrown, its `ToString()` contains the stack trace. The stack trace has file paths and line numbers, so the snapshot would be different on each machine. The message suggests `Snap($"{e.GetType()}: {e.Message}")` or a writer, and names the cast to `object`. The rule cannot tell if the exception was thrown, so it also reports a new exception, whose text has no stack trace. It also reports an exception type that has its own `ToString()`. To snapshot that text on purpose, write `Snap((object)e)` or `Snap(e.ToString())`. Not reported: an exception in an interpolated string (`Snap($"{e}")`), and a static type of `object` or an interface |
+| SNAP014 | Warning | The interpolated string of `Snap($"...")` contains a value whose static type is an exception: `System.Exception`, a type that derives from it, or a type parameter with such a constraint. The handler formats the value with `ToString()`, which contains the stack trace after the exception is thrown. Only an exception that is the argument itself binds to `Snap(Exception?)` (§5.6). The message suggests `{e.Message}`, or `Snap(e)` for the exception by itself. The rule cannot tell if the exception was thrown, so it also reports a new exception, whose text has no stack trace. To use the text of `ToString()` on purpose, write `{e.ToString()}`. The rule reads the syntax of the argument, so it only finds a value of the interpolated string itself. It does not find a string that was made before the call (`Snap(text)`), an interpolated string that is added to another string, or a value whose static type is `object` or an interface |
 
 - Every rule that names `Snap` also covers `SnapLines`, `SnapJson` and `SnapBinary`. The messages of SNAP001, SNAP003, SNAP006, SNAP007 and SNAP009 name the method that was called.
-- SNAP002, SNAP010 and SNAP014 only check the one-argument `Snap(object?)` and `Snap(IEnumerable<string>)` overloads, so they never fire for a writer overload (§5.4, §6.4).
+- SNAP002 and SNAP010 only check the one-argument `Snap(object?)` and `Snap(IEnumerable<string>)` overloads, so they never fire for a writer overload (§5.4, §6.4).
 - A name belongs to one snapshot. A text snapshot, a JSON snapshot (`SnapJson`) and a binary snapshot with the same name count as the same snapshot, although their files differ in extension. This holds for SNAP003, SNAP007 and the run-time registry (§8). Use `WithCaseName` to keep several of them in one test.
 
 ### Generated-code-only APIs
@@ -142,7 +142,8 @@ Generated code is in the user's assembly, so the APIs it calls must be public. A
 | `TextReader` | Whole | Read asynchronously |
 | `PipeReader` | Whole | Read as UTF-8, asynchronously, the same way as `Stream` (§5.2) |
 | Interpolated string: `Snap($"...")` | Whole | Formatted with `InvariantCulture` through `InvariantInterpolatedStringHandler` (§5.3) |
-| class / struct / record: `Snap(object? value)` | Whole | Uses `ToString()` with `CultureInfo.CurrentCulture` set to `InvariantCulture` during the call (§5.3). `null` becomes the text `null`. SNAP002 warns when the type does not override `ToString()`. SNAP014 warns when the value is an exception |
+| class / struct / record: `Snap(object? value)` | Whole | Uses `ToString()` with `CultureInfo.CurrentCulture` set to `InvariantCulture` during the call (§5.3). `null` becomes the text `null`. SNAP002 warns when the type does not override `ToString()` |
+| `Exception`: `Snap(Exception? exception)` | Whole | The type, the message and the inner exceptions, without the stack trace (§5.6) |
 | `Snap<T>(T value, SnapWriter<T> writer)` | Whole | The writer turns the value into text (§5.4) |
 | `Snap<T>(T value, AsyncSnapWriter<T> writer)` | Whole | The same with an asynchronous writer, which runs when the snapshot runs (§5.4) |
 | Any byte input with an `Encoding`: `Snap(bytes, encoding)` | Whole | Decoded with that encoding instead of UTF-8 (§5.5) |
@@ -313,6 +314,38 @@ Snap(bytes, Encoding.Unicode);
   - `InvalidDataException` is not a `SnapItException`, because the error is in the input. `JsonException` for invalid JSON follows the same rule.
 - A `null` encoding throws `ArgumentNullException` at once.
 - Code-page encodings (`Encoding.GetEncoding(1252)`) need `CodePagesEncodingProvider` registered by the test project, as everywhere in .NET.
+
+### 5.6 Exceptions
+
+`Snap(Exception? exception)` writes the parts of an exception that are the same on each machine:
+
+```text
+System.AggregateException: One or more errors occurred. (a) (b)
+  ---> System.InvalidOperationException: a
+    ---> System.ArgumentException: first line
+         second line
+  ---> System.IO.IOException: b
+```
+
+- Reason: after an exception is thrown, its `ToString()` contains the stack trace. The stack trace has file paths and line numbers, so the text is different on each machine. Without this overload an exception binds to `Snap(object?)`. SNAP002 does not report that, because `Exception` overrides `ToString()`.
+- Content: for each exception, the type name, then `: ` and `Message`. When the message is empty, SnapIt writes the type name only, as `Exception.ToString()` does.
+  - The type name is `GetType().ToString()`, which `Exception.ToString()` also uses. `FullName` is not stable for a generic exception type, because it has the assembly version of each type argument.
+  - SnapIt does not write `StackTrace`, `Data`, `HResult`, `Source`, `HelpLink`, `TargetSite`, or a property of one exception type such as `ParamName`. `HResult` and `Source` can change with the platform or the assembly name. A test that needs more passes a writer (§5.4).
+  - SnapIt does not scrub the message. A message that comes from the operating system or from the runtime can be different on another system or version. `Replace` (§6.3) and the `Per...` options (§7.4) are for that.
+  - `CurrentCulture` is `InvariantCulture` while SnapIt reads the messages (§5.3), because a `Message` property can format its text when it is read.
+- Inner exceptions: an `AggregateException` gives all its `InnerExceptions`, in their order. Every other exception gives its `InnerException`. SnapIt does not sort them, because a sort would hide a change in the order.
+- Layout:
+  - Each level of inner exceptions is 2 spaces deeper. The line of an inner exception starts with `---> `, the mark that `Exception.ToString()` uses.
+  - The indent shows which exception an inner exception belongs to. `Exception.ToString()` has no indent, so the mark alone does not show that.
+  - The other lines of a message with several lines start below the type name. An empty line gets no indent, so no line ends with spaces. An editor that removes such spaces would change an expected file.
+  - Line endings are `\n` on every OS, also inside a message, for the same reason as for JSON (§5.1).
+- The static type of the argument decides, as for every overload. An exception type binds to this overload, also a type parameter with an `Exception` constraint, and a type that has an implicit conversion to `Exception`. `Snap((object)e)` and `Snap(e.ToString())` give the text of `ToString()`, for a test that needs it.
+  - The overload ignores a `ToString()` that the exception type overrides. Exception types of .NET such as `AggregateException` and `FileNotFoundException` override it and keep the stack trace, so an override does not show that the text is stable.
+  - An exception type that also fits another overload is ambiguous and does not compile (CS0121). Examples are a type that implements `IEnumerable<string>` or `IAsyncEnumerable<string>`, and a type that has an implicit conversion to `string`. Cast it to one of the two types.
+  - `null` becomes the text `null`, as for `Snap(object?)`.
+- An exception in an interpolated string does not use the overload. `Snap($"{e}")` formats it with `ToString()`, and SNAP014 (§4) reports that.
+  - The handler does not change that text. A check in the handler would use the run-time type: for a type that derives from `Exception`, the generic `AppendFormatted<T>(T)` of the handler wins over an overload for `Exception`. The rule of this section is the static type. Also, text of several lines does not fit in the middle of a line.
+- Not provided: a public method that makes this text, for use in a writer. It can be added without a breaking change.
 
 ## 6. Modes and operations
 
