@@ -11,6 +11,14 @@ public record Person(string Name, int Age);
 
 public record Price(decimal Amount);
 
+/// <summary>An exception with its own text, a generic type, and a message that is formatted when it is read.</summary>
+public class PriceError<T>(decimal amount) : Exception
+{
+    public override string Message => $"The price {amount} is too high";
+
+    public override string ToString() => "the text of ToString";
+}
+
 [JsonSerializable(typeof(Person))]
 public partial class PersonContext : JsonSerializerContext;
 
@@ -230,6 +238,135 @@ public class InputTypesTests
     public async Task NullObject_IsTheTextNull()
     {
         string received = await Received(() => SnapFactory.Create((object?)null, Target));
+
+        await Assert.That(received).IsEqualTo("null");
+    }
+
+    // Exceptions (design.md §5.6): the type, the message and the inner exceptions
+
+    [Test]
+    public async Task Exception_IsTheTypeAndTheMessage_WithoutTheStackTrace()
+    {
+        Exception thrown = Assert.Throws<InvalidOperationException>(() => throw new InvalidOperationException("The order is closed"));
+
+        string received = await Received(() => SnapFactory.Create(thrown, Target));
+
+        await Assert.That(thrown.StackTrace).IsNotNull();
+        await Assert.That(received).IsEqualTo("System.InvalidOperationException: The order is closed");
+    }
+
+    [Test]
+    public async Task Exception_HasItsInnerExceptions_EachLevelDeeper()
+    {
+        Exception error = new InvalidOperationException("outer", new ArgumentException("middle", "id", new FormatException("inner")));
+
+        string received = await Received(() => SnapFactory.Create(error, Target));
+
+        await Assert.That(received).IsEqualTo(
+            "System.InvalidOperationException: outer\n" +
+            "  ---> System.ArgumentException: middle (Parameter 'id')\n" +
+            "    ---> System.FormatException: inner");
+    }
+
+    [Test]
+    public async Task AggregateException_HasAllItsInnerExceptions_InOrder()
+    {
+        Exception error = new AggregateException(
+            "several",
+            new InvalidOperationException("a", new ArgumentException("deep")),
+            new IOException("b"));
+
+        string received = await Received(() => SnapFactory.Create(error, Target));
+
+        await Assert.That(received).IsEqualTo(
+            "System.AggregateException: several (a) (b)\n" +
+            "  ---> System.InvalidOperationException: a\n" +
+            "    ---> System.ArgumentException: deep\n" +
+            "  ---> System.IO.IOException: b");
+    }
+
+    [Test]
+    public async Task Exception_MessageWithSeveralLines_IsIndentedBelowTheTypeName_WithOneLineEnding()
+    {
+        Exception error = new InvalidOperationException("first\r\nsecond", new IOException("third\rfourth\nfifth"));
+
+        string received = await Received(() => SnapFactory.Create(error, Target));
+
+        await Assert.That(received).IsEqualTo(
+            "System.InvalidOperationException: first\n" +
+            "second\n" +
+            "  ---> System.IO.IOException: third\n" +
+            "       fourth\n" +
+            "       fifth");
+    }
+
+    [Test]
+    public async Task Exception_EmptyLineOfAMessage_HasNoIndent()
+    {
+        Exception error = new InvalidOperationException("outer", new IOException("first\n\nthird\r\n", new FormatException("inner")));
+
+        string received = await Received(() => SnapFactory.Create(error, Target));
+
+        await Assert.That(received).IsEqualTo(
+            "System.InvalidOperationException: outer\n" +
+            "  ---> System.IO.IOException: first\n" +
+            "\n" +
+            "       third\n" +
+            "\n" +
+            "    ---> System.FormatException: inner");
+    }
+
+    /// <summary>The example of design.md §5.6. The message of an AggregateException has the messages of its inner exceptions.</summary>
+    [Test]
+    public async Task AggregateException_InsideAnother_AndWithoutInnerExceptions()
+    {
+        Exception error = new AggregateException(
+            new InvalidOperationException("a", new ArgumentException("first line\nsecond line")),
+            new AggregateException("nested", new IOException("b")),
+            new AggregateException("empty"));
+
+        string received = await Received(() => SnapFactory.Create(error, Target));
+
+        await Assert.That(received).IsEqualTo(
+            "System.AggregateException: One or more errors occurred. (a) (nested (b)) (empty)\n" +
+            "  ---> System.InvalidOperationException: a\n" +
+            "    ---> System.ArgumentException: first line\n" +
+            "         second line\n" +
+            "  ---> System.AggregateException: nested (b)\n" +
+            "    ---> System.IO.IOException: b\n" +
+            "  ---> System.AggregateException: empty");
+    }
+
+    [Test]
+    public async Task Exception_WithoutMessage_IsTheTypeOnly()
+    {
+        string received = await Received(() => SnapFactory.Create(new InvalidOperationException(""), Target));
+
+        await Assert.That(received).IsEqualTo("System.InvalidOperationException");
+    }
+
+    [Test]
+    public async Task Exception_IgnoresItsToString_AndNamesAGenericTypeWithoutTheAssembly()
+    {
+        CultureInfo.CurrentCulture = German;
+
+        string received = await Received(() => SnapFactory.Create(new PriceError<int>(12.5m), Target));
+
+        await Assert.That(received).IsEqualTo("SnapIt.Tests.PriceError`1[System.Int32]: The price 12.5 is too high");
+    }
+
+    [Test]
+    public async Task ExceptionAsObject_UsesToString()
+    {
+        string received = await Received(() => SnapFactory.Create((object)new PriceError<int>(1), Target));
+
+        await Assert.That(received).IsEqualTo("the text of ToString");
+    }
+
+    [Test]
+    public async Task NullException_IsTheTextNull()
+    {
+        string received = await Received(() => SnapFactory.Create((Exception?)null, Target));
 
         await Assert.That(received).IsEqualTo("null");
     }

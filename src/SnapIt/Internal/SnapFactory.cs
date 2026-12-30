@@ -173,6 +173,14 @@ public static class SnapFactory
         return new(value?.ToString() ?? "null", target);
     }
 
+    /// <summary>The type, the message and the inner exceptions, without the stack trace (design.md §5.6).</summary>
+    public static WholeSnap Create(Exception? exception, SnapshotTarget target)
+    {
+        // A Message property can format its text when it is read
+        using InvariantCultureScope scope = InvariantCultureScope.Enter();
+        return new(exception is null ? "null" : ExceptionText.Format(exception), target);
+    }
+
     // JSON inputs (design.md §5.1): always indented, in .json files. Invalid JSON throws JsonException.
 
     /// <summary>The whole text must be one JSON value.</summary>

@@ -10,7 +10,7 @@ namespace SnapIt.Generator;
 /// <param name="FactoryMethod">The <c>SnapFactory</c> method the interceptor calls.</param>
 /// <param name="EntryName">The method that was called (<c>Snap</c>, <c>SnapLines</c>, <c>SnapJson</c> or <c>SnapBinary</c>), for messages.</param>
 /// <param name="TypeWithoutToString">For <c>Snap(object)</c>: the argument type when it does not override ToString (SNAP002).</param>
-/// <param name="ExceptionType">For <c>Snap(object)</c>: the argument type when it is an exception (SNAP014).</param>
+/// <param name="ExceptionType">For <c>Snap($"...")</c>: the type of the first interpolated value that is an exception (SNAP014).</param>
 /// <param name="JoinedCollectionType">For <c>Snap(IEnumerable&lt;string&gt;)</c>: the argument type when it is a collection whose elements are joined (SNAP010).</param>
 /// <param name="MethodKey">Identifies the enclosing method, to find several calls in one method (SNAP003).</param>
 /// <param name="IsTestMethod">Whether the enclosing method is a test method.</param>
