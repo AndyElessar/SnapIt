@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 
 namespace SnapIt.Generator.Tests;
 
-/// <summary>Every Snap overload is intercepted with code that compiles (design.md §5), and SNAP002.</summary>
+/// <summary>Every Snap overload is intercepted with code that compiles (design.md §5), SNAP002 and SNAP014.</summary>
 public class InputTypesTests
 {
     [Test]
@@ -295,7 +295,6 @@ public class InputTypesTests
     [Test]
     [Arguments("record Rec(int A);", "new Rec(1)")]
     [Arguments("class WithToString { public override string ToString() => \"x\"; }", "new WithToString()")]
-    [Arguments("class Derived : System.Exception { }", "new Derived()")]
     [Arguments("enum Color { Red }", "Color.Red")]
     [Arguments("", "42")]
     [Arguments("", "(object)new int[0]")]
@@ -310,6 +309,91 @@ public class InputTypesTests
             {
                 [TUnit.Core.Test]
                 public Task Method() => Snap({{value}});
+            }
+            """);
+
+        await Assert.That(result.GeneratorDiagnostics).IsEmpty();
+        await Assert.That(result.CompilationErrors).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("", "new System.InvalidOperationException(\"x\")", "System.InvalidOperationException")]
+    [Arguments("class Derived : System.Exception { }", "new Derived()", "Derived")]
+    [Arguments("class Custom : System.Exception { public override string ToString() => \"x\"; }", "new Custom()", "Custom")]
+    [Arguments("static class Holder { public static System.Exception? Last; }", "Holder.Last", "System.Exception")]
+    public async Task Exception_ReportsSnap014(string declaration, string value, string type)
+    {
+        GeneratorHarness.Result result = GeneratorHarness.Run($$"""
+            {{declaration}}
+            public class MyTest
+            {
+                [TUnit.Core.Test]
+                public Task Method() => Snap({{value}});
+            }
+            """);
+
+        // The only diagnostic: an exception overrides ToString, so SNAP002 does not see it
+        Diagnostic diagnostic = result.GeneratorDiagnostics.Single();
+        await Assert.That(diagnostic.Id).IsEqualTo("SNAP014");
+        await Assert.That(diagnostic.GetMessage()).StartsWith($"'{type}' is an exception");
+        await Assert.That(diagnostic.GetMessage()).Contains("Snap($\"{e.GetType()}: {e.Message}\")");
+        await Assert.That(diagnostic.GetMessage()).Contains("Snap(e, (writer, v) => ...)");
+        await Assert.That(diagnostic.GetMessage()).Contains("Snap((object)e)");
+        await Assert.That(diagnostic.Severity).IsEqualTo(DiagnosticSeverity.Warning);
+        // A warning only: the call is still intercepted
+        await Assert.That(result.GeneratedSource).IsNotNull();
+    }
+
+    [Test]
+    public async Task TypeParameterWithExceptionConstraint_ReportsSnap014()
+    {
+        GeneratorHarness.Result result = GeneratorHarness.Run("""
+            public class MyTest
+            {
+                [TUnit.Core.Test]
+                public Task Method() => Check(new System.ArgumentException("x"));
+
+                static Task Check<T>(T? error) where T : System.Exception => Snap(error).WithName("error");
+            }
+            """);
+
+        Diagnostic diagnostic = result.GeneratorDiagnostics.Single();
+        await Assert.That(diagnostic.Id).IsEqualTo("SNAP014");
+        await Assert.That(diagnostic.GetMessage()).StartsWith("'T' is an exception");
+    }
+
+    /// <summary>
+    /// The forms that the message of SNAP014 names, the forms that the rule does not see (design.md §4),
+    /// and types that only have the name of <c>System.Exception</c>.
+    /// </summary>
+    [Test]
+    [Arguments("Snap($\"{Error.GetType()}: {Error.Message}\")")]
+    [Arguments("Snap(Error, (writer, v) => writer.Write(v.Message))")]
+    [Arguments("Snap(Error.Message)")]
+    [Arguments("Snap((object)Error)")]
+    [Arguments("Snap(Error.ToString())")]
+    [Arguments("Snap($\"{Error}\")")]
+    [Arguments("Snap((System.Runtime.Serialization.ISerializable)Error)")]
+    [Arguments("Any(Error)")]
+    [Arguments("Snap(new System.Outer.Exception())")]
+    [Arguments("Snap(new System.Exception<int>())")]
+    public async Task ExceptionInAnotherForm_DoesNotReportSnap014(string call)
+    {
+        GeneratorHarness.Result result = GeneratorHarness.Run($$"""
+            public class MyTest
+            {
+                static readonly System.Exception Error = new System.InvalidOperationException("x");
+
+                [TUnit.Core.Test]
+                public Task Method() => {{call}};
+
+                static Task Any<T>(T value) => Snap(value).WithName("any");
+            }
+
+            namespace System
+            {
+                public class Outer { public class Exception { public override string ToString() => "x"; } }
+                public class Exception<T> { public override string ToString() => "x"; }
             }
             """);
 

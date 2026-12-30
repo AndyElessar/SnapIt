@@ -273,7 +273,7 @@ The tests need their source directory at run time. If you copy only the build ou
 | --- | --- |
 | `string`, `ReadOnlySpan<char>` | The text |
 | `Snap($"...")` | The text, formatted with the invariant culture |
-| Any object: `Snap(value)` | `value.ToString()`, with the invariant culture. Records work well. SNAP002 warns when the type does not override `ToString()` |
+| Any object: `Snap(value)` | `value.ToString()`, with the invariant culture. Records work well. SNAP002 warns when the type does not override `ToString()`. SNAP014 warns when the value is an exception |
 | `SnapJson(...)` | Indented JSON, from a value or from JSON that you already have, see [JSON](#json) |
 | `Snap(value, (writer, v) => ...)` | The text that your code writes to a `TextWriter` |
 | `Snap(value, async (writer, v, cancellationToken) => ...)` | The same with an asynchronous writer. It runs when the snapshot runs, and SnapIt compares the text while your code writes it |
@@ -291,6 +291,14 @@ Asynchronous sources take a cancellation token: `await Snap(stream).WithCancella
 SnapIt disposes a `Stream`, `TextReader` or `PipeReader` after it reads it, so `return Snap(File.OpenRead(path));` needs no `using`. Do not add one: SnapIt reads the source after the test method returns, and a `using` would close it too early.
 
 After you write to a `MemoryStream`, set `Position = 0` before you pass it. A stream that is already at its end throws `ArgumentException`, because the snapshot would be empty.
+
+Do not pass an exception to `Snap(value)`. The `ToString()` of an exception that was thrown contains the stack trace. The stack trace has file paths and line numbers, so the snapshot would be different on each machine. Snapshot the parts that do not change:
+
+```csharp
+return Snap($"{e.GetType()}: {e.Message}");
+```
+
+SNAP014 warns about an exception in `Snap(value)`. If you want the text of `ToString()` on purpose, for example for an exception that was not thrown, cast to `object`: `Snap((object)e)`.
 
 ### Lines
 
@@ -517,6 +525,7 @@ The generator reports mistakes at compile time:
 | SNAP011 | Warning | A parameterized test gives `WithCaseName` a constant |
 | SNAP012 | Error | An `async` lambda, a lambda that returns a task, or an `async void` method is the writer of the synchronous `Snap(value, writer)` or `SnapBinary(value, writer)`. Add a `CancellationToken` parameter and return `Task` to use the asynchronous writer |
 | SNAP013 | Error | An attribute sets `PerTargetFramework = true`, but the build does not give the target framework to the generator. Build the project with MSBuild |
+| SNAP014 | Warning | `Snap(value)` gets an exception. The `ToString()` of an exception that was thrown contains the stack trace, which is different on each machine. Snapshot the type and the message, or pass a writer |
 
 ## License
 

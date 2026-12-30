@@ -30,6 +30,11 @@ internal static class Diagnostics
                 yield return new DiagnosticInfo(ParameterWithoutToString, call.Source, parameter.Name, parameter.Type);
             }
 
+            if (call.ExceptionType is not null)
+            {
+                yield return new DiagnosticInfo(ExceptionValue, call.Source, call.ExceptionType);
+            }
+
             if (call.JoinedCollectionType is not null)
             {
                 yield return new DiagnosticInfo(JoinedCollection, call.Source, call.JoinedCollectionType);
@@ -167,5 +172,14 @@ internal static class Diagnostics
         messageFormat: "This {0} call has PerTargetFramework, but SnapIt cannot read the target framework of the project, so it cannot name the snapshot file. Build the project with MSBuild, or make the 'TargetFramework' property visible to the compiler as 'build_property.TargetFramework'.",
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    /// <summary>{0}: type name.</summary>
+    public static readonly DiagnosticDescriptor ExceptionValue = new(
+        id: "SNAP014",
+        title: "Snapshot value is an exception",
+        messageFormat: "'{0}' is an exception, and the ToString() of an exception that was thrown contains the stack trace. The stack trace has file paths and line numbers, so the snapshot would be different on each machine. Snapshot the parts that do not change, for example Snap($\"{{e.GetType()}}: {{e.Message}}\"), or pass a writer: Snap(e, (writer, v) => ...). To snapshot the text of ToString() on purpose, cast to object: Snap((object)e).",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 }
