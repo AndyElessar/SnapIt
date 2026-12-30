@@ -12,6 +12,7 @@ public class OrderTests
 
 - One package, `SnapIt`, for TUnit, MSTest, NUnit and xUnit v3.
 - File names come from the test class, the test method and the test's arguments. A source generator works them out at compile time. SnapIt uses no reflection and no stack traces to find them.
+- Tests can run in parallel. Two tests never write to the same open file.
 - Compatible with NativeAOT, and no third-party dependencies.
 - Snapshot files are plain UTF-8 text files that read well in a code review.
 
