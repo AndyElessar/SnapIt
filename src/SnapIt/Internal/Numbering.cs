@@ -84,6 +84,8 @@ internal sealed partial class Numbering(string name, Func<Match, string>? key = 
 
         // The fraction stays text, so more than the 7 digits of a tick are kept
         long ticks = local.Ticks - (minutes * TimeSpan.TicksPerMinute);
-        return string.Concat(ticks.ToString(CultureInfo.InvariantCulture), ".", fraction);
+        Span<char> text = stackalloc char[20];   // The longest long, with its sign
+        ticks.TryFormat(text, out int length, provider: CultureInfo.InvariantCulture);
+        return string.Concat(text[..length], ".", fraction);
     }
 }
