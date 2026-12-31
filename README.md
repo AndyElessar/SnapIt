@@ -364,12 +364,18 @@ public partial class LogTests
     public Task Log() =>
         Snap(log)
             .ScrubGuids()                                      // Guid_1, Guid_2, ...
+            .ScrubDateTimes()                                  // DateTime_1, DateTime_2, ...
             .Replace(Time, "<time>")
             .Replace(Environment.MachineName, "<machine>");
 }
 ```
 
 - `ScrubGuids()` gives the same GUID the same number, so the snapshot still shows which IDs are equal.
+- `ScrubDateTimes()` does the same for ISO 8601 date-times such as `2026-12-31T18:48:11.877Z`. System.Text.Json and the `"O"` format string write this format. It does not match other date formats, and it does not match a date without a time. Use `Replace` for those.
+  - The same instant gets the same number, also when the offset is different (`18:48:11Z` and `02:48:11+08:00` of the next day). A value without an offset is compared as text.
+  - In an interpolated string, write `{created:O}`. Without a format, .NET writes `12/31/2026 18:48:11`, and `ScrubDateTimes()` does not match that.
+  - Call it before a `Replace` that matches a part of a date-time, such as `Time` above.
+  - Two values that the code reads from the clock one after the other can be equal in one run and different in the next. Then the numbers change. For such values, use a fixed `TimeProvider`, or `Replace` with one placeholder.
 - `Replace` takes a `Regex` and a replacement, a `Regex` and a `MatchEvaluator`, or two plain strings.
 - To share scrubbers between tests, put them in an array of `Replacement` and pass it to `Replace`:
 
@@ -377,6 +383,7 @@ public partial class LogTests
   public static readonly Replacement[] Scrubbers =
   [
       Replacement.Guids,
+      Replacement.DateTimes,
       new(Time, "<time>"),
       new(Environment.MachineName, "<machine>"),
   ];
@@ -439,7 +446,7 @@ public Task Sorted() => SnapJson(body, SnapJsonOptions.SortKeys);
 
 `SortKeys` sorts the properties of every object by name, also in nested objects and in objects inside arrays. The comparison is ordinal, so upper-case letters come before lower-case letters. Array elements keep their order.
 
-`From`, `To`, `Split`, `Replace` and the other steps work on the indented text, as they do after `Snap`. The file keeps the `.json` extension, also when the content that is left is not valid JSON.
+`From`, `To`, `Split`, `Replace` and the other steps work on the indented text, as they do after `Snap`. For example, `SnapJson(order, MyJsonContext.Default.Order).ScrubDateTimes()` masks every date-time in the JSON. The file keeps the `.json` extension, also when the content that is left is not valid JSON.
 
 To leave out a property or change a value, add a modifier to the resolver. This needs no SnapIt API:
 

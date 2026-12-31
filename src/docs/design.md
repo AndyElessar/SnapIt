@@ -152,7 +152,7 @@ JSON inputs use `SnapJson` and are listed in §5.1. Binary inputs use `SnapBinar
 
 - `IEnumerable<ReadOnlySpan<...>>` is not supported. Iterators cannot yield ref structs (CS9267), so such sources are rarely practical. Use the `ReadOnlyMemory` versions.
 - The `ToString()` overload takes `object?`, not a generic `T`. A generic `Snap<T>(T)` would win overload resolution for every argument (identity conversion). A `List<string>` would then print its type name instead of using the `IEnumerable<string>` overload.
-- SnapIt reads synchronous sources into memory before it compares, because whole mode needs the full content for `FromIndex`/`ToIndex`. It streams asynchronous sources chunk by chunk, unless `FromIndex`/`ToIndex`, `Replace`/`ScrubGuids` or `Split` need the full content (§6.1).
+- SnapIt reads synchronous sources into memory before it compares, because whole mode needs the full content for `FromIndex`/`ToIndex`. It streams asynchronous sources chunk by chunk, unless `FromIndex`/`ToIndex`, `Replace`/`ScrubGuids`/`ScrubDateTimes` or `Split` need the full content (§6.1).
 - SnapIt reads synchronous sources when `Snap()` is called, not when the snapshot runs. Only the comparison is lazy (§3).
   - At the call, SnapIt enumerates an `IEnumerable`, calls `ToString()`, serializes JSON and decodes UTF-8. `FromIndex`/`ToIndex` callbacks and `Replace` also run at once, so a `RegexMatchTimeoutException` comes from there.
   - So the `Snap()` call itself throws an exception that happens while reading, such as an iterator that throws or invalid JSON. Asynchronous sources return it as a faulted `Task`.
@@ -352,9 +352,9 @@ System.AggregateException: One or more errors occurred. (a) (b)
 A text builder has two states (binary snapshots have their own builders, §6.4). The type system limits which operations each state allows, so misuse fails at compile time:
 
 ```text
-Snap(x)         → whole mode  WholeSnap / AsyncWholeSnap : .Split() / From/To (string) / FromIndex/ToIndex / Replace / ScrubGuids / With*
+Snap(x)         → whole mode  WholeSnap / AsyncWholeSnap : .Split() / From/To (string) / FromIndex/ToIndex / Replace / ScrubGuids / ScrubDateTimes / With*
                                                            (async only) .WithCancellation
-  .Split(...)   → line mode   LineSnap / AsyncLineSnap   : Include / Exclude / From/To (LinePredicate) / Replace / ScrubGuids / With*
+  .Split(...)   → line mode   LineSnap / AsyncLineSnap   : Include / Exclude / From/To (LinePredicate) / Replace / ScrubGuids / ScrubDateTimes / With*
 ```
 
 All operations form a pipeline in call order. `From`/`To` always keep their markers (both ends inclusive) in both modes. Only `ToIndex` has an exclusive end, and its name says that it works on an index.
@@ -429,6 +429,7 @@ The line mode builders also have `From(string)` and `To(string)`, but code canno
 - `Replace(Regex regex, MatchEvaluator evaluator)`: same semantics as `Regex.Replace(string, MatchEvaluator)`, for replacements that are computed from the match. The caller owns any state that the evaluator keeps. In line mode SnapIt calls it for the matches of every line, and a builder that runs twice calls it twice.
 - `Replace(params ReadOnlySpan<Replacement> replacements)`: applies reusable replacements in order (see "Sharing scrubbers" below). The same as calling `Replace` once for each.
 - `ScrubGuids()`: replaces GUIDs with numbered placeholders (see "Built-in scrubbers" below).
+- `ScrubDateTimes()`: replaces ISO 8601 date-times with numbered placeholders (see "Built-in scrubbers" below).
 - Argument checks: a `null` `regex`, `replacement`, `newValue`, `evaluator` or `Replacement` throws `ArgumentNullException`. An empty or `null` `oldValue` throws `ArgumentException`. (`string.Replace` treats a `null` new value as empty, but SnapIt rejects `null` everywhere.)
 - No match is not an error: content without a GUID is normal for a GUID scrubber. (Missing `From`/`To` markers fail because the output would be wrong.)
 - `Replace` runs in call order with the other steps, and later steps see the replaced content. `.Replace(...).From("x")` searches the replaced content, and `.From("x").Replace(...)` only replaces inside what `From` kept.
@@ -441,11 +442,23 @@ The line mode builders also have `From(string)` and `To(string)`, but code canno
 - Sharing scrubbers: a `Replacement` holds one replacement and works on all four text builders. So a set of scrubbers is one `static readonly Replacement[]` that every test passes to `Replace` (example in the README).
   - The builders are different types (two of them ref structs), so one extension method cannot cover all of them. That is why `Replacement` exists. There is no global setting, because parallel tests could affect each other.
   - A `Replacement` is immutable, so tests that run in parallel can share it. It checks its arguments when it is created. On each builder it does exactly what the matching `Replace` overload does there.
-- Built-in scrubbers: `ScrubGuids()` on all four text builders, and `Replacement.Guids` for a shared array.
+- Built-in scrubbers: `ScrubGuids()` and `ScrubDateTimes()` on all four text builders, and `Replacement.Guids` and `Replacement.DateTimes` for a shared array.
   - Each GUID becomes `Guid_1`, `Guid_2`, ... in order of first appearance. The same GUID always gets the same number (ignoring case), so the snapshot still shows that two places hold the same ID. The format follows Verify, and needs no quoting anywhere.
   - Only the hyphenated form is matched (`3f2a8c1e-...`, 8-4-4-4-12 hex digits), and only when it is not part of a longer run of letters or digits. An underscore can touch it (`id_3f2a8c1e-...`), which `\b` would not allow. The 32-digit form without hyphens is not matched, because it cannot be told from a hash. Braces around a GUID stay.
-  - Numbering starts again for each call and each run. It covers the whole content in whole mode and all lines in line mode. A builder that is reused does not continue the numbers of an earlier run. `Replacement.Guids` is one shared instance, and its numbering state is created for each run.
-  - Dates are not scrubbed: there are too many formats, and they depend on culture. Use `Replace(regex, "<date>")`.
+  - Numbering starts again for each call and each run. It covers the whole content in whole mode and all lines in line mode. A builder that is reused does not continue the numbers of an earlier run. `Replacement.Guids` and `Replacement.DateTimes` are shared instances, and their numbering state is created for each run.
+  - Each date-time becomes `DateTime_1`, `DateTime_2`, ... by the same rules. GUIDs and date-times are counted separately.
+  - Only ISO 8601 date-times are matched: `yyyy-MM-ddTHH:mm:ss`, then an optional fraction of any length, then an optional `Z` or offset (`+08:00` or `+0800`). System.Text.Json writes this format, and so do the `"O"` and `"s"` format strings. The format does not depend on the culture.
+    - As for a GUID, the match must not be part of a longer run of letters or digits. The fraction is never split to get a match: `2026-12-31T18:48:11.5x` is not matched, because a match up to the seconds would leave `.5x` in the snapshot. An offset that a letter or digit follows is not part of the match: `...11+08:00x` becomes `DateTime_1+08:00x`.
+    - A comma does not start a fraction, although ISO 8601 permits it. In `2026-12-31T18:48:11,200,OK` the `200` can be the next field, and SnapIt must not remove it.
+    - A sign that starts the next date is not an offset: `2026-12-31T18:48:11-2027-01-01T00:00:00` becomes `DateTime_1-DateTime_2`.
+    - The plus sign of an offset can be `\u002B`. The default encoder of System.Text.Json writes it that way inside a JSON string. Other encodings of the plus sign (HTML, URL) are not matched as an offset, so the offset stays in the snapshot.
+    - SnapIt checks the shape only, so `9999-99-99T99:99:99` also matches. A default value (`0001-01-01T00:00:00`) is replaced like every other value.
+    - `Snap($"{created}")` writes the format of the invariant culture (§5.3), which is not matched. Write `{created:O}`.
+  - Other date formats are not matched: there are too many, and they depend on the culture. The same applies to a time without a date, a space in place of `T`, and a time without seconds. A date without a time (`2026-12-31`) is not matched either, because it is often stable data, such as a birthday. Use `Replace(regex, "<date>")` for these.
+  - A date-time with `Z` or an offset is an instant, and the same instant always gets the same number. So `2026-12-31T18:48:11Z`, `2026-12-31T18:48:11+00:00` and `2027-01-01T02:48:11+08:00` share one number. If SnapIt compared the text, the numbers would depend on the time zone of the machine.
+    - A date-time without an offset has no instant. SnapIt compares its text, and it is never equal to a date-time with an offset. The same applies to a date-time whose date or time fields are out of range.
+    - Zeros at the end of the fraction are ignored: `"O"` always writes 7 digits, and System.Text.Json drops the zeros at the end. The other digits are compared as text, so digits after the seventh also count.
+  - The numbers are stable only when the test fixes which date-times are equal. Two values that the code reads from the clock one after the other can be equal in one run and different in the next. Then the numbers change. For such values, use a fixed `TimeProvider`, or `Replace(regex, "<date>")`. GUIDs do not have this problem, because two new GUIDs are never equal.
 - "Ignore whitespace" and similar comparison options are not separate flags. Use `Replace`.
 
 ### 6.4 Binary mode (`SnapBinary`)
@@ -630,7 +643,7 @@ A test project with several target frameworks runs one test process for each, an
 ## 8. Comparison flow
 
 1. SnapIt runs the pipeline and compares. There are two paths, with the same normalization, result, message and received file. Equivalence tests check this.
-   - In memory: synchronous sources, and asynchronous sources that `Split`, `FromIndex`/`ToIndex` or `Replace`/`ScrubGuids` read whole.
+   - In memory: synchronous sources, and asynchronous sources that `Split`, `FromIndex`/`ToIndex` or `Replace`/`ScrubGuids`/`ScrubDateTimes` read whole.
      - SnapIt compares the content with the expected file block by block. The expected file is never in memory as a whole, and a match allocates almost nothing whatever the size of the content.
      - The result is the same as normalizing both sides (§7.3), dropping one final `\n` from each and comparing them whole.
      - A byte order mark in the expected file selects its encoding (UTF-8, UTF-16 or UTF-32). Without one the file is UTF-8.

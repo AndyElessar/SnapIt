@@ -207,6 +207,13 @@ public partial class SmokeTests
             .Replace(Replacement.Guids, new Replacement("a", "A"))
             .Exclude(Line.StartsWith("b"));
 
+    // The date-time regex is source-generated in SnapIt itself
+    [Test]
+    public Task ScrubDateTimes() =>
+        Snap($"a {DateTime.UtcNow:O}\nb 2026-12-31T18:48:11+08:00\nc 2026-12-31T18:48:11+08:00")
+            .Split()
+            .Replace(Replacement.DateTimes);
+
     // Asynchronous inputs
 
     private static async IAsyncEnumerable<string> StreamTokens()

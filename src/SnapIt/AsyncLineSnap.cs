@@ -63,7 +63,10 @@ public readonly struct AsyncLineSnap
     }
 
     /// <inheritdoc cref="LineSnap.ScrubGuids"/>
-    public AsyncLineSnap ScrubGuids() => Add(LineFilter.ForNumbered(Numbering.Guid, "Guid"));
+    public AsyncLineSnap ScrubGuids() => Add(LineFilter.ForNumbered(Numbering.Guid, Numbering.ForGuids));
+
+    /// <inheritdoc cref="LineSnap.ScrubDateTimes"/>
+    public AsyncLineSnap ScrubDateTimes() => Add(LineFilter.ForNumbered(Numbering.IsoDateTime, Numbering.ForDateTimes));
 
     /// <inheritdoc cref="WholeSnap.WithName"/>
     public AsyncLineSnap WithName(string name) => new(State with { Target = State.Target.WithName(name) });

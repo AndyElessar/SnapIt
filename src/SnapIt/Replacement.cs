@@ -35,7 +35,10 @@ public sealed class Replacement
     }
 
     /// <summary>The same as <c>ScrubGuids()</c>. Numbering starts again for each snapshot.</summary>
-    public static Replacement Guids { get; } = new(s => s.ScrubGuids(), LineFilter.ForNumbered(Numbering.Guid, "Guid"));
+    public static Replacement Guids { get; } = new(s => s.ScrubGuids(), LineFilter.ForNumbered(Numbering.Guid, Numbering.ForGuids));
+
+    /// <summary>The same as <c>ScrubDateTimes()</c>. Numbering starts again for each snapshot.</summary>
+    public static Replacement DateTimes { get; } = new(s => s.ScrubDateTimes(), LineFilter.ForNumbered(Numbering.IsoDateTime, Numbering.ForDateTimes));
 
     /// <summary>The whole-mode step.</summary>
     internal Func<WholeSnap, WholeSnap> Whole { get; }
