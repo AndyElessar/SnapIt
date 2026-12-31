@@ -34,7 +34,7 @@ dotnet tool install -g SnapIt.Tool
 
 The package adds `using static SnapIt.Snapshot;` to the project, so `Snap(...)` needs no `using`. Set `<SnapItImplicitUsings>false</SnapItImplicitUsings>` in the project file to turn this off. Types such as `Line` and `Replacement` need `using SnapIt;`.
 
-`SnapIt.Tool` is the `snapit` command that shows and accepts snapshots. It is optional: you can also rename the files by hand.
+`SnapIt.Tool` is the [`snapit` command](#the-snapit-tool) that shows and accepts snapshots. It is optional: you can also rename the files by hand.
 
 ## The first snapshot
 
@@ -113,78 +113,6 @@ Add the received files to `.gitignore`, and mark binary snapshots as binary in `
 
 If a tool formats the JSON files of your repository (Prettier, for example), tell it to ignore `*.expected.json`. A formatter can put a short array on one line, and then the snapshot no longer matches.
 
-## The `snapit` tool
-
-```shell
-snapit diff [--filter <pattern>] [path...]        # show how received snapshots differ from expected ones
-snapit accept [--filter <pattern>] [path...]      # rename received snapshots to expected, replacing the expected files
-snapit orphans [--delete] [--strict] [path...]    # list expected files that no test uses, or delete them
-```
-
-Each `path` is a directory or one received or expected file. The tool searches a directory recursively, except for `bin/` and `obj/`. The default is the current directory.
-
-`--filter` keeps the snapshots whose name matches a pattern. The name is the file name without `.received` and the extension. `*` matches any number of characters, `?` matches one, and the tool ignores case. The pattern must match the whole name:
-
-```shell
-snapit accept --filter "OrderTests.*"      # every snapshot of OrderTests
-snapit diff --filter "*@level=gold" test   # one case of a parameterized test, under test/
-```
-
-```text
---- expected: C:\src\Shop.Tests\OrderTests.Summary.expected.txt
-+++ received: C:\src\Shop.Tests\OrderTests.Summary.received.txt
-@@ -1,4 +1,4 @@
- Order 1042
- Customer: Ada
--Total: 10.00
-+Total: 12.50
- Status: Shipped
-```
-
-- A received file without an expected file is shown as a new snapshot, with every line added.
-- For a binary snapshot, `snapit diff` shows the length of both files and a hex dump around the first different byte.
-- The output has color on a terminal. Set `NO_COLOR` to turn it off.
-- Exit codes: `0` no differences, `1` differences found, `2` usage or IO error.
-
-Without installing it, the tool runs with `dnx SnapIt.Tool diff`.
-
-### Expected files that no test uses
-
-When you rename or delete a test, or change the arguments of a parameterized test, the old expected file stays in the repository. To find these files, run all tests with `--snapit-track`, and then run `snapit orphans`:
-
-```shell
-dotnet test --snapit-track
-snapit orphans
-```
-
-```text
-orphaned: C:\src\Shop.Tests\OrderTests.Discount@level=bronze.expected.txt
-orphaned: C:\src\Shop.Tests\OrderTests.OldName.expected.txt
-orphaned, delete manually: C:\src\Shop.Tests\Moved\CustomerTests.Summary.expected.txt
-Orphaned expected files: 3
-Orphaned expected files to delete manually: 1
-Not checked, for another environment: 3
-```
-
-- With `--snapit-track`, each test process records the snapshots that it compares. It writes the record to its output directory when it ends. The environment variable `SNAPIT_TRACK=1` does the same. Use the variable with VSTest, and when you run an xUnit v3 test executable directly.
-- `snapit orphans [path...]` reads the records under each path, also in `bin/`. The default is the current directory. It then lists the expected files of those test projects that no snapshot used. It does not check a test project that has no record.
-- Without `--delete`, the tool only lists the files. `snapit orphans --delete` deletes them and prints `deleted:` for each one. Read the list first, and review the change with `git status` before you commit it.
-- `--delete` only deletes a file in a directory that a `Snap` call of the test project uses. The tool lists every other orphaned file with `orphaned, delete manually:`, also with `--delete`:
-  - A file in a directory of the project that no `Snap` call uses. It can be a file from another tool, for example a fixture that a test reads.
-  - A file in a snapshot directory outside the project directory. Another test project can use the same directory.
-- The tool counts three kinds of files and does not list or delete them:
-  - A file for another environment. The snapshot has `PerTargetFramework`, `PerOperatingSystem` or `PerArchitecture`, and the file has another value for that part of its name.
-  - A file of a test that did not run, for example a test that was skipped.
-  - A file that is newer than every record of its test project. It can be the expected file of a test that you added after the last tracked run.
-- The record must come from a complete run in which every test passes. When a parameterized test runs, the tool lists the files of its cases that did not reach `Snap` as orphaned. This happens with a filter that runs only some cases, with a case that fails or is skipped before the call, with a run that stops early, and with a retry that runs only the failed tests.
-- The tool cannot protect the files of a call with a `WithName` that is not a constant. When such a call does not run, the tool lists its files as orphaned.
-- Every file in the project directory with a name like `*.expected.txt` counts as an expected file, also a file from another tool. `--delete` deletes such a file when it is in a directory that a `Snap` call uses.
-- The tool needs a record of every target framework of a test project, because a test can exist in one target framework only. When a record is missing, the tool prints a warning, and `--delete` stops and deletes nothing. `--strict` stops too. If the tests of a project do not run on every value of `TargetFrameworks`, set `<SnapItProjectTargetFrameworks>` in the project file to the ones that run, separated by semicolons like `TargetFrameworks`.
-- If two test projects put snapshots in one directory inside a project directory, track both.
-- A record must not be older than the test assembly next to it. A test that you add after the record is not in it, so its expected file looks orphaned. For an older record the tool prints a warning, and `--delete` stops and deletes nothing. `--strict` stops too. Run all tests with `--snapit-track` again then.
-- Use `snapit orphans --strict` on a CI server. A warning does not change the exit code, so the build passes with a record that is missing or too old. With `--strict`, the tool stops with exit code `2` and lists nothing. `--strict` alone deletes nothing, and the three counted kinds of files do not stop it.
-- Exit codes: `0` no orphaned files, or `--delete` deleted all of them. `1` orphaned files are left. `2` usage or IO error, no record that the tool can use, or `--delete` or `--strict` with a record that is too old or missing. So a CI server can fail a build that has orphaned files.
-
 ## File names and location
 
 The default name is `{ClassName}.{MethodName}`, followed by the arguments of a parameterized test:
@@ -257,7 +185,7 @@ public Task Layout() => Snap(...).PerArchitecture();         // one call
 - For each option, the innermost level that sets it decides: the project, then the class, then the method, then the call. `[SnapItOptions(PerTargetFramework = false)]` or `.PerTargetFramework(false)` replaces `true` on a level outside it.
 - The parts are always in the order of the table.
 - Each environment needs its own expected file. When that file does not exist, SnapIt does not use a file with fewer parts in its place.
-- When you set an option for a snapshot that already has an expected file, accept the new files and delete the old one. `snapit orphans` finds the old file.
+- When you set an option for a snapshot that already has an expected file, accept the new files and delete the old one. [`snapit orphans`](#expected-files-that-no-test-uses) finds the old file.
 - `PerTargetFramework` uses the `TargetFramework` of the test project, not the version of the runtime that runs the test.
 - On an operating system other than Windows, Linux and macOS, `PerOperatingSystem` throws `SnapshotConfigurationException`.
 
@@ -494,6 +422,78 @@ public Task WireAsync() =>
 ```
 
 An asynchronous writer has a `CancellationToken` parameter. An `async` lambda without it would be the synchronous writer, and SNAP012 reports that. SNAP012 also reports a lambda that returns a task without `async`, such as `(writer, v) => WriteAsync(writer, v)`.
+
+## The `snapit` tool
+
+```shell
+snapit diff [--filter <pattern>] [path...]        # show how received snapshots differ from expected ones
+snapit accept [--filter <pattern>] [path...]      # rename received snapshots to expected, replacing the expected files
+snapit orphans [--delete] [--strict] [path...]    # list expected files that no test uses, or delete them
+```
+
+Each `path` is a directory or one received or expected file. The tool searches a directory recursively, except for `bin/` and `obj/`. The default is the current directory.
+
+`--filter` keeps the snapshots whose name matches a pattern. The name is the file name without `.received` and the extension. `*` matches any number of characters, `?` matches one, and the tool ignores case. The pattern must match the whole name:
+
+```shell
+snapit accept --filter "OrderTests.*"      # every snapshot of OrderTests
+snapit diff --filter "*@level=gold" test   # one case of a parameterized test, under test/
+```
+
+```text
+--- expected: C:\src\Shop.Tests\OrderTests.Summary.expected.txt
++++ received: C:\src\Shop.Tests\OrderTests.Summary.received.txt
+@@ -1,4 +1,4 @@
+ Order 1042
+ Customer: Ada
+-Total: 10.00
++Total: 12.50
+ Status: Shipped
+```
+
+- A received file without an expected file is shown as a new snapshot, with every line added.
+- For a binary snapshot, `snapit diff` shows the length of both files and a hex dump around the first different byte.
+- The output has color on a terminal. Set `NO_COLOR` to turn it off.
+- Exit codes: `0` no differences, `1` differences found, `2` usage or IO error.
+
+Without installing it, the tool runs with `dnx SnapIt.Tool diff`.
+
+### Expected files that no test uses
+
+When you rename or delete a test, or change the arguments of a parameterized test, the old expected file stays in the repository. To find these files, run all tests with `--snapit-track`, and then run `snapit orphans`:
+
+```shell
+dotnet test --snapit-track
+snapit orphans
+```
+
+```text
+orphaned: C:\src\Shop.Tests\OrderTests.Discount@level=bronze.expected.txt
+orphaned: C:\src\Shop.Tests\OrderTests.OldName.expected.txt
+orphaned, delete manually: C:\src\Shop.Tests\Moved\CustomerTests.Summary.expected.txt
+Orphaned expected files: 3
+Orphaned expected files to delete manually: 1
+Not checked, for another environment: 3
+```
+
+- With `--snapit-track`, each test process records the snapshots that it compares. It writes the record to its output directory when it ends. The environment variable `SNAPIT_TRACK=1` does the same. Use the variable with VSTest, and when you run an xUnit v3 test executable directly.
+- `snapit orphans [path...]` reads the records under each path, also in `bin/`. The default is the current directory. It then lists the expected files of those test projects that no snapshot used. It does not check a test project that has no record.
+- Without `--delete`, the tool only lists the files. `snapit orphans --delete` deletes them and prints `deleted:` for each one. Read the list first, and review the change with `git status` before you commit it.
+- `--delete` only deletes a file in a directory that a `Snap` call of the test project uses. The tool lists every other orphaned file with `orphaned, delete manually:`, also with `--delete`:
+  - A file in a directory of the project that no `Snap` call uses. It can be a file from another tool, for example a fixture that a test reads.
+  - A file in a snapshot directory outside the project directory. Another test project can use the same directory.
+- The tool counts three kinds of files and does not list or delete them:
+  - A file for another environment. The snapshot has `PerTargetFramework`, `PerOperatingSystem` or `PerArchitecture`, and the file has another value for that part of its name.
+  - A file of a test that did not run, for example a test that was skipped.
+  - A file that is newer than every record of its test project. It can be the expected file of a test that you added after the last tracked run.
+- The record must come from a complete run in which every test passes. When a parameterized test runs, the tool lists the files of its cases that did not reach `Snap` as orphaned. This happens with a filter that runs only some cases, with a case that fails or is skipped before the call, with a run that stops early, and with a retry that runs only the failed tests.
+- The tool cannot protect the files of a call with a `WithName` that is not a constant. When such a call does not run, the tool lists its files as orphaned.
+- Every file in the project directory with a name like `*.expected.txt` counts as an expected file, also a file from another tool. `--delete` deletes such a file when it is in a directory that a `Snap` call uses.
+- The tool needs a record of every target framework of a test project, because a test can exist in one target framework only. When a record is missing, the tool prints a warning, and `--delete` stops and deletes nothing. `--strict` stops too. If the tests of a project do not run on every value of `TargetFrameworks`, set `<SnapItProjectTargetFrameworks>` in the project file to the ones that run, separated by semicolons like `TargetFrameworks`.
+- If two test projects put snapshots in one directory inside a project directory, track both.
+- A record must not be older than the test assembly next to it. A test that you add after the record is not in it, so its expected file looks orphaned. For an older record the tool prints a warning, and `--delete` stops and deletes nothing. `--strict` stops too. Run all tests with `--snapit-track` again then.
+- Use `snapit orphans --strict` on a CI server. A warning does not change the exit code, so the build passes with a record that is missing or too old. With `--strict`, the tool stops with exit code `2` and lists nothing. `--strict` alone deletes nothing, and the three counted kinds of files do not stop it.
+- Exit codes: `0` no orphaned files, or `--delete` deleted all of them. `1` orphaned files are left. `2` usage or IO error, no record that the tool can use, or `--delete` or `--strict` with a record that is too old or missing. So a CI server can fail a build that has orphaned files.
 
 ## Exceptions
 
