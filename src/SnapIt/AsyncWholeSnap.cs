@@ -107,6 +107,10 @@ public readonly struct AsyncWholeSnap
     /// <remarks>The source is read whole: a match may span chunks.</remarks>
     public AsyncWholeSnap ScrubGuids() => Add(WholeFilter.ForStep(s => s.ScrubGuids()));
 
+    /// <inheritdoc cref="WholeSnap.ScrubDateTimes"/>
+    /// <remarks>The source is read whole: a match may span chunks.</remarks>
+    public AsyncWholeSnap ScrubDateTimes() => Add(WholeFilter.ForStep(s => s.ScrubDateTimes()));
+
     /// <inheritdoc cref="WholeSnap.WithName"/>
     public AsyncWholeSnap WithName(string name) => new(State with { Target = State.Target.WithName(name) });
 

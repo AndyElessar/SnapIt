@@ -106,7 +106,14 @@ public readonly ref struct LineSnap
     /// Replaces each GUID (the hyphenated form) with <c>Guid_1</c>, <c>Guid_2</c>, ... in order of
     /// first appearance. The numbers are shared by all lines (design.md §6.3).
     /// </summary>
-    public LineSnap ScrubGuids() => Add(LineFilter.ForNumbered(Numbering.Guid, "Guid"));
+    public LineSnap ScrubGuids() => Add(LineFilter.ForNumbered(Numbering.Guid, Numbering.ForGuids));
+
+    /// <summary>
+    /// Replaces each ISO 8601 date-time (<c>2026-12-31T18:48:11</c>, with an optional fraction and an
+    /// optional <c>Z</c> or offset) with <c>DateTime_1</c>, <c>DateTime_2</c>, ... in order of first
+    /// appearance. The numbers are shared by all lines (design.md §6.3).
+    /// </summary>
+    public LineSnap ScrubDateTimes() => Add(LineFilter.ForNumbered(Numbering.IsoDateTime, Numbering.ForDateTimes));
 
     /// <inheritdoc cref="WholeSnap.WithName"/>
     public LineSnap WithName(string name) =>

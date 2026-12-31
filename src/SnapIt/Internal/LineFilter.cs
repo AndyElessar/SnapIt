@@ -38,10 +38,10 @@ internal sealed record LineFilter(LineFilterKind Kind, LinePredicate? Predicate,
     }
 
     /// <summary>Replaces each match with a numbered placeholder; the numbers are shared by the lines of one run.</summary>
-    public static LineFilter ForNumbered(Regex regex, string name) =>
+    public static LineFilter ForNumbered(Regex regex, Func<Numbering> create) =>
         new(LineFilterKind.Replace, null, () =>
         {
-            MatchEvaluator next = new Numbering(name).Next;
+            MatchEvaluator next = create().Next;
             return line => regex.IsMatch(line) ? regex.Replace(line.ToString(), next) : line;
         });
 

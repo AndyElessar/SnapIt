@@ -164,7 +164,15 @@ public readonly ref struct WholeSnap
     /// Replaces each GUID (the hyphenated form) with <c>Guid_1</c>, <c>Guid_2</c>, ... in order of
     /// first appearance. The same GUID always gets the same number, ignoring case (design.md §6.3).
     /// </summary>
-    public WholeSnap ScrubGuids() => Replace(Numbering.Guid, new Numbering("Guid").Next);
+    public WholeSnap ScrubGuids() => Replace(Numbering.Guid, Numbering.ForGuids().Next);
+
+    /// <summary>
+    /// Replaces each ISO 8601 date-time (<c>2026-12-31T18:48:11</c>, with an optional fraction and an
+    /// optional <c>Z</c> or offset) with <c>DateTime_1</c>, <c>DateTime_2</c>, ... in order of first
+    /// appearance. The same instant always gets the same number, also when its offset or the length
+    /// of its fraction is different (design.md §6.3).
+    /// </summary>
+    public WholeSnap ScrubDateTimes() => Replace(Numbering.IsoDateTime, Numbering.ForDateTimes().Next);
 
     /// <summary>
     /// Replaces the <c>{ClassName}.{MethodName}</c> part of the file name. The parameter part is kept

@@ -47,4 +47,12 @@ public partial class ReplaceTests
 
     [Test]
     public Task ScrubGuids() => Snap(TwoOrders).ScrubGuids().Split().From(Line.Contains("Guid_2"));
+
+    // The values change on every run; the snapshot keeps which of them are the same instant
+    [Test]
+    public Task ScrubDateTimes()
+    {
+        DateTimeOffset created = DateTimeOffset.Now;
+        return Snap($"created {created:O}\nshipped {created.AddDays(1):O}\nseen {created:O}\nutc {created.UtcDateTime:O}").ScrubDateTimes();
+    }
 }
